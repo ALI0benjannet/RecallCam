@@ -1,6 +1,6 @@
 # RecallCam team work split
 
-Version 1.0 | 27 November 2026 | Team coordination
+Version 1.1 | 15 December 2026 | Team coordination
 
 This is the team's working allocation of the remaining processing and retrieval work. It supplements the cahier des charges. Owners carry their features from contracts and persistence through integration, user interface where applicable, evaluation and documentation. Mohamed Elgheith coordinates architecture and integration.
 
@@ -22,13 +22,15 @@ Use the same CITIC-MTMC release for shared development. Each fixed viewpoint has
 
 At the start of a new chat, ask which team member is working if their identity is unknown. Use the canonical names above. An answer such as "Gheith" needs clarification between Mohamed Elgheith and Gheith Mahmoud. Use an identity already explicitly established in the current chat without asking again.
 
-Read this guide, inspect relevant code/contracts/migrations and report a concrete next task with its ID, deliverable and dependencies. Classify readiness as one of the following.
+Check every feature request, including a new task in the same chat. Match it to a task ID and verify required inputs against the current code, contracts, migrations and verification notes. Assess each requested step separately.
 
-- **Start now** means the task's required inputs exist and are usable for its stated scope.
-- **Start with fixtures** means implementation can proceed against an agreed interface and clearly labelled sample outputs; live integration awaits upstream work.
-- **Waiting for dependency** means a named prerequisite prevents that step. State the missing task/output and its owner, then identify independent work that can proceed.
+- **Start now** when the required inputs are available for the requested work.
+- **Start with fixtures** when an agreed interface and labelled sample data support isolated work. Explain what still blocks live integration.
+- **Waiting for dependency** means the requested step cannot proceed. Keep it pending and recheck the handoff before resuming.
 
-A scaffold, placeholder, fixture or healthy media worker does not establish live indexing readiness. Assignment establishes default ownership; an explicit request from the user can authorize another task. Record agreed ownership/dependency changes in this guide and regenerate the PDF when this guide changes.
+**Before coding, lead with any blocked step.** For each missing input, name the assigned teammate and upstream task ID, explain why the input is needed, cite the evidence and say what will unblock the step. If availability is uncertain, say what remains unverified. Then identify any independent work that can start.
+
+**Example for Ons.** Live summaries (P12) are blocked. They need timestamped captions from Mohamed Elgheith (P11) and events from Ali (P09) to link each summary to its source chunks. In this checkout, `captions.py` and `perception.py` still raise `NotImplementedError`. Integration can resume when both stages produce records for the same recording. Ons can draft the summary prompt now.
 
 <!-- pdf-page-break -->
 
@@ -127,36 +129,32 @@ The final Stage 2 delivery includes at least two features, including streaming i
 
 ## Starting work and dependency handoffs
 
-These are initial recommendations based on the inspected scaffold. Refresh them against the actual checkout in each chat. Readiness for component development and readiness for live integration are assessed separately.
+These recommendations reflect the inspected scaffold. Refresh them against the current checkout; assess component development and live integration separately.
 
 | Team member | Work that can start | Prerequisite for live integration |
 | --- | --- | --- |
-| Mohamed Elgheith | Start P01 and the P02-P03 job persistence/orchestration foundation. Define producer/consumer fixtures with the owners. | Real stage outputs and P14 validation are needed for P15 publication. A placeholder stage cannot establish successful indexing. |
-| Ali | Start P07 camera lines/zones using existing cameras and stored recordings. Develop P08 against a known clip and the draft frame contract. | Final frame/timeline interfaces from P01/P06, versioned configuration and P03 execution are needed for durable pipeline integration. |
-| Gheith Mahmoud | Start P05 manifests and P06 standalone decoding/timing. Draft P10/P13 embedding/index interfaces and R06 fixtures. | Agree P01/R01 contracts; P09 final selections feed visual indexing, and P11/P12 outputs feed caption/summary indexing. |
-| Boutheina | Start R01 and develop R02-R05 using agreed fixture chunks, events and index payloads. Set up the R07 benchmark/data protocol. | Real P09 events, P10/P13 searchable indexes and published revisions from P15 are needed for live searches. |
-| Ons | Co-design R01 and start R08/R12 against fixture tools/results. Draft P12 summary prompts with fixture captions/events and start R15 protocol. | P11/P09 feed real summaries; R03-R06/R10 and published data are needed for real evidence-backed answers. |
+| Mohamed Elgheith | Start P01 and P02-P03 persistence/orchestration. Agree producer/consumer fixtures. | P15 publication needs real stage outputs and P14 validation. |
+| Ali | Start P07 using stored recordings; develop P08 on a known clip and draft frame contract. | Durable integration needs P01/P06 frame/timeline contracts, versioned configuration and P03. |
+| Gheith Mahmoud | Start P05 and standalone P06. Draft P10/P13 interfaces and R06 fixtures. | Agree P01/R01; P09 feeds visual indexing, P11/P12 feed caption/summary indexing. |
+| Boutheina | Start R01 and R02-R05 with fixture chunks/events/index payloads. Prepare R07 evaluation. | Live search needs P09 events, P10/P13 indexes and P15 publication. |
+| Ons | Co-design R01; start R08/R12 with fixture tools. Draft P12 prompts and R15 protocol. | P11/P09 feed summaries; R03-R06/R10 and published data feed real answers. |
 
 ### First integration milestones
 
-1. Agree P01/R01 contract drafts and fixtures, including timestamp conventions, storage references, embedding spaces and evidence citations. Follow the specification's versioning/approval process when freezing or changing shared contracts.
-2. Connect P02-P03 with P06 and persist real preparation outputs for one CITIC recording. Expose later unimplemented stages honestly.
-3. Integrate Ali's versioned camera configuration and perception outputs, then visual embeddings, captions, summaries and text indexes in order. Validate before publishing.
-4. Connect the online retrieval/grounding tools and answering UI to that published index. Review evidence jumps, counts and unanswerable questions manually before reporting end-to-end results.
-5. Expand to the specified camera-days, benchmarks and selected Stage 2 features. Measure quality, runtime and scaling on real data.
+1. Agree P01/R01 fixtures and versioned contracts for timestamps, storage, embedding spaces and citations. Follow the specification's contract approval process.
+2. Connect P02-P03 to P06 and persist preparation outputs for one CITIC recording; expose unfinished stages honestly.
+3. Integrate camera configurations, CV, embeddings, captions, summaries and indexes in order. Validate before publication.
+4. Connect retrieval/grounding and the answer UI. Review evidence jumps, counts and unanswerable questions before reporting results.
+5. Expand to required camera-days, benchmarks and Stage 2 features. Measure quality, runtime and scaling.
 
 ### Collaboration and upkeep
 
-Use separate feature branches and small reviews. Module owners propose their persistence migrations and interface changes; Mohamed Elgheith coordinates shared files, migration order and integration. Ownership is a coordination aid, not an approval requirement for ordinary authorized implementation.
+Use feature branches and small reviews. Owners propose migrations and interface changes; Mohamed Elgheith coordinates shared files, migration order and integration. Ownership guides coordination without adding approval requirements for ordinary authorized work.
 
-Each owner updates module documentation, relevant model/configuration records, verification results and their report section. Everyone reviews another module, writes/verifies SurvQA questions and presents their contribution. Record handoffs with task ID, input/output version, implemented scope, verification evidence and remaining dependencies. Keep temporary identity/session notes out of committed files.
+Owners update module/model/configuration documentation, verification results and report sections. Everyone reviews another module, verifies SurvQA questions and presents their contribution. Handoffs record task ID, contract version, implemented scope, verification and dependencies. Keep temporary identity notes out of committed files.
 
 The Markdown file is the editable team reference. The companion PDF is a dated export at `output/pdf/RecallCam_Team_Work_Split.pdf`. Update both when responsibilities or dependency expectations change; agents determine actual completion from code and recorded evidence.
 
 ### Project references
 
-- [Cahier des charges](RecallCam_Cahier_des_Charges.md), Sections 3, 7-12 and 14, defines scope, contracts, evaluation and deliverables.
-- [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md) define the processing/query boundary and stage order.
-- [PostgreSQL application design](PostgreSQL_App_Design.md) defines job/configuration and query persistence expectations.
-- [Development](Development.md) records implementation status; [UI system](../DESIGN.md) defines frontend consistency.
-- [Agent instructions](../AGENTS.md) define session identity and task-readiness checks.
+[Cahier des charges](RecallCam_Cahier_des_Charges.md), Sections 3, 7-12 and 14, defines scope and acceptance. [Architecture](Architecture.md), [Sequential pipeline](Sequential_Pipeline.md) and [PostgreSQL application design](PostgreSQL_App_Design.md) define boundaries, order and persistence. [Development](Development.md) records current status; [UI system](../DESIGN.md) controls frontend consistency. [Agent instructions](../AGENTS.md) define identity and readiness checks.
