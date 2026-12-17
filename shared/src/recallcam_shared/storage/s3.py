@@ -55,6 +55,19 @@ class S3Storage:
                 "Object storage could not save the recording. Try again."
             ) from error
 
+    def check_original(self, bucket: str, key: str, expected_bytes: int) -> None:
+        """Check source availability without downloading footage into the API."""
+        try:
+            metadata = self.client.head_object(Bucket=bucket, Key=key)
+            if metadata["ContentLength"] != expected_bytes:
+                raise StorageUnavailable(
+                    "The stored original size has changed. Check the recording."
+                )
+        except (BotoCoreError, ClientError, KeyError) as error:
+            raise StorageUnavailable(
+                "The original recording is unavailable in object storage."
+            ) from error
+
     def delete_prefix(self, bucket: str, prefix: str) -> None:
         # Video-scoped generated prefixes only, never user-supplied object paths.
         try:

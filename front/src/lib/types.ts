@@ -81,7 +81,7 @@ export type Video = {
   frame_rate: number | null;
   video_codec: string | null;
   last_error: string | null;
-  indexing_status: "not_indexed";
+  indexing_status: "not_indexed" | JobStatus;
   created_at: string;
   updated_at: string;
 };
@@ -145,4 +145,28 @@ export type RetentionPreview = Page<RetentionCandidate> & {
   producer_version: string;
   cutoff: string;
   retention_days: number;
+};
+
+export type JobStatus = "pending_publication" | "queued" | "running" | "failed" | "succeeded";
+export type IndexingJob = {
+  job_id: string;
+  video: Video;
+  status: JobStatus;
+  current_stage: string | null;
+  processed_units: number;
+  total_units: number | null;
+  unit: string | null;
+  position: number | null;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export const indexingStatusLabels: Record<"not_indexed" | JobStatus, string> = {
+  not_indexed: "Not indexed",
+  pending_publication: "Awaiting dispatch",
+  queued: "Waiting",
+  running: "Processing",
+  failed: "Processing failed",
+  succeeded: "Indexed",
 };

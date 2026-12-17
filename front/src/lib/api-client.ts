@@ -1,4 +1,5 @@
 import type {
+  IndexingJob,
   Camera,
   Page,
   User,
@@ -85,6 +86,12 @@ export type CameraInput = {
   timezone: string;
 };
 export const api = {
+  jobs: (params: URLSearchParams, signal?: AbortSignal) =>
+    request<Page<IndexingJob>>(`/api/jobs?${params}`, { signal }),
+  job: (id: string, signal?: AbortSignal) => request<IndexingJob>(`/api/jobs/${id}`, { signal }),
+  processVideo: (id: string) =>
+    request<IndexingJob>(`/api/videos/${id}/process`, { method: "POST" }),
+  retryJob: (id: string) => request<IndexingJob>(`/api/jobs/${id}/retry`, { method: "POST" }),
   retentionPolicy: (signal?: AbortSignal) => request<RetentionPolicy>("/api/retention", { signal }),
   retentionPreview: (days: number, page: number) =>
     request<RetentionPreview>(`/api/retention/preview?retention_days=${days}&page=${page}`),

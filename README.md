@@ -2,7 +2,7 @@
 
 Video search and investigation with timestamped evidence. Docker Compose runs the frontend, backend, worker and infrastructure. Only LLM/VLM inference servers run natively or at another configured HTTP endpoint.
 
-The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. The worker consumes explicit playback-preparation jobs through RQ and runs retention sweeps. Indexing and RAG remain future work. Uploads still enqueue nothing.
+The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, handles playback preparation and runs retention sweeps. Indexing execution and live answers remain unavailable.
 
 ## Project structure
 
@@ -105,7 +105,8 @@ At the user's request, this containerization change was not built, started or te
 ## Read before implementation
 
 - [Agent instructions](AGENTS.md)
-- [Agent workflow for Codex and Claude Code](docs/Agent_Workflow.md)
+- [Processing queue and migration 0005](docs/Indexing_Queue.md)
+- [Feature branch and merge workflow](docs/Feature_Branches.md)
 - [Feature status, available work and missing handoffs](docs/Feature_Status.md)
 - [P01 processing contracts, JSON Schema and synthetic fixtures](docs/Processing_Contracts.md)
 - [Team work split, ownership and starting dependencies](docs/Team_Work_Split.md)

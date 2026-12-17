@@ -18,10 +18,11 @@ FastAPI backend
     ├── PostgreSQL / object storage / retrieval indexes
     ├── HTTP → LLM service
     ├── HTTP → VLM service when query verification is required
-    └── Enqueue a video job reference → Redis-backed queue
+    └── Persist job and publication request → PostgreSQL
                                               │
                                               ▼
                                       Background worker
+                                        ├── Publish job references → Redis
                                         ├── Sequential indexing orchestration
                                         ├── CV, activity and frame selection
                                         ├── Visual and text embedding stages
@@ -47,7 +48,7 @@ The backend owns the normal application request/response flow and application lo
 - Authentication, authorization, input validation, and the specified audit behavior.
 - Camera/video registration and collection of recording-time metadata.
 - Upload handling, storage references, and access to original videos and evidence clips.
-- Durable job creation, queue publishing, and job status/progress responses.
+- Durable job and outbox creation, plus job status and progress responses.
 - The user-query workflow, including planning, retrieval, SQL counts, grounding, citations, answers, feedback, and other specified behavior.
 - HTTP calls to the configured LLM and, where required, VLM services for the online query path.
 
@@ -61,9 +62,11 @@ Upload/register video
     → return the library entry, without an indexing job
 
 Administrator selects Process
-    → create durable indexing job
-    → publish job reference to Redis-backed queue
-    → return 202 Accepted with video_id and job_id
+    → save job, stages and outbox entry in one transaction
+    → return 202 Accepted with the job and recording
+
+Worker reads the outbox
+    → publish a QueueMessage to the Redis waiting set
 
 Read job status
     → return durable status, current stage, progress and any error
@@ -71,7 +74,7 @@ Read job status
 
 Endpoint paths and response fields are implementation details to finalize through the project's shared schemas. This example does not introduce a replacement for Section 8's data contract.
 
-Authentication uses stateless expiring JWT access tokens, with no server-side authentication sessions or refresh-token records. Administrators create users and assign fixed roles. Administrator has all features; supervisor inherits operator features plus evidence export, audit and the specified Stage 2 standing queries. Operator can browse accessible footage, ask questions, view answers/evidence and submit feedback. Enforce permissions in the backend. The authentication/admin slice adds login, current-account validation, separate authentication/role middleware, administrator user and camera management, and administrative audit; see [Authentication and administration](Authentication_and_Admin.md). [PostgreSQL application design](PostgreSQL_App_Design.md) retains the broader proposed records and upload/queue UI state; the private upload/library slice is now implemented in [Recording library](Recording_Library.md), while AI indexing/job publication remains unimplemented. Explicit playback-preparation publication/consumption is implemented separately; see [Playback preparation](Playback_Preparation.md).
+Authentication uses stateless expiring JWT access tokens, with no server-side authentication sessions or refresh-token records. Administrators create users and assign fixed roles. Administrator has all features; supervisor inherits operator features plus evidence export, audit and the specified Stage 2 standing queries. Operator can browse accessible footage, ask questions, view answers/evidence and submit feedback. Enforce permissions in the backend. The authentication/admin slice adds login, current-account validation, separate authentication/role middleware, administrator user and camera management, and administrative audit; see [Authentication and administration](Authentication_and_Admin.md). [PostgreSQL application design](PostgreSQL_App_Design.md) retains the broader proposed records and upload/queue UI state; the private upload/library slice is now implemented in [Recording library](Recording_Library.md), and [P02 dispatch](Indexing_Queue.md) is available. AI execution remains pending. Explicit playback-preparation publication/consumption is implemented separately; see [Playback preparation](Playback_Preparation.md).
 
 ## 3. Background worker responsibilities
 
@@ -105,7 +108,7 @@ The worker resolves the authorized video metadata, storage key, and recorded pro
 
 Do not put video bytes, all image bytes, or large model outputs in Redis. Do not enqueue a separate job for every chunk in this initial design. The worker advances stages internally rather than requiring the API to enqueue each following stage.
 
-RQ is now selected for the explicitly requested playback-preparation jobs, with JSON serialization, a PostgreSQL outbox and a single media consumer. See [Playback preparation](Playback_Preparation.md). Indexing-job persistence/consumption remains unimplemented and must preserve this document's video-job and checkpoint rules when added. Runtime behavior still needs developer verification on the supported platforms.
+RQ is now selected for the explicitly requested playback-preparation jobs, with JSON serialization, a PostgreSQL outbox and a single media consumer. See [Playback preparation](Playback_Preparation.md). The indexing worker publishes to a separate Redis sorted set. Consumption, claims and checkpoints belong to P03. Runtime behavior still needs developer verification on the supported platforms.
 
 The initial policy is ordinary queue order with one active video job. Job timeouts must accommodate real video processing, and interrupted or stale jobs must be recoverable. Redis execution state is not the sole durable record of application jobs.
 

@@ -8,6 +8,7 @@ import {
   FileClock,
   FileVideo,
   LayoutDashboard,
+  ListOrdered,
   LogOut,
   Menu,
   MessageSquare,
@@ -35,6 +36,13 @@ const links = [
     label: "Upload recordings",
     icon: Upload,
     permission: "videos:manage",
+    group: "Management",
+  },
+  {
+    href: "/queue",
+    label: "Processing queue",
+    icon: ListOrdered,
+    permission: "jobs:manage",
     group: "Management",
   },
   {

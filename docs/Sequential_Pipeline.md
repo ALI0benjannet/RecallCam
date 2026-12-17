@@ -17,7 +17,9 @@ Backend accepts and stores a recorded video
     ↓
 Video stays in the library without indexing until administrator selects Process
     ↓
-Backend creates a durable job and queues its reference in Redis
+Backend saves a durable job, seven stages and an outbox entry
+    ↓
+Worker publishes the job reference to Redis
     ↓
 Worker claims the video job
     ↓

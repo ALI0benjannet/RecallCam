@@ -2,7 +2,7 @@
 
 RecallCam is a video search and investigation platform with timestamped evidence. Work from the repository documents, not assumptions from a previous chat.
 
-Follow the [agent workflow](docs/Agent_Workflow.md). In Codex, GPT Astra 6.3 orchestrates and delegates code and test writing to GPT Sol 6.1. In Claude Code, Claude Opus 5.5 orchestrates and delegates to Claude Sonnet 5.5. Delegated coding agents implement their assigned scope directly.
+Follow the [feature branch workflow](docs/Feature_Branches.md). Work in the current session. Start each feature on its own branch from the latest `origin/main`, push that branch, integrate the latest main and retest before merging. Never commit feature work directly on main.
 
 ## Team identity and task readiness
 

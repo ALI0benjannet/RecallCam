@@ -2,10 +2,10 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from recallcam_shared.database.models import AuditEvent, Video
+from recallcam_shared.database.models import AuditEvent, IndexingJob, Video
 from recallcam_shared.storage.s3 import S3Storage
 
 
@@ -38,6 +38,14 @@ def mark_for_deletion(
     if video.upload_state == "deleting":
         return
     video.upload_state = "deleting"
+    session.execute(
+        update(IndexingJob)
+        .where(
+            IndexingJob.video_id == video.video_id,
+            IndexingJob.status.in_(("pending_publication", "queued", "running")),
+        )
+        .values(status="failed", last_error="Recording deletion requested.", finished_at=func.now())
+    )
     video.retention_policy_revision = retention_revision
     _audit_deletion(session, video, "video.deletion_requested", actor_id)
 

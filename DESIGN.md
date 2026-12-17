@@ -87,7 +87,7 @@ The overview combines a sage orientation banner, a real active-camera preview, p
 
 Login uses a forest identity panel and a focused white credential panel. The diagram is conceptual timeline geometry. On small screens, retain compact branding and prioritize the sign-in form. No public signup, fake password recovery or unimplemented OAuth buttons.
 
-Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation remains marked **Not connected yet**; Process stays disabled until indexing is implemented. The upload progress percentage measures bytes sent, not completed storage or indexing.
+Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation remains marked **Not connected yet**; administrators can select Process and [track their requests](docs/Indexing_Queue.md). Show waiting position separately from measured stage progress. Reuse the existing status pills and top-right notifications. The upload progress percentage measures bytes sent, not completed storage or indexing.
 
 ## Elevation & Depth
 

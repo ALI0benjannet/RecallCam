@@ -23,13 +23,13 @@ The [recording-library slice](Recording_Library.md) now adds uploads/library/pla
 
 [Recording retention](Recording_Retention.md) adds migration 0004, administrator policy/preview endpoints and a worker-only sweep. Automatic deletion defaults to off; verification is manual.
 
-Not yet implemented: line/zone camera configuration, indexing-job database migrations, indexing queue consumption/claims/checkpoints, AI processing stages, HTTP model adapters, retrieval/grounding, LangChain/tool loops, query-purpose/returned-clip audit and evidence/citation checks. Placeholder pages and TODO handlers must not be represented as working product features.
+Pending work includes line and zone configuration, indexing consumption, durable claims and checkpoints, real AI processing stages, live retrieval and answering, query audit and evidence checks. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
 
 ## Sources of requirements and choices
 
 The [cahier des charges](RecallCam_Cahier_des_Charges.md) remains unchanged and authoritative. [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md) record supplemental decisions. Deployment changes do not remove any evaluation or feature requirements.
 
-[PostgreSQL application design](PostgreSQL_App_Design.md) records the agreed stateless JWT, fixed-role permissions and explicit upload-then-Process workflow, with application tables and queue/status views. Its users/cameras/administrative-audit subset now has an implementation and migration; uploads/library and playback-preparation jobs are now implemented; indexing queues/checkpoints remain future work.
+[PostgreSQL application design](PostgreSQL_App_Design.md) records the agreed stateless JWT, fixed-role permissions and explicit upload-then-Process workflow, with application tables and queue/status views. Its users/cameras/administrative-audit subset now has an implementation and migration; uploads/library and playback-preparation jobs are now implemented; [P02 dispatch](Indexing_Queue.md) adds migration 0005. Worker claims and checkpoint execution remain pending.
 
 The source specification names MinIO among recommended tools. For this scaffold, choose [SILO](https://silo.pgsty.com/download/) as the S3-compatible object-storage deployment. [MinIO's community repository](https://github.com/minio/minio) is archived and no longer maintained; its existing source remains AGPL-licensed. This is a maintained deployment substitution behind an S3 interface, not an edit to the original requirements.
 

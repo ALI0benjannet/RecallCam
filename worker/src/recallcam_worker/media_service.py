@@ -23,6 +23,7 @@ from recallcam_shared.media_queue import (
 )
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL
 from recallcam_shared.settings import Settings
+from recallcam_worker.indexing_outbox import run_indexing_outbox
 from recallcam_worker.retention import run_retention
 
 
@@ -44,7 +45,9 @@ def reconcile(engine, factory, queue) -> None:
                             job.status, job.stage, job.last_error = "queued", "queued", None
                         else:
                             job.status, job.stage = "failed", "failed"
-                            job.last_error = "Preparation was interrupted repeatedly. Check the worker, then retry."
+                            job.last_error = (
+                                "Preparation stopped repeatedly. Check the worker and retry."
+                            )
                             job.finished_at = datetime.now(UTC)
                         # A stale RQ started record must not hide the durable retry.
                         queued = queue.fetch_job(f"playback-{job.job_id}")
@@ -92,7 +95,8 @@ def run_media_worker(settings: Settings) -> None:
                 stopped.wait(5)
             try:
                 client.eval(
-                    "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+                    "if redis.call('GET', KEYS[1]) == ARGV[1] "
+                    "then return redis.call('DEL', KEYS[1]) end return 0",
                     1,
                     WORKER_HEARTBEAT_KEY,
                     payload,
@@ -104,8 +108,15 @@ def run_media_worker(settings: Settings) -> None:
     retention = Thread(
         target=run_retention, args=(factory, settings, stopped), name="retention-sweep", daemon=True
     )
+    indexing = Thread(
+        target=run_indexing_outbox,
+        args=(factory, settings, stopped),
+        name="indexing-outbox",
+        daemon=True,
+    )
     thread.start()
     retention.start()
+    indexing.start()
     try:
         with redis_connection(settings) as client:
             worker = SpawnWorker(
@@ -115,12 +126,13 @@ def run_media_worker(settings: Settings) -> None:
                 name=f"recallcam-media-{identity}",
             )
             logging.warning(
-                "Media worker active: explicit playback preparation and opt-in retention. "
-                "AI indexing is unavailable."
+                "Worker active: playback, retention and indexing dispatch. "
+                "Indexing execution is unavailable."
             )
             worker.work(logging_level="WARNING")
     finally:
         stopped.set()
         thread.join(timeout=15)
         retention.join(timeout=15)
+        indexing.join(timeout=15)
         engine.dispose()

@@ -240,8 +240,8 @@ export default function HomePage() {
         </Link>
       </section>
       <p className="mt-5 text-[11px] leading-6 text-muted-foreground">
-        Recording uploads and the library are available. Processing and evidence search are not
-        connected yet.
+        You can browse recordings while they wait for indexing. Evidence search is not available
+        yet.
       </p>
     </>
   );

@@ -1,0 +1,285 @@
+"""Durable explicit indexing requests. Publication runs in the worker."""
+
+import hashlib
+import json
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import and_, func, select, text
+from sqlalchemy.orm import Session, aliased
+
+from recallcam_backend.security import Principal
+from recallcam_backend.services.audit import record_audit
+from recallcam_backend.services.videos import read_video, visible_video
+from recallcam_shared.contracts.indexing_jobs import JobRead
+from recallcam_shared.contracts.jobs import QueueMessage, StageName
+from recallcam_shared.contracts.processing_config import ProcessingConfig
+from recallcam_shared.database.models import (
+    Artifact,
+    Camera,
+    IndexingJob,
+    JobAttempt,
+    JobStage,
+    OutboxEvent,
+    Video,
+)
+from recallcam_shared.settings import Settings
+from recallcam_shared.storage.s3 import S3Storage
+
+ACTIVE = ("pending_publication", "queued", "running")
+
+
+def configuration_snapshot(settings: Settings) -> tuple[str, dict]:
+    names = (
+        "cv_fps",
+        "chunk_duration_seconds",
+        "chunk_overlap_seconds",
+        "candidate_keyframe_interval_seconds",
+        "activity_selection",
+        "redundancy_filtering",
+        "batch_size",
+    )
+    snapshot = {
+        "policy_defaults": {name: ProcessingConfig.model_fields[name].default for name in names},
+        "models": {"vlm": settings.vlm_model_id, "llm": settings.llm_model_id},
+        "devices": {"cv": settings.cv_device, "embedding": settings.embedding_device},
+        "execution_ready": False,
+        "pending": [
+            "P03 execution configuration",
+            "CV and embedding model choices",
+            "camera configuration revision",
+        ],
+    }
+    revision = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    return revision, snapshot
+
+
+def active_job(session: Session, video_id: UUID) -> IndexingJob | None:
+    return session.scalar(
+        select(IndexingJob).where(IndexingJob.video_id == video_id, IndexingJob.status.in_(ACTIVE))
+    )
+
+
+def validate_source(video: Video, settings: Settings) -> None:
+    if (
+        video.upload_state != "ready"
+        or video.metadata_state != "ready"
+        or not video.object_key
+        or not video.sha256
+        or not video.byte_size
+        or not video.duration_seconds
+        or not video.width
+        or not video.height
+        or not video.frame_rate
+        or not video.recording_end
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The original recording and its metadata must finish uploading first.",
+        )
+    S3Storage(settings).check_original(video.source_bucket, video.object_key, video.byte_size)
+
+
+def request_processing(
+    session: Session, video_id: UUID, current: Principal, settings: Settings
+) -> IndexingJob:
+    video = visible_video(session, video_id, current, lock=True)
+    existing = active_job(session, video_id)
+    if existing is not None:
+        return existing
+    validate_source(video, settings)
+    revision, snapshot = configuration_snapshot(settings)
+    job = IndexingJob(
+        video_id=video_id,
+        requested_by=current.user_id,
+        config_revision=revision,
+        config_snapshot=snapshot,
+        source_sha256=video.sha256,
+    )
+    session.add(job)
+    session.flush()
+    for position, stage in enumerate(StageName):
+        session.add(JobStage(job_id=job.job_id, stage=stage.value, position=position))
+    session.add(
+        OutboxEvent(
+            job_id=job.job_id,
+            payload=QueueMessage(
+                producer_version="recallcam-app/0.1.0", job_id=job.job_id
+            ).model_dump(mode="json"),
+        )
+    )
+    record_audit(
+        session,
+        actor_id=current.user_id,
+        action="video.processing_requested",
+        resource_type="video",
+        resource_id=video_id,
+        details={"job_id": str(job.job_id)},
+    )
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def retry_processing(
+    session: Session, job_id: UUID, current: Principal, settings: Settings
+) -> IndexingJob:
+    original = session.get(IndexingJob, job_id)
+    if original is None:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+    video = visible_video(session, original.video_id, current, lock=True)
+    job = session.scalar(
+        select(IndexingJob)
+        .where(IndexingJob.job_id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+    if job.status in ACTIVE:
+        return job
+    if job.status != "failed":
+        raise HTTPException(status_code=409, detail="Only failed processing jobs can be retried.")
+    newer = session.scalar(
+        select(IndexingJob.job_id)
+        .where(
+            IndexingJob.video_id == video.video_id,
+            IndexingJob.enqueue_order > job.enqueue_order,
+        )
+        .limit(1)
+    )
+    if newer:
+        raise HTTPException(status_code=409, detail="A newer job exists for this recording.")
+    validate_source(video, settings)
+    if job.source_sha256 != video.sha256:
+        raise HTTPException(
+            status_code=409, detail="The original has changed. Create a new processing job."
+        )
+    # Use the same PostgreSQL identity sequence as a newly submitted video.
+    job.enqueue_order = text("DEFAULT")
+    job.started_at = None
+    job.status, job.current_stage, job.last_error, job.finished_at = (
+        "pending_publication",
+        None,
+        None,
+        None,
+    )
+    outbox = session.scalar(
+        select(OutboxEvent).where(OutboxEvent.job_id == job.job_id).with_for_update()
+    )
+    if outbox is None:
+        session.add(
+            OutboxEvent(
+                job_id=job.job_id,
+                payload=QueueMessage(
+                    producer_version="recallcam-app/0.1.0", job_id=job.job_id
+                ).model_dump(mode="json"),
+            )
+        )
+    else:
+        outbox.published_at, outbox.last_error = None, None
+    # Completed stage/checkpoint and attempt history remain available to P03 recovery.
+    for stage in session.scalars(
+        select(JobStage).where(JobStage.job_id == job.job_id, JobStage.status == "failed")
+    ):
+        stage.status, stage.last_error = "pending", None
+        stage.started_at = stage.finished_at = None
+    record_audit(
+        session,
+        actor_id=current.user_id,
+        action="video.processing_retry_requested",
+        resource_type="video",
+        resource_id=video.video_id,
+        details={"job_id": str(job.job_id)},
+    )
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def read_jobs(session: Session, job_ids: list[UUID], settings: Settings) -> list[JobRead]:
+    """Read one queue page in one round trip, including global waiting positions."""
+    if not job_ids:
+        return []
+    waiting = (
+        select(
+            IndexingJob.job_id,
+            func.row_number().over(order_by=IndexingJob.enqueue_order).label("position"),
+        )
+        .where(IndexingJob.status.in_(("pending_publication", "queued")))
+        .subquery()
+    )
+    latest = aliased(IndexingJob)
+    latest_status = (
+        select(latest.status)
+        .where(latest.video_id == Video.video_id)
+        .order_by(latest.enqueue_order.desc())
+        .limit(1)
+        .correlate(Video)
+        .scalar_subquery()
+    )
+    attempts = (
+        select(func.count())
+        .select_from(JobAttempt)
+        .where(JobAttempt.job_id == IndexingJob.job_id)
+        .scalar_subquery()
+    )
+    rows = session.execute(
+        select(
+            IndexingJob,
+            Video,
+            Camera,
+            Artifact,
+            JobStage,
+            waiting.c.position,
+            attempts,
+            latest_status,
+            OutboxEvent.last_error,
+        )
+        .select_from(IndexingJob)
+        .join(Video, Video.video_id == IndexingJob.video_id)
+        .join(Camera, Camera.camera_id == Video.camera_id)
+        .outerjoin(
+            Artifact, and_(Artifact.video_id == Video.video_id, Artifact.kind == "thumbnail")
+        )
+        .outerjoin(
+            JobStage,
+            and_(
+                JobStage.job_id == IndexingJob.job_id, JobStage.stage == IndexingJob.current_stage
+            ),
+        )
+        .outerjoin(waiting, waiting.c.job_id == IndexingJob.job_id)
+        .outerjoin(OutboxEvent, OutboxEvent.job_id == IndexingJob.job_id)
+        .where(IndexingJob.job_id.in_(job_ids), Video.upload_state != "deleting")
+    )
+    store = None
+    results = {}
+    for job, video, camera, thumbnail, stage, position, count, status, error in rows:
+        result = read_video(session, video, camera, indexing_status=status)
+        if thumbnail:
+            store = store or S3Storage(settings)
+            result.thumbnail_url = store.signed_read(
+                thumbnail.bucket, thumbnail.object_key, thumbnail.content_type
+            )
+        results[job.job_id] = JobRead(
+            job_id=job.job_id,
+            video=result,
+            status=job.status,
+            current_stage=job.current_stage,
+            processed_units=stage.processed_units if stage else 0,
+            total_units=stage.total_units if stage else None,
+            unit=stage.unit if stage else None,
+            position=position,
+            attempts=count,
+            last_error=job.last_error or (error if position else None),
+            created_at=job.created_at,
+            updated_at=job.updated_at,
+        )
+    return [results[key] for key in job_ids if key in results]
+
+
+def read_job(session: Session, job_id: UUID, settings: Settings) -> JobRead:
+    items = read_jobs(session, [job_id], settings)
+    if not items:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+    return items[0]

@@ -100,7 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!expiresAt) return;
     const deadline = expiresAt;
-    let timer: ReturnType<typeof window.setTimeout>;
+    let timer: number;
     function schedule() {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
