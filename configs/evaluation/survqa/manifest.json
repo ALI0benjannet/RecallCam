@@ -1,0 +1,34 @@
+{
+  "version": "0.1",
+  "annotators": ["ali", "boutheina", "gheith-mahmoud", "mohamed-elgheith", "ons"],
+  "datasets": [
+    {
+      "id": "ucf-crime",
+      "name": "UCF-Crime (videos)",
+      "source": "https://www.crcv.ucf.edu/projects/real-world/",
+      "licence": null,
+      "terms": "The project page states no licence. The specification treats it as research use: never redistribute the videos or send frames to an external API.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    },
+    {
+      "id": "uca",
+      "name": "UCA (annotations of UCF-Crime)",
+      "source": "https://openaccess.thecvf.com/content/CVPR2024/supplemental/Yuan_Towards_Surveillance_Video-and-Language_CVPR_2024_supplemental.pdf",
+      "licence": "Apache-2.0",
+      "terms": "Keep the copyright and licence notices. The authors intend it for academic and research use only.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    },
+    {
+      "id": "citic-mtmc",
+      "name": "CITIC-MTMC",
+      "source": "https://doi.org/10.5281/zenodo.17512043",
+      "licence": "CC-BY-NC-SA-4.0",
+      "terms": "Non-commercial use with attribution. Adapted material that is shared keeps the same licence.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    }
+  ],
+  "camera_days": []
+}
