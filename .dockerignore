@@ -19,3 +19,6 @@ build
 *.log
 .DS_Store
 front
+
+# Public example settings are required by the local runner tests.
+!.env.example

@@ -86,4 +86,4 @@ The later explicit playback-preparation slice adds the RQ/JSON consumer and Post
 
 ## Automated verification
 
-[P04 CI](CI_and_Deployment.md) runs whole-project formatting, contract, database integration, frontend build and full Compose deployment checks. Existing long messages were wrapped and three files reformatted to enable the whole-project quality checks without suppressions.
+[P04 local validation](CI_and_Deployment.md) runs whole-project formatting, contract, database integration, frontend build and full Compose checks through `python scripts/check.py`. Agents run it before completing a code feature and after integrating new main changes. Hosted Actions is manual-only and deferred. Existing long messages were wrapped and three files reformatted to enable the whole-project quality checks without suppressions.

@@ -102,7 +102,7 @@ Use a disposable frontend container for production-build checks to avoid conflic
 
 At the user's request, this containerization change was not built, started or tested. Earlier scaffold/authentication setup results do not validate these container images. No real indexing/model-quality result is claimed.
 
-See [CI and deployment verification](docs/CI_and_Deployment.md) for automated checks and the service verification command.
+Before completing a code feature, run `python scripts/check.py` from the repository root with Docker running. It builds and tests an isolated stack, then removes its temporary data. See [local validation](docs/CI_and_Deployment.md) for platform commands and scope. GitHub Actions is deferred.
 
 ## Read before implementation
 

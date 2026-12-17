@@ -20,13 +20,14 @@ WORKDIR /app
 COPY requirements-dev.lock ./
 RUN python -m pip install --no-cache-dir -r requirements-dev.lock
 
-COPY pyproject.toml alembic.ini README.md ./
+COPY pyproject.toml alembic.ini README.md .env.example ./
 COPY backend/ ./backend/
 COPY shared/ ./shared/
 COPY worker/ ./worker/
 COPY configs/ ./configs/
 COPY migrations/ ./migrations/
 COPY tests/ ./tests/
+COPY scripts/ ./scripts/
 
 RUN python -m pip install --no-cache-dir --no-deps -e . \
     && mkdir -p /app/data /home/app/.cache/huggingface \

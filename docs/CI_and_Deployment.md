@@ -1,51 +1,56 @@
-# P04 CI and deployment verification
+# P04 local validation pipeline
 
-## Existing work
+## Run before completing a feature
 
-The project already had a full development Compose deployment, shared Python and frontend images, locked dependencies, portable service and model URLs, bucket initialization, migrations and persistent volumes. P03 supplies separate indexing consumer presence. These parts are retained.
+From the repository root, with Docker and Compose v2 running, use the following command. The host needs Python 3.11 or newer, with no additional Python or npm packages installed locally.
 
-## Continuous integration
+```sh
+python scripts/check.py
+```
 
-[RecallCam CI](../.github/workflows/ci.yml) runs on pushes to `main` and `feat/**`, pull requests and manual dispatch. It needs no repository secrets or model server. Workflow permissions are read-only. A newer run for the same ref cancels the old one.
+On macOS use `python3 scripts/check.py` if that is your Python command. On Windows use `py -3 scripts/check.py` if Python is installed through the Windows launcher. The same script runs on both platforms. The first image build requires access to the dependency and container registries.
 
-| Job | Checks |
+[The runner](../scripts/check.py) executes the full pipeline and returns zero only when its checks and stack cleanup succeed. It stops at the first failing step. Agents must fix failures and rerun before declaring a feature ready. If Docker or another prerequisite is unavailable, report the blocked check and leave verification pending.
+
+| Step | What it verifies |
 | --- | --- |
-| Python and database integration | Install the locked dependencies, Ruff, Black, generated contract schema, fresh migration, schema drift and pytest using disposable PostgreSQL and Redis. |
-| Frontend build | Locked npm installation, TypeScript and production compilation with Node 22. |
-| Container integration | Build both application images, start the full isolated stack, verify services and storage, remove its volumes on completion. |
+| Compose configuration and image builds | The current source builds into the Python and frontend images. |
+| Stack startup | Migrations, bucket initialization and development services start together. |
+| Python quality | Ruff and Black across backend, worker, shared code, tests and scripts. |
+| Contracts | The generated schema bundle matches the current contracts. |
+| Container integration | Current application migration, Redis, media and indexing heartbeats, Qdrant, private storage write/read/delete, frontend API proxy and FFmpeg/FFprobe. |
+| Database tests | A separate test database migrates to head without schema drift. All pytest tests run with the PostgreSQL and Redis integration variables set. |
+| Frontend | TypeScript and production compilation with `NODE_ENV=production`. |
+| Cleanup | Temporary containers, networks, volumes and runner image tags are removed. Docker build caches remain available for the next run. |
 
-The database tests use a dedicated database through `RECALLCAM_TEST_DATABASE_URL` and a dedicated Redis instance through `RECALLCAM_TEST_REDIS_URL`. Keep those separate from application and manual-test databases. They contain synthetic records and mocked model responses.
+The [agent instructions](../AGENTS.md), [Claude entry point](../CLAUDE.md) and [branch workflow](Feature_Branches.md) require this command for feature work, including after integrating new main changes. Documentation-only edits still use link/content checks as described in AGENTS.md. Local validation is the current required check before merging. Hosted Actions execution is deferred and is not a merge prerequisite while this policy applies. Existing repository protection still applies.
 
-The workflow follows GitHub's [PostgreSQL service container](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers) and [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) guidance. Compose uses [startup waiting](https://docs.docker.com/reference/cli/docker/compose/up/) and a separate application check because a running process alone does not establish service availability.
+## Isolation and limits
 
-This is validation of the development deployment. Publishing images, production hosting, TLS, backups and automatic production deployment are outside this change. Branch protection and required status checks are repository settings and are not changed by adding a workflow.
+Each run uses a random `recallcam-check-` Compose project with separate images, volumes and a test database. It takes application settings from `.env.example` and uses disposable credentials. Personal application environment settings and `.env` values do not configure its services. The runner retains the caller's Docker context so it can use the installed engine.
 
-## Deployment check command
+The generated Compose configuration publishes no host ports and mounts no host source files. It tests the source snapshot built into the images. An already running development stack can keep using its own ports, files and data. Cleanup targets only the runner's project. On cleanup failure, the runner prints that project name and returns a failure. A forced process termination may require manual cleanup of that project.
 
-With the configured application running, execute from the repository root.
+These checks use synthetic records and mocked inference. They create no application accounts, upload no footage and send no requests to VLM/LLM servers. Passing checks do not establish model quality, real indexing or production readiness. Complete feature-specific acceptance checks as well and document their scope.
+
+## GitHub Actions deferred
+
+The [workflow](../.github/workflows/ci.yml) is manual-only while the team uses local validation. Pushes and pull requests do not trigger hosted jobs. Its single job invokes the same `python scripts/check.py` command, so automatic triggers can be restored later without maintaining a second validation implementation.
+
+[The first hosted run](https://github.com/ALI0benjannet/RecallCam/actions/runs/50117204582) could not start because GitHub reported an account billing lock. Resolving hosted execution is deferred by the team lead. No production deployment or hosting provider is selected by this pipeline.
+
+## Check an existing development stack
+
+For explicit service checks against your configured stack, run the following command.
 
 ```sh
 docker compose exec -T backend python -m recallcam_shared.deployment_check
 ```
 
-This verifies the current database migration, Redis access, media and indexing heartbeats, Qdrant readiness, bucket access, the frontend login page, proxied backend liveness, unauthenticated API denial, and the installed FFmpeg/FFprobe executables. It retries unsuccessful checks for up to 120 seconds and returns nonzero on failure. Output contains check names and avoids provider exception details and credentials.
-
-For an explicit storage write/read/delete check, use the following command.
-
-```sh
-docker compose exec -T backend python -m recallcam_shared.deployment_check --storage-roundtrip
-```
-
-The optional check creates a unique tiny `deployment-checks/` object and attempts to delete that exact key even after a read failure. A failed cleanup fails the check. It never uploads footage or creates users, jobs or index records. Successful worker presence is compatible with indexing paused for missing stages. It does not prove that inference, indexing or playback conversion succeeds.
-
-Use `--frontend-url` for a deployment whose frontend address differs from `http://front:3000` as seen by the backend container. `--timeout` sets the retry budget. Each individual operation has a finite timeout, so the final round may extend beyond that budget.
-
-CI uses `.env.example` plus disposable test values and a unique Compose project. Local checks against an existing deployment use its configured `.env`. Never print resolved Compose configuration when it contains private credentials. `docker compose config --quiet` validates without printing values. CI removes only its own disposable project volumes.
+Add `--storage-roundtrip` to write, read and delete a unique tiny `deployment-checks/` object. This command returns a failure if cleanup of that object fails. The local validation runner always uses this flag against its disposable bucket. Use `--frontend-url` if the frontend has a different internal address, or `--timeout` to change the 120-second retry budget. Each operation has a finite timeout, so the last round can extend beyond the budget. Exception details and credentials are excluded from the check output.
 
 ## Verification record
 
-Verification results are recorded in [Feature status](Feature_Status.md). A workflow file being present does not establish a successful hosted run. Native model endpoint reachability and Windows execution need separate verification in their target environments.
+On 17 December 2026 the earlier local container checks passed on macOS ARM64. Both images built, migrations through 0006 applied without schema drift, all 37 contracts matched and 301 Python tests passed. Ruff, Black, frontend typechecking, production compilation and all six service checks passed. The initial storage client context-manager error was corrected and its three tests rerun. Those checks preceded the single-command local runner.
 
-On 17 December 2026, isolated local Compose checks passed on macOS ARM64. Both images built, migrations through 0006 applied with no schema drift, all 37 contracts matched, 301 Python tests passed, and Ruff and Black passed. Frontend TypeScript and production compilation passed with `NODE_ENV=production`. The service checker passed all six checks including the storage round trip. An initial probe client context-manager error was corrected and its three tests rerun.
-
-[Hosted run 50117204582](https://github.com/ALI0benjannet/RecallCam/actions/runs/50117204582) could not start any job. GitHub reported that the account was locked due to a billing issue. Hosted execution and merge remain pending. The workflow also passed actionlint 1.7.7 locally.
+The local runner's own verification is recorded in [Feature status](Feature_Status.md). Windows execution and native inference endpoint reachability require separate verification in their target environments.
