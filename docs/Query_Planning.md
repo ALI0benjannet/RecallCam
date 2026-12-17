@@ -4,7 +4,7 @@ Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backen
 
 ## Flow
 
-1. Detect the question language (Arabic script → `ar`; French markers → `fr`; otherwise `en`).
+1. Detect the question language (Arabic script → `ar`; French accented letters or a French marker word → `fr`; otherwise `en`). R16 measures it on the [seed set](Retrieval_Evaluation.md#findings-and-fixes-17-december-2026).
 2. **Sensitive-attribute filter** (P1/P2) on the question. A match returns `QueryRejection(SENSITIVE_ATTRIBUTE)` without calling the LLM.
 3. No authorized camera → `NO_AUTHORIZED_SCOPE`.
 4. The injected LLM returns a `PlanDraft` constrained by its JSON schema. It copies time words but never computes dates.

@@ -62,9 +62,12 @@ MESSAGES = {
     },
 }
 FRENCH_WORDS = {
-    "quand", "combien", "est", "une", "des", "les", "personne", "qui", "entre", "apres",
-    "avant", "aujourd", "hier", "matin", "soir", "dans", "avec", "voiture", "resume",
+    "quand", "combien", "est", "une", "des", "les", "le", "la", "du", "qui", "que", "quelqu",
+    "entre", "apres", "avant", "aujourd", "hier", "matin", "soir", "dans", "avec", "sur",
+    "pres", "personne", "personnes", "voiture", "voitures", "trouve", "montre", "resume",
+    "homme", "femme", "femmes", "sac", "il", "elle", "ce", "cette", "ces", "au", "aux",
 }  # fmt: skip
+FRENCH_LETTERS = re.compile(r"[àâçéèêëîïôûùüÿœ]", re.IGNORECASE)
 
 
 class LLMClient(Protocol):
@@ -112,8 +115,10 @@ def system_prompt() -> str:
 def detect_language(question: str) -> str:
     if re.search(r"[\u0600-\u06ff]", question):
         return "ar"
+    if FRENCH_LETTERS.search(question):
+        return "fr"
     words = set(re.findall(r"[a-z]+", normalize(question)))
-    return "fr" if len(words & FRENCH_WORDS) >= 2 else "en"
+    return "fr" if words & FRENCH_WORDS else "en"
 
 
 class QueryPlanner:

@@ -67,7 +67,7 @@ The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HT
 | R13 | Ons | **Planned** · history, feedback, export and audit | Design records and permissions | R01 identifiers, R08/R09 calls and returned clips, R11 answer records |
 | R14 | Mohamed Elgheith | **Planned** · standing queries | Draft rules, status and alert policy | P15 new revisions, authorized R02–R05 search and worker scheduling |
 | R15 | Ons | **Planned** · SurvQA | Draft labels, review process and split | P05 mapped footage and verified questions from all five members |
-| R16 | Boutheina | **Planned** · retrieval evaluation | Define metrics and comparisons | R02–R07 results, R15 labels and grounding benchmarks |
+| R16 | Boutheina | **Partial** · [planner, sensitive-filter and retrieval evaluation with seed cases](Retrieval_Evaluation.md) | Run the planner evaluation once an LLM is served; add questions from other members | Served LLM (`LLM_MODEL_ID`), SurvQA labels (R15, Ons), real indexes (P09/P10/P13). [17 Dec 2026 · seed findings and fixes](Retrieval_Evaluation.md#findings-and-fixes-17-december-2026) |
 | R17 | Ons | **Planned** · answer evaluation | Draft scoring and safety cases | R11 answers, R15 verified evidence and measured query runs |
 | R18 | Mohamed Elgheith | **Planned** · integration and release | Define demo, deletion, recovery and scaling scenarios | P15 published archive, working query and evidence flow, P17/R16/R17 measurements |
 
