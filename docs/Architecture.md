@@ -177,7 +177,7 @@ DATA_DIR=/app/data
 # Separate HTTP model services.
 VLM_API_STYLE=lmstudio-native
 VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen3-vl-4b-instruct-mlx
+VLM_MODEL_ID=qwen/qwen3-vl-4b
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 
@@ -220,3 +220,5 @@ Use recorded fixtures and mock HTTP model responses for application integration 
 Compose packages all application and infrastructure services, while LLM/VLM services remain native or at another configured HTTP endpoint. CV/embedding work belongs to the containerized application as implemented. Do not assume Linux containers expose every host's GPU: MPS is unavailable inside a Linux container on macOS, and CUDA requires an explicitly supported GPU/runtime configuration.
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
+
+[P11 captioning](VLM_Captions.md) supplies the standalone image HTTP adapter and caption logic. Real worker registration remains pending P06/P09 handoffs. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.

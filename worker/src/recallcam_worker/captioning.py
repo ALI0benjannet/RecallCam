@@ -1,0 +1,254 @@
+"""P11 captioning over supplied, validated inputs. Live stage registration remains pending."""
+
+import hashlib
+import json
+import re
+from collections.abc import Iterable, Iterator, MutableMapping, Sequence
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Protocol
+from uuid import NAMESPACE_URL, uuid5
+
+from recallcam_shared.contracts.captions import Caption, CaptionRequest
+from recallcam_shared.contracts.perception import Event, Track
+from recallcam_shared.contracts.preparation import Chunk, FrameReference
+from recallcam_shared.contracts.processing_config import ModelSettings
+from recallcam_shared.contracts.selection import FrameSelection
+from recallcam_shared.inference.vlm import VLMImage, VLMReply
+
+PROMPT_VERSION = "caption.v1"
+PRODUCER = "p11-captions/1.0"
+PROMPT_PATH = Path(__file__).resolve().parents[3] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
+
+
+class CaptionInputError(ValueError):
+    pass
+
+
+class CaptionOutputError(ValueError):
+    pass
+
+
+class VisionClient(Protocol):
+    model: str
+
+    def describe(self, *, system: str, prompt: str, images: Sequence[VLMImage]) -> VLMReply: ...
+
+
+@dataclass(frozen=True)
+class CaptionFrame:
+    reference: FrameReference
+    image: VLMImage
+
+
+@dataclass(frozen=True)
+class CaptionInputs:
+    chunk: Chunk
+    selection: FrameSelection
+    frames: Sequence[CaptionFrame]
+    tracks: Sequence[Track] = ()
+    events: Sequence[Event] = ()
+
+
+@cache
+def system_prompt() -> str:
+    return PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def _scope(record) -> tuple:
+    return record.video_id, record.camera_id, record.index_revision_id
+
+
+def prepare(inputs: CaptionInputs) -> tuple[CaptionRequest | None, list[CaptionFrame], str]:
+    chunk, selection = inputs.chunk, inputs.selection
+    if (
+        chunk.boundary_status != "final"
+        or _scope(chunk) != _scope(selection)
+        or chunk.chunk_id != selection.chunk_id
+    ):
+        raise CaptionInputError("Captioning requires matching final chunk and selection records.")
+    if selection.reused_caption_id:
+        raise CaptionInputError("Cross-chunk caption reuse requires a validated upstream handoff.")
+    if not selection.vlm_frame_ids:
+        if inputs.frames or inputs.events or inputs.tracks:
+            raise CaptionInputError("A skipped selection cannot carry caption inference inputs.")
+        return None, [], ""
+    frames = sorted(inputs.frames, key=lambda f: (f.reference.t, str(f.reference.frame_id)))
+    ids = [frame.reference.frame_id for frame in frames]
+    if len(ids) != len(set(ids)) or set(ids) != set(selection.vlm_frame_ids):
+        raise CaptionInputError("Supply exactly the selected VLM frames, with no duplicates.")
+    origin = chunk.t_start_abs.timestamp() - chunk.t_start
+    for frame in frames:
+        ref = frame.reference
+        if (
+            _scope(ref) != _scope(chunk)
+            or not chunk.t_start <= ref.t < chunk.t_end
+            or abs(ref.t_abs.timestamp() - ref.t - origin) > 0.001
+        ):
+            raise CaptionInputError("Frame scope or original timeline does not match its chunk.")
+    event_ids = [event.event_id for event in inputs.events]
+    track_ids = [track.track_id for track in inputs.tracks]
+    if len(event_ids) != len(set(event_ids)) or set(event_ids) != set(selection.event_ids):
+        raise CaptionInputError("Supply exactly the selected supporting events.")
+    if len(track_ids) != len(set(track_ids)):
+        raise CaptionInputError("Duplicate track context.")
+    for event in inputs.events:
+        if (
+            _scope(event) != _scope(chunk)
+            or chunk.chunk_id not in event.chunk_ids
+            or event.t >= chunk.t_end
+            or (event.t_end if event.t_end is not None else event.t) < chunk.t_start
+            or abs(event.t_abs.timestamp() - event.t - origin) > 0.001
+        ):
+            raise CaptionInputError("Event evidence does not match the chunk and timeline.")
+    for track in inputs.tracks:
+        if (
+            _scope(track) != _scope(chunk)
+            or track.t_start >= chunk.t_end
+            or track.t_end <= chunk.t_start
+            or abs(track.t_start_abs.timestamp() - track.t_start - origin) > 0.001
+        ):
+            raise CaptionInputError("Track evidence does not match the chunk and timeline.")
+    request = CaptionRequest(
+        **chunk.model_dump(
+            exclude={"chunk_index", "boundary_status", "candidate_frame_ids", "producer_version"}
+        ),
+        producer_version=PRODUCER,
+        frame_ids=ids,
+        track_ids=track_ids,
+        event_ids=event_ids,
+        prompt_version=PROMPT_VERSION,
+    )
+    # Only typed context enters the prompt. No arbitrary camera labels or provider instructions.
+    context = {
+        "frame_order": [
+            {"image": n + 1, "offset_seconds": frame.reference.t - chunk.t_start}
+            for n, frame in enumerate(frames)
+        ],
+        "tracks": [
+            dict(
+                track_id=t.track_id,
+                object_class=t.object_class.value,
+                attributes=t.attributes.model_dump(mode="json"),
+            )
+            for t in inputs.tracks
+        ],
+        "events": [
+            dict(
+                event_id=str(e.event_id),
+                type=e.event_type.value,
+                track_id=e.track_id,
+                confidence=e.confidence,
+            )
+            for e in inputs.events
+        ],
+    }
+    return request, frames, json.dumps(context, sort_keys=True)
+
+
+def validate_text(text: str, cited: set[str], events: Sequence[Event]) -> None:
+    # Conservative checks supplement the prompt. They do not establish semantic faithfulness.
+    if re.search(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b", text):
+        raise CaptionOutputError("Model-authored timestamps are not accepted.")
+    if re.search(
+        r"\b(man|men|woman|women|boy|girl|male|female|elderly|teenager|muslim|christian|asian|caucasian)\b",
+        text,
+        re.I,
+    ):
+        raise CaptionOutputError("Caption contains a forbidden personal attribute.")
+    types = {event.event_type.value for event in events if str(event.event_id) in cited}
+    if re.search(r"\benter(s|ed|ing)?\b", text, re.I) and not types.intersection(
+        {"ENTRY", "ZONE_ENTER"}
+    ):
+        raise CaptionOutputError("Entry needs a cited entry event.")
+    if re.search(r"\bexit(s|ed|ing)?\b", text, re.I) and not types.intersection(
+        {"EXIT", "ZONE_EXIT"}
+    ):
+        raise CaptionOutputError("Exit needs a cited exit event.")
+
+
+class Captioner:
+    def __init__(
+        self,
+        client: VisionClient,
+        model: ModelSettings,
+        *,
+        captions: MutableMapping[str, Caption] | None = None,
+    ) -> None:
+        if model.model_id != client.model or model.prompt_version != PROMPT_VERSION:
+            raise CaptionInputError("Capture the served model and supported prompt version.")
+        self.client, self.model, self.cache = client, model, captions
+
+    def caption(self, inputs: CaptionInputs) -> Caption | None:
+        request, frames, prompt = prepare(inputs)
+        if request is None:
+            return None
+        fingerprint = {
+            "request": request.model_dump(mode="json"),
+            "selection": inputs.selection.model_dump(mode="json"),
+            "frames": [
+                {
+                    "reference": f.reference.model_dump(mode="json"),
+                    "sha256": hashlib.sha256(f.image.data).hexdigest(),
+                    "media_type": f.image.media_type,
+                }
+                for f in frames
+            ],
+            "context": prompt,
+            "model": self.model.model_dump(mode="json"),
+            "system": system_prompt(),
+        }
+        key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+        if self.cache is not None and key in self.cache:
+            return self.cache[key].model_copy(deep=True)
+        reply = self.client.describe(
+            system=system_prompt(), prompt=prompt, images=[frame.image for frame in frames]
+        )
+        if reply.model != self.model.model_id:
+            raise CaptionOutputError("The served model does not match captured settings.")
+        try:
+            body = json.loads(reply.text)
+            if set(body) != {"text", "supporting_event_ids"}:
+                raise ValueError
+            text, event_ids = body["text"], body["supporting_event_ids"]
+            if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+                raise ValueError
+            if (
+                not isinstance(event_ids, list)
+                or any(not isinstance(e, str) for e in event_ids)
+                or len(event_ids) != len(set(event_ids))
+                or not set(event_ids) <= {str(e.event_id) for e in inputs.events}
+            ):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            raise CaptionOutputError(
+                "The VLM caption or evidence references are invalid."
+            ) from None
+        validate_text(text, set(event_ids), inputs.events)
+        result = Caption(
+            **request.model_dump(
+                exclude={
+                    "frame_ids",
+                    "track_ids",
+                    "event_ids",
+                    "prompt_version",
+                    "producer_version",
+                }
+            ),
+            producer_version=PRODUCER,
+            caption_id=uuid5(NAMESPACE_URL, "recallcam:caption:" + key),
+            text=text,
+            source_frame_ids=request.frame_ids,
+            supporting_event_ids=event_ids,
+            model=self.model.model_id,
+            model_version=self.model.model_version,
+            prompt_version=PROMPT_VERSION,
+        )
+        if self.cache is not None:
+            self.cache[key] = result.model_copy(deep=True)
+        return result
+
+    def caption_many(self, inputs: Iterable[CaptionInputs]) -> Iterator[Caption | None]:
+        for item in inputs:
+            yield self.caption(item)

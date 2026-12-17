@@ -129,3 +129,5 @@ The recording-library/status change adds migration 0002 and locked boto3/Redis d
 The later [explicit playback preparation](docs/Playback_Preparation.md) adds migration 0003 and the locked RQ dependency. A decoding error offers administrators Prepare playback; the worker creates a private H.264 MP4 viewing artifact while retaining the original. Uploads never enqueue conversion or indexing automatically. Rebuild the shared Python image when adding these dependencies.
 
 [Recording retention](docs/Recording_Retention.md) adds migration 0004, a read-only expiry preview and worker-only automatic deletion. The policy is off by default. Apply with `docker compose run --rm migrate`, then recreate with `docker compose up -d --force-recreate backend worker`. AI indexing remains unavailable.
+
+[P11 standalone captioning](docs/VLM_Captions.md) now provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. It defaults to `qwen/qwen3-vl-4b`; live stage registration awaits the frame and perception handoffs.

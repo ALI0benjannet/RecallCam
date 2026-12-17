@@ -41,9 +41,13 @@ x-python-service: &python-service
     JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-60}
     VLM_API_STYLE: ${VLM_API_STYLE:-lmstudio-native}
     VLM_BASE_URL: ${VLM_BASE_URL:-http://host.docker.internal:1234}
-    VLM_MODEL_ID: ${VLM_MODEL_ID:-qwen3-vl-4b-instruct-mlx}
+    VLM_MODEL_ID: ${VLM_MODEL_ID:-qwen/qwen3-vl-4b}
     VLM_API_KEY: ${VLM_API_KEY:-}
     VLM_TIMEOUT_SECONDS: ${VLM_TIMEOUT_SECONDS:-180}
+    VLM_MAX_RETRIES: ${VLM_MAX_RETRIES:-2}
+    VLM_MAX_OUTPUT_TOKENS: ${VLM_MAX_OUTPUT_TOKENS:-512}
+    VLM_MAX_FRAMES: ${VLM_MAX_FRAMES:-8}
+    VLM_MAX_IMAGE_BYTES: ${VLM_MAX_IMAGE_BYTES:-2097152}
     LLM_API_STYLE: ${LLM_API_STYLE:-openai-compatible}
     LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:1234/v1}
     LLM_MODEL_ID: ${LLM_MODEL_ID:-}

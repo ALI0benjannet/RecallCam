@@ -44,9 +44,15 @@ class Settings(BaseSettings):
 
     vlm_api_style: Literal["lmstudio-native", "openai-compatible"] = "lmstudio-native"
     vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234")
-    vlm_model_id: str = "qwen3-vl-4b-instruct-mlx"
+    vlm_model_id: str = "qwen/qwen3-vl-4b"
     vlm_api_key: SecretStr = SecretStr("")
     vlm_timeout_seconds: float = Field(default=180, gt=0)
+    # Per-request limits, independent of the upstream frame-selection policy.
+    vlm_max_retries: int = Field(default=2, ge=0, le=5)
+    vlm_max_output_tokens: int = Field(default=512, ge=64, le=4096)
+    vlm_max_frames: int = Field(default=8, ge=1, le=64)
+    vlm_max_image_bytes: int = Field(default=2_097_152, ge=1024, le=16_777_216)
+
     llm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
     llm_model_id: str = ""
