@@ -24,6 +24,7 @@ from recallcam_shared.media_queue import (
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL
 from recallcam_shared.settings import Settings
 from recallcam_worker.indexing_outbox import run_indexing_outbox
+from recallcam_worker.indexing_service import run_indexing_consumer
 from recallcam_worker.retention import run_retention
 
 
@@ -114,6 +115,13 @@ def run_media_worker(settings: Settings) -> None:
         name="indexing-outbox",
         daemon=True,
     )
+    consumer = Thread(
+        target=run_indexing_consumer,
+        args=(factory, settings, stopped, identity),
+        name="indexing-consumer",
+        daemon=True,
+    )
+    consumer.start()
     thread.start()
     retention.start()
     indexing.start()
@@ -127,7 +135,7 @@ def run_media_worker(settings: Settings) -> None:
             )
             logging.warning(
                 "Worker active: playback, retention and indexing dispatch. "
-                "Indexing execution is unavailable."
+                "Indexing waits for registered stages and a publishable revision."
             )
             worker.work(logging_level="WARNING")
     finally:
@@ -135,4 +143,5 @@ def run_media_worker(settings: Settings) -> None:
         thread.join(timeout=15)
         retention.join(timeout=15)
         indexing.join(timeout=15)
+        consumer.join(timeout=15)
         engine.dispose()

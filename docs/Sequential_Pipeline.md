@@ -8,6 +8,8 @@ This design is independent of the development operating system and hardware. The
 
 [Playback preparation](Playback_Preparation.md) is a separate, explicitly requested media job for browser compatibility. It does not start or change this indexing pipeline. Indexing uses the original through a validated decoder; browser inability to play MPEG does not by itself prevent FFmpeg frame extraction. No decoder supports every possible or damaged file, so M1 must validate decoding and timing before CV receives frames. The 5 FPS CV sampling policy must not be applied to the browser playback copy.
 
+The [P03 worker](Worker_Orchestration.md) implements admission and recovery. Real processing remains paused until all handlers, settings and publication are connected.
+
 ## 1. Overall order
 
 The [processing contracts](Processing_Contracts.md) define each stage's inputs and outputs. Use the synthetic records there to develop individual stages before their upstream producers are connected.

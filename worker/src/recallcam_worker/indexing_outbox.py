@@ -1,7 +1,7 @@
-"""Worker-only publication of durable indexing requests, without a consumer.
+"""Worker-only publication of durable indexing requests.
 
 PostgreSQL owns jobs. The sorted set is a recoverable FIFO transport containing
-only versioned QueueMessage JSON. P03 will implement claims and execution.
+only versioned QueueMessage JSON.
 """
 
 import json

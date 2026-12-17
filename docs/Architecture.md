@@ -108,7 +108,7 @@ The worker resolves the authorized video metadata, storage key, and recorded pro
 
 Do not put video bytes, all image bytes, or large model outputs in Redis. Do not enqueue a separate job for every chunk in this initial design. The worker advances stages internally rather than requiring the API to enqueue each following stage.
 
-RQ is now selected for the explicitly requested playback-preparation jobs, with JSON serialization, a PostgreSQL outbox and a single media consumer. See [Playback preparation](Playback_Preparation.md). The indexing worker publishes to a separate Redis sorted set. Consumption, claims and checkpoints belong to P03. Runtime behavior still needs developer verification on the supported platforms.
+RQ is now selected for the explicitly requested playback-preparation jobs, with JSON serialization, a PostgreSQL outbox and a single media consumer. See [Playback preparation](Playback_Preparation.md). The indexing worker publishes to a separate Redis sorted set. The [P03 consumer](Worker_Orchestration.md) checks the oldest job, owns the execution lease and persists batch checkpoints. Runtime behavior still needs developer verification on the supported platforms.
 
 The initial policy is ordinary queue order with one active video job. Job timeouts must accommodate real video processing, and interrupted or stale jobs must be recoverable. Redis execution state is not the sole durable record of application jobs.
 

@@ -22,7 +22,7 @@ class RecordingCheckpoints:
     def started(self, context, stage):
         self.events.append((stage, "started"))
 
-    def completed(self, context, stage):
+    def completed(self, context, stage, result):
         self.done.add(self.key(context, stage))
         self.events.append((stage, "completed"))
 
@@ -60,17 +60,17 @@ def test_failure_keeps_later_stages_unexecuted_and_resumes_completed_work(contex
     checkpoints = RecordingCheckpoints()
     calls = []
 
-    def prepare(ctx):
+    def prepare(ctx, writer):
         calls.append("prepare")
 
-    def fail_perception(ctx):
+    def fail_perception(ctx, writer):
         calls.append("perception-failed")
         raise RuntimeError("detector unavailable")
 
     stages = (
         Stage(StageName.PREPARE, prepare),
         Stage(StageName.PERCEPTION, fail_perception),
-        Stage(StageName.CAPTIONS, lambda ctx: calls.append("captions")),
+        Stage(StageName.CAPTIONS, lambda ctx, writer: calls.append("captions")),
     )
     with pytest.raises(RuntimeError, match="detector unavailable"):
         run_pipeline(context, checkpoints, stages)
@@ -79,7 +79,7 @@ def test_failure_keeps_later_stages_unexecuted_and_resumes_completed_work(contex
     assert not checkpoints.is_complete(context, StageName.PERCEPTION)
     assert not checkpoints.is_complete(context, StageName.CAPTIONS)
 
-    repaired = replace(stages[1], run=lambda ctx: calls.append("perception-recovered"))
+    repaired = replace(stages[1], run=lambda ctx, writer: calls.append("perception-recovered"))
     run_pipeline(context, checkpoints, (stages[0], repaired, stages[2]))
     assert calls == ["prepare", "perception-failed", "perception-recovered", "captions"]
 
@@ -87,7 +87,7 @@ def test_failure_keeps_later_stages_unexecuted_and_resumes_completed_work(contex
 def test_new_configuration_does_not_reuse_old_checkpoints(context):
     checkpoints = RecordingCheckpoints()
     calls = []
-    stages = (Stage(StageName.PREPARE, lambda ctx: calls.append(ctx.config_revision)),)
+    stages = (Stage(StageName.PREPARE, lambda ctx, writer: calls.append(ctx.config_revision)),)
     run_pipeline(context, checkpoints, stages)
     run_pipeline(context.model_copy(update={"config_revision": "v2"}), checkpoints, stages)
     assert calls == ["v1", "v2"]

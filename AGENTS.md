@@ -54,7 +54,7 @@ Prepare video and timeline
 - Use activity and temporal change to select VLM inputs, then remove redundant views. Object presence alone is insufficient. Preserve tracking, dwell facts, static-period coverage, meaningful changes, and fallback checks for detector misses.
 - Caption active chunks factually. Do not infer entry from a single still image, invent intent or timestamps, or repeat a previous event as a new event. Use original timeline metadata and supported tracking evidence.
 - Preserve original footage, absolute/relative timestamps, and evidence links. Compression reduces repeated work, not elapsed source time. Maintain tracking continuity and avoid double-counting overlaps.
-- Persist stage/batch checkpoints and use idempotent writes. Recover interrupted jobs and enqueue failures without duplicating events or vectors. Never label unfinished required work as complete.
+- Use the [P03 batch writer and recovery rules](docs/Worker_Orchestration.md#connecting-a-stage) for stage checkpoints and idempotent writes. Recover interrupted jobs and enqueue failures without duplicating events or vectors. Never label unfinished required work as complete.
 - Reuse models throughout their stage. Coordinate resource release with services when needed; sequential requests do not automatically unload externally hosted models.
 
 ## Configuration and shared contracts

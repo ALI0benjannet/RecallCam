@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/table";
 import { api, errorMessage } from "@/lib/api-client";
 import { formatDuration, formatRecorded } from "@/lib/media";
-import { indexingStatusLabels, type IndexingJob, type JobStatus, type Page } from "@/lib/types";
+import { indexingStatusLabels, type IndexingJob, type JobStatus, type JobPage } from "@/lib/types";
 
 const stageLabels: Record<string, string> = {
   prepare: "Video preparation",
@@ -44,10 +44,47 @@ const stageLabels: Record<string, string> = {
   finalize: "Validation & publication",
 };
 
+const consumerMessages: Record<JobPage["consumer"], [string, string]> = {
+  waiting_for_stages: [
+    "Worker connected · indexing paused",
+    "Video preparation and the remaining indexing stages are unavailable. Recordings keep their place in the queue.",
+  ],
+  waiting_for_configuration: [
+    "Waiting for processing settings",
+    "The next recording needs versioned camera and model settings before processing can start.",
+  ],
+  waiting_for_dispatch: [
+    "Waiting for dispatch",
+    "The worker is checking the first recording’s queue entry.",
+  ],
+  offline: [
+    "No recent indexing heartbeat",
+    "Check the worker service. Saved requests remain in the queue.",
+  ],
+  unknown: [
+    "Indexing status unavailable",
+    "The worker heartbeat could not be checked. Saved jobs are listed below.",
+  ],
+  idle: ["Indexing worker ready", "The worker is waiting for the next recording."],
+  running: [
+    "Indexing in progress",
+    "One recording runs at a time. The table shows the last saved progress.",
+  ],
+  recovering: [
+    "Checking an interrupted job",
+    "The worker is checking whether the recording can resume from saved progress.",
+  ],
+  interrupted: ["Indexing interrupted", "Check the recording’s status before retrying."],
+  invalid_inputs: [
+    "Recording settings need attention",
+    "Check the source and processing settings for the failed job.",
+  ],
+};
+
 export default function QueuePage() {
   const { user } = useAuth();
   const allowed = !!user?.permissions.includes("jobs:manage");
-  const [data, setData] = useState<Page<IndexingJob> | null>(null);
+  const [data, setData] = useState<JobPage | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
@@ -115,6 +152,8 @@ export default function QueuePage() {
     }
   }
   if (!allowed) return null;
+  const [title, description] =
+    consumerMessages[data?.consumer ?? "unknown"] ?? consumerMessages.unknown;
   return (
     <>
       <PageHeading
@@ -129,16 +168,18 @@ export default function QueuePage() {
           </Button>
         }
       />
-      <section className="mb-6 flex items-start gap-3 rounded-xl border bg-sage p-5 text-sm">
-        <Clock3 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-        <div>
-          <h2 className="font-semibold">Indexing is not available yet</h2>
-          <p className="mt-1 max-w-3xl text-xs leading-6 text-muted-foreground">
-            You can add recordings to the queue. They’ll stay here until the indexing worker is
-            available. You can still play them in the library.
-          </p>
-        </div>
-      </section>
+      {data && !error && (
+        <section
+          role="status"
+          className="mb-6 flex items-start gap-3 rounded-xl border bg-sage p-5 text-sm"
+        >
+          <Clock3 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+          <div>
+            <h2 className="font-semibold">{title}</h2>
+            <p className="mt-1 max-w-3xl text-xs leading-6 text-muted-foreground">{description}</p>
+          </div>
+        </section>
+      )}
       <section className="table-shell">
         <div className="panel-header">
           <div>
@@ -292,7 +333,9 @@ export default function QueuePage() {
                               ? "Stopped before stage"
                               : job.status === "succeeded"
                                 ? "Index published"
-                                : "Awaiting worker"}
+                                : job.status === "running"
+                                  ? "Starting"
+                                  : "Awaiting start"}
                       </p>
                       {job.unit && (
                         <p className="mt-2 text-[11px] tabular-nums text-muted-foreground">

@@ -1,4 +1,4 @@
-"""Execution contracts. Persistence, queue consumers and claims remain P02/P03 work."""
+"""Execution contracts for the durable queue and sequential worker."""
 
 from enum import StrEnum
 from typing import Literal, Self

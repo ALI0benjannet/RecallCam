@@ -45,7 +45,7 @@ def configuration_snapshot(settings: Settings) -> tuple[str, dict]:
         "devices": {"cv": settings.cv_device, "embedding": settings.embedding_device},
         "execution_ready": False,
         "pending": [
-            "P03 execution configuration",
+            "model and prompt versions",
             "CV and embedding model choices",
             "camera configuration revision",
         ],

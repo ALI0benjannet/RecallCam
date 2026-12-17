@@ -7,9 +7,7 @@ from uuid import uuid4
 
 import pytest
 from redis.exceptions import RedisError
-from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
 
 from recallcam_shared.contracts.jobs import QueueMessage
 from recallcam_shared.database.models import Camera, IndexingJob, OutboxEvent, Video
@@ -51,24 +49,6 @@ def test_message_serialization_is_stable_and_contains_no_media():
     data = payload(uuid4())
     assert queue_member(data) == queue_member(dict(reversed(list(data.items()))))
     assert set(json.loads(queue_member(data))) == {"schema_version", "producer_version", "job_id"}
-
-
-@pytest.fixture
-def database():
-    url = os.environ.get("RECALLCAM_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set RECALLCAM_TEST_DATABASE_URL to an isolated migrated PostgreSQL database.")
-    engine = create_engine(url)
-    with engine.connect() as connection:
-        transaction = connection.begin()
-        factory = sessionmaker(
-            bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
-        )
-        try:
-            yield factory
-        finally:
-            transaction.rollback()
-    engine.dispose()
 
 
 def make_job(factory):

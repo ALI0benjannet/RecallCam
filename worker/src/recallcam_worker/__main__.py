@@ -16,7 +16,6 @@ from recallcam_shared.monitoring import (
     WORKER_HEARTBEAT_TTL,
 )
 from recallcam_shared.settings import Settings
-
 from recallcam_worker.pipeline import STAGES
 
 
@@ -25,7 +24,9 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--show-pipeline", action="store_true", help="Print stage execution order")
     mode.add_argument(
-        "--media", action="store_true", help="Run playback preparation and opt-in retention"
+        "--media",
+        action="store_true",
+        help="Run playback, retention, indexing dispatch and the sequential consumer",
     )
     mode.add_argument(
         "--standby",
@@ -71,7 +72,8 @@ def main() -> None:
                 stopped.wait(WORKER_HEARTBEAT_INTERVAL)
             try:
                 client.eval(
-                    "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+                    "if redis.call('GET', KEYS[1]) == ARGV[1] "
+                    "then return redis.call('DEL', KEYS[1]) end return 0",
                     1,
                     WORKER_HEARTBEAT_KEY,
                     payload,

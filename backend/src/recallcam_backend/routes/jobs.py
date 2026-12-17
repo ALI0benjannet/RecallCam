@@ -3,6 +3,11 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import TypeAdapter
+from redis import Redis
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
+from redis.retry import Retry
 from sqlalchemy import case, func, select
 
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
@@ -14,9 +19,28 @@ from recallcam_backend.services.indexing_jobs import (
     retry_processing,
 )
 from recallcam_shared.contracts.access import Permission
-from recallcam_shared.contracts.indexing_jobs import JobPage, JobRead
+from recallcam_shared.contracts.indexing_jobs import ConsumerStatus, JobPage, JobRead
 from recallcam_shared.contracts.jobs import JobStatus
 from recallcam_shared.database.models import IndexingJob, Video
+from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY
+
+consumer_status = TypeAdapter(ConsumerStatus)
+
+
+def read_consumer(settings) -> ConsumerStatus:
+    try:
+        with Redis.from_url(
+            settings.redis_url.get_secret_value(),
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
+            retry=Retry(NoBackoff(), 0),
+            decode_responses=True,
+        ) as client:
+            state = client.get(INDEXING_HEARTBEAT_KEY)
+        return consumer_status.validate_python(state) if state is not None else "offline"
+    except (RedisError, ValueError):
+        return "unknown"
+
 
 router = APIRouter(tags=["processing"])
 
@@ -63,6 +87,7 @@ def list_jobs(
     )
     response.headers["Cache-Control"] = "no-store"
     return JobPage(
+        consumer=read_consumer(request.app.state.settings),
         items=read_jobs(session, list(jobs), request.app.state.settings),
         total=total,
         page=page,

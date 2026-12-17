@@ -1,5 +1,6 @@
 import type {
   IndexingJob,
+  JobPage,
   Camera,
   Page,
   User,
@@ -87,7 +88,7 @@ export type CameraInput = {
 };
 export const api = {
   jobs: (params: URLSearchParams, signal?: AbortSignal) =>
-    request<Page<IndexingJob>>(`/api/jobs?${params}`, { signal }),
+    request<JobPage>(`/api/jobs?${params}`, { signal }),
   job: (id: string, signal?: AbortSignal) => request<IndexingJob>(`/api/jobs/${id}`, { signal }),
   processVideo: (id: string) =>
     request<IndexingJob>(`/api/videos/${id}/process`, { method: "POST" }),

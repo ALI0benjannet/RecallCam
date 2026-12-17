@@ -1,6 +1,7 @@
-"""Application views for P02. Execution configuration is finalized by P03."""
+"""Application views for queue progress and indexing consumer presence."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -24,7 +25,22 @@ class JobRead(BaseModel):
     updated_at: datetime
 
 
+ConsumerStatus = Literal[
+    "offline",
+    "unknown",
+    "waiting_for_stages",
+    "waiting_for_configuration",
+    "waiting_for_dispatch",
+    "running",
+    "idle",
+    "recovering",
+    "invalid_inputs",
+    "interrupted",
+]
+
+
 class JobPage(BaseModel):
+    consumer: ConsumerStatus
     items: list[JobRead]
     total: int
     page: int

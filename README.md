@@ -2,7 +2,7 @@
 
 Video search and investigation with timestamped evidence. Docker Compose runs the frontend, backend, worker and infrastructure. Only LLM/VLM inference servers run natively or at another configured HTTP endpoint.
 
-The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, handles playback preparation and runs retention sweeps. Indexing execution and live answers remain unavailable.
+The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, reports [indexing readiness](docs/Worker_Orchestration.md), handles playback preparation and runs retention sweeps. Indexing execution and live answers remain unavailable.
 
 ## Project structure
 

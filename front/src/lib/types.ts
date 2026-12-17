@@ -148,6 +148,20 @@ export type RetentionPreview = Page<RetentionCandidate> & {
 };
 
 export type JobStatus = "pending_publication" | "queued" | "running" | "failed" | "succeeded";
+export type JobPage = Page<IndexingJob> & {
+  consumer:
+    | "offline"
+    | "unknown"
+    | "waiting_for_stages"
+    | "waiting_for_configuration"
+    | "waiting_for_dispatch"
+    | "running"
+    | "idle"
+    | "recovering"
+    | "invalid_inputs"
+    | "interrupted";
+};
+
 export type IndexingJob = {
   job_id: string;
   video: Video;

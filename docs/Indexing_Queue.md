@@ -2,7 +2,7 @@
 
 An administrator selects **Process** in the recording library or on a recording's detail page. The recording remains playable. Open **Processing queue** to see the waiting order. Upload, playback conversion and indexing are separate requests.
 
-**Current boundary** — P02 ends at Redis dispatch. Waiting recordings stay there until P03 provides an indexing consumer and P06 provides video preparation. The Playback indicator only reports the media worker. A queue entry does not make a recording searchable.
+**Current boundary** — P02 ends at Redis dispatch. The [P03 consumer](Worker_Orchestration.md) reports readiness separately and leaves jobs waiting while real stage handlers are unavailable. The Playback indicator only reports the media worker. A queue entry does not make a recording searchable.
 
 ## API
 
@@ -11,7 +11,7 @@ All four [routes](../backend/src/recallcam_backend/routes/jobs.py) require `jobs
 | Method and route | Behavior |
 | --- | --- |
 | `POST /api/videos/{video_id}/process` | Return HTTP 202 with the newly registered job or the existing active job for that video. |
-| `GET /api/jobs` | Paginate with `page`, `page_size` and optional `status`. Running jobs come first, then waiting jobs in enqueue order, then recent terminal jobs. |
+| `GET /api/jobs` | Paginate with `page`, `page_size` and optional `status`. Includes indexing consumer status. Running jobs come first, then waiting jobs in enqueue order, then recent terminal jobs. |
 | `GET /api/jobs/{job_id}` | Read one job, including current stage progress when available. |
 | `POST /api/jobs/{job_id}/retry` | Requeue the latest failed job at the back of the line. Preserve its ID, attempt history and checkpoints. A repeated request for the same active job is safe. |
 
@@ -20,10 +20,10 @@ The [queue page](../front/src/app/queue/page.tsx) polls five seconds after each 
 ## Persistence and worker recovery
 
 1. [Registration](../backend/src/recallcam_backend/services/indexing_jobs.py) locks the video, checks upload and timeline metadata, and checks the original object's size using S3 HEAD. On an existing active job it returns that job without repeating the storage check.
-2. One PostgreSQL transaction writes the job, seven pending stage rows, an outbox record and an audit event. A partial unique index prevents duplicate active jobs. The request snapshot hashes the P01 defaults, configured model IDs and device preferences. It includes no credentials. P03 must resolve effective model versions and camera configuration before execution.
+2. One PostgreSQL transaction writes the job, seven pending stage rows, an outbox record and an audit event. A partial unique index prevents duplicate active jobs. The request snapshot hashes the P01 defaults, configured model IDs and device preferences. It includes no credentials. Effective model versions and the P07 camera configuration must be bound before execution.
 3. The [worker outbox](../worker/src/recallcam_worker/indexing_outbox.py) publishes a [P01 QueueMessage](Processing_Contracts.md) to the Redis sorted set `recallcam:indexing:waiting`. Its score is the PostgreSQL enqueue order. The member contains only the job UUID and record versions. The RQ playback consumer never takes work from this set.
 4. A confirmed Redis write moves a job from `pending_publication` to `queued`. Duplicate deliveries reuse the same member. The worker retries pending requests and repairs missing or incorrectly scored members in bounded pages. A delayed acknowledgement cannot overwrite a running or terminal status.
-5. Both retention and manual deletion invalidate active jobs under the video lock. Purging a recording cascades to its queue records. The worker removes stale Redis references. A future consumer must recheck the durable state under a claim before acting on any Redis entry.
+5. Both retention and manual deletion invalidate active jobs under the video lock. Purging a recording cascades to its queue records. The worker removes stale Redis references. The consumer rechecks durable state and the active claim before committing any output.
 
 ## Verification
 

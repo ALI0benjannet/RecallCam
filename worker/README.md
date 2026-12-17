@@ -8,7 +8,7 @@ From the repository root, with Compose running:
 docker compose exec worker python -m recallcam_worker --show-pipeline
 ```
 
-Compose now starts `python -m recallcam_worker --media`: one RQ SpawnWorker consuming explicitly requested playback preparations, with JSON serialization, PostgreSQL durable requests/outbox reconciliation, a global execution lock and bounded interruption recovery. See [Playback preparation](../docs/Playback_Preparation.md) for the complete behavior, configuration and migration 0003. No upload or browser error automatically creates a request. AI indexing and its checkpoint adapter are still unimplemented. The default CLI without a mode exits with an explanatory error.
+Compose now starts `python -m recallcam_worker --media`: one RQ SpawnWorker consuming explicitly requested playback preparations, with JSON serialization, PostgreSQL durable requests/outbox reconciliation, a global execution lock and bounded interruption recovery. See [Playback preparation](../docs/Playback_Preparation.md) for the complete behavior, configuration and migration 0003. No upload or browser error automatically creates a request. The [P03 consumer and checkpoint adapter](../docs/Worker_Orchestration.md) keep indexing paused until the handlers, settings and publisher are connected. The default CLI without a mode exits with an explanatory error.
 
 Optional `--standby` retains the diagnostic presence-only mode and consumes nothing. Media mode emits a presence heartbeat every five seconds (30-second TTL), separately from job work. The header identifies it as Playback, never indexing readiness.
 
@@ -16,7 +16,7 @@ Media mode also runs [recording retention](../docs/Recording_Retention.md) in a 
 
 The worker uses the shared Python image, mounted source/configs, infrastructure service URLs, shared scratch/cache volumes and native HTTP model URLs. Restart it after changing imported code. Linux containers on Mac do not expose MPS; CV/embedding device choices must reflect container capabilities. Only LLM/VLM serving stays native.
 
-When indexing is implemented, retain one job per video, one active execution, persistent stage/batch checkpoints and shared contracts. Media conversion uses originals as inputs and creates a separate private H.264 viewing artifact; it does not invoke the seven-stage runner or any model. See [Containers](../docs/Containers.md).
+Indexing uses one job per video, one active execution, persistent stage/batch checkpoints and shared contracts. Media conversion uses originals as inputs and creates a separate private H.264 viewing artifact; it does not invoke the seven-stage runner or any model. See [Containers](../docs/Containers.md).
 
 Missing/stale heartbeats or an unreachable heartbeat store produce an unavailable indicator. Presence does not confirm every dependency or a successfully completed job. This change was source-edited/formatted with dependency-lock regeneration only: no tests, image builds, migrations, FFmpeg runs or live checks were performed, at the user's request.
 

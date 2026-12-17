@@ -127,6 +127,9 @@ def test_postgres_http_enqueue_permissions_and_retry(monkeypatch):
         database_url=SecretStr(url),
         jwt_signing_key=SecretStr("test-only-signing-key-32-bytes-minimum"),
     )
+    monkeypatch.setattr(
+        "recallcam_backend.routes.jobs.read_consumer", lambda _: "waiting_for_stages"
+    )
     engine = create_database_engine(settings)
     with engine.connect() as connection:
         transaction = connection.begin()
@@ -207,6 +210,7 @@ def test_postgres_http_enqueue_permissions_and_retry(monkeypatch):
                     assert second.json()["job_id"] == body["job_id"]
                     assert (await client.get("/api/jobs", headers=denied)).status_code == 403
                     page = await client.get("/api/jobs", headers=headers)
+                    assert page.json()["consumer"] == "waiting_for_stages"
                     assert any(row["job_id"] == body["job_id"] for row in page.json()["items"])
                     detail = await client.get(f"/api/jobs/{body['job_id']}", headers=headers)
                     assert detail.json()["video"]["indexing_status"] == "pending_publication"

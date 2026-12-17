@@ -11,7 +11,7 @@ Implemented foundations:
 - Next.js/TypeScript pages and a browser-to-backend liveness check.
 - FastAPI process-liveness route and an explicit HTTP 501 query placeholder.
 - A neutral seven-stage sequential runner and unimplemented stage boundaries.
-- An injected checkpoint-store protocol, not a production persistence adapter.
+- A PostgreSQL checkpoint adapter and worker-only lease recovery.
 - Shared typed environment settings and an initial execution context.
 - Compose infrastructure with persistent PostgreSQL, Redis, Qdrant, and SILO volumes.
 - A repeatable private S3 bucket initialization service.
@@ -23,13 +23,13 @@ The [recording-library slice](Recording_Library.md) now adds uploads/library/pla
 
 [Recording retention](Recording_Retention.md) adds migration 0004, administrator policy/preview endpoints and a worker-only sweep. Automatic deletion defaults to off; verification is manual.
 
-Pending work includes line and zone configuration, indexing consumption, durable claims and checkpoints, real AI processing stages, live retrieval and answering, query audit and evidence checks. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
+Pending work includes line and zone configuration, effective processing snapshots, real AI processing stages, live retrieval and answering, query audit and evidence checks. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
 
 ## Sources of requirements and choices
 
 The [cahier des charges](RecallCam_Cahier_des_Charges.md) remains unchanged and authoritative. [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md) record supplemental decisions. Deployment changes do not remove any evaluation or feature requirements.
 
-[PostgreSQL application design](PostgreSQL_App_Design.md) records the agreed stateless JWT, fixed-role permissions and explicit upload-then-Process workflow, with application tables and queue/status views. Its users/cameras/administrative-audit subset now has an implementation and migration; uploads/library and playback-preparation jobs are now implemented; [P02 dispatch](Indexing_Queue.md) adds migration 0005. Worker claims and checkpoint execution remain pending.
+[PostgreSQL application design](PostgreSQL_App_Design.md) records the agreed stateless JWT, fixed-role permissions and explicit upload-then-Process workflow, with application tables and queue/status views. Its users/cameras/administrative-audit subset now has an implementation and migration; uploads/library and playback-preparation jobs are now implemented; [P02 dispatch](Indexing_Queue.md) adds migration 0005. [P03 orchestration](Worker_Orchestration.md) uses these tables.
 
 The source specification names MinIO among recommended tools. For this scaffold, choose [SILO](https://silo.pgsty.com/download/) as the S3-compatible object-storage deployment. [MinIO's community repository](https://github.com/minio/minio) is archived and no longer maintained; its existing source remains AGPL-licensed. This is a maintained deployment substitution behind an S3 interface, not an edit to the original requirements.
 
@@ -45,7 +45,7 @@ Default exposed infrastructure ports bind to `127.0.0.1`. Remote teammates can r
 
 ## Implementing modules
 
-Add stage work behind `worker/src/recallcam_worker/stages/`. Each stage runs across the current video before the next stage starts. Save and validate outputs before returning successfully. Implement durable checkpoints/claims before connecting real queue processing; the runner's protocol does not provide persistence by itself.
+Add stage work behind `worker/src/recallcam_worker/stages/`. Each stage runs across the current video before the next stage starts. Save and validate outputs before returning successfully. Use the [batch writer](Worker_Orchestration.md#connecting-a-stage) for durable progress and restart.
 
 Place online agent and retrieval work under `backend/src/recallcam_backend/query/`. Tool functions expose typed application operations; model calls use HTTP adapters in `shared/`, and model weights must not be loaded by the API or worker. A provider URL alone is not sufficient if its protocol differs from the selected adapter.
 
