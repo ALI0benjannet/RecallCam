@@ -17,7 +17,7 @@ export type RecordingPlaybackState = {
 export type RecordingPlayerHandle = {
   getPlaybackState: () => RecordingPlaybackState | undefined;
   /** Seconds relative to the original recording, including before metadata loads. */
-  seekTo: (seconds: number) => void;
+  seekTo: (seconds: number, options?: { play?: boolean }) => void;
 };
 
 type RecordingPlayerProps = {
@@ -47,6 +47,7 @@ export function RecordingPlayer({
   const media = useRef<HTMLVideoElement>(null);
   const restored = useRef(false);
   const pendingSeek = useRef<number | null>(null);
+  const pendingPlay = useRef(false);
   const errorReported = useRef(false);
 
   useImperativeHandle(ref, () => ({
@@ -61,16 +62,30 @@ export function RecordingPlayer({
         rate: element.playbackRate,
       };
     },
-    seekTo(seconds) {
+    seekTo(seconds, options) {
       if (!Number.isFinite(seconds)) return;
       const element = media.current;
       if (!element || element.readyState === 0) {
         pendingSeek.current = Math.max(0, seconds);
+        pendingPlay.current = !!options?.play;
         return;
       }
       element.currentTime = boundedTime(seconds, element.duration);
+      if (options?.play) play(element);
     },
   }));
+
+  function play(element: HTMLVideoElement) {
+    void element.play().catch((error: unknown) => {
+      if (
+        media.current === element &&
+        error instanceof DOMException &&
+        error.name === "NotAllowedError"
+      ) {
+        onResumeBlocked();
+      }
+    });
+  }
 
   function restorePlayback() {
     const element = media.current;
@@ -84,18 +99,9 @@ export function RecordingPlayer({
     const time = pendingSeek.current ?? initialState?.time;
     if (time !== undefined) element.currentTime = boundedTime(time, element.duration);
     pendingSeek.current = null;
-    // Initial opening stays paused. A link renewal may resume existing playback.
-    if (initialState && !initialState.paused) {
-      void element.play().catch((error: unknown) => {
-        if (
-          media.current === element &&
-          error instanceof DOMException &&
-          error.name === "NotAllowedError"
-        ) {
-          onResumeBlocked();
-        }
-      });
-    }
+    // Initial opening stays paused. A link renewal or a chosen clip may start playback.
+    if (pendingPlay.current || (initialState && !initialState.paused)) play(element);
+    pendingPlay.current = false;
   }
 
   return (
