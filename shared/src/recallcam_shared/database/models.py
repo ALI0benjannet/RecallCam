@@ -407,3 +407,28 @@ class OutboxEvent(VersionedRecord, TimestampedRecord, Base):
     delivery_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_error: Mapped[str | None] = mapped_column(String(300))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SummaryRecord(VersionedRecord, Base):
+    """One P12 summary of an index revision. `record` is the P01 Summary contract."""
+
+    __tablename__ = "summaries"
+    __table_args__ = (
+        CheckConstraint("level IN ('TEN_MINUTES','HOUR','DAY')", name="level_valid"),
+        CheckConstraint("t_end_abs > t_start_abs", name="period_valid"),
+        Index("ix_summaries_revision_level_start", "index_revision_id", "level", "t_start_abs"),
+        Index("ix_summaries_video_id", "video_id"),
+    )
+
+    summary_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    # Deleting a recording removes its summaries.
+    video_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"))
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid)
+    level: Mapped[str] = mapped_column(String(16))
+    t_start_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    t_end_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    record: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
