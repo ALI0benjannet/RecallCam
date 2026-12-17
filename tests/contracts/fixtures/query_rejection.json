@@ -1,0 +1,9 @@
+{
+  "schema_version": "0.1",
+  "producer_version": "fixture/0.1",
+  "question": "Show me people of a given religion entering the building.",
+  "language": "en",
+  "code": "SENSITIVE_ATTRIBUTE",
+  "message": "RecallCam cannot search by protected attributes such as religion. Describe visible clothing, carried objects or position instead.",
+  "retryable": false
+}

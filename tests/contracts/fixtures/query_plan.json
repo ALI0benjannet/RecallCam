@@ -1,0 +1,33 @@
+{
+  "schema_version": "0.1",
+  "producer_version": "fixture/0.1",
+  "question": "Quand est-ce qu'une personne avec un sac à dos rouge est entrée ce matin ?",
+  "language": "fr",
+  "question_type": "Q1",
+  "camera_ids": [
+    "22222222-2222-4222-8222-222222222222"
+  ],
+  "time_range": {
+    "t_start_abs": "2026-12-17T06:00:00+01:00",
+    "t_end_abs": "2026-12-17T12:00:00+01:00",
+    "timezone": "Africa/Tunis",
+    "expression": "ce matin"
+  },
+  "subjects": [
+    {
+      "class": "person",
+      "carried": [
+        {
+          "class": "backpack",
+          "colour": "red"
+        }
+      ]
+    }
+  ],
+  "event_types": [
+    "ENTRY"
+  ],
+  "actions": [],
+  "aggregation": "none",
+  "search_text": "person with a red backpack entering"
+}
