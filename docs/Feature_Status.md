@@ -53,7 +53,7 @@ The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HT
 | ID | Owner | Feature and state | Can start | Live integration needs |
 | --- | --- | --- | --- | --- |
 | R01 | Boutheina | **Partial** · [draft 0.1 query, ranking and moment contracts](Query_Contracts.md) | Use the [query fixtures](../tests/contracts/fixtures/query_plan.json) for R02–R05 and R06 | Agree the answer and citation format with Ons, then freeze. [17 Dec 2026 · synthetic contract tests passed](Query_Contracts.md#fixtures-and-verification) |
-| R02 | Boutheina | **Planned** · query planning | Prepare intent, time and sensitive-attribute examples | R01 plan schema and camera timeline metadata |
+| R02 | Boutheina | **Partial** · [planner with time resolution and sensitive filter](Query_Planning.md) | Extend time expressions and the adversarial set; measure field accuracy | R08 LLM adapter (Ons) and configured `LLM_MODEL_ID` for live planning. [17 Dec 2026 · fake-LLM tests passed](Query_Planning.md#status-and-limits) |
 | R03 | Boutheina | **Planned** · hybrid search | Stub dense, BM25 and event queries | R01 result schema, P09 events, P10/P13 encoders and indexes |
 | R04 | Boutheina | **Planned** · retrieval authorization | Build role, camera, time and deletion cases | R03 search paths and P15 revision visibility |
 | R05 | Boutheina | **Planned** · fusion and ranking | Rank sample results and route counts | R02 plan and R03/R04 authorized results. Cross-camera extension needs P08 tracks |

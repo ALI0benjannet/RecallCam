@@ -1,0 +1,218 @@
+"""R02 query planner: question -> validated QueryPlan or explicit QueryRejection.
+
+The LLM only proposes structure and copies time words. Time resolution, camera
+scope and the sensitive-attribute filter are deterministic and run here. The LLM
+client is injected: the HTTP adapter belongs to R08; tests use a scripted fake.
+"""
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import cache
+from pathlib import Path
+from typing import Protocol
+from uuid import UUID
+
+from pydantic import Field, ValidationError
+
+from recallcam_backend.query.planner.sensitive import REJECTION_MESSAGES, find_sensitive
+from recallcam_backend.query.planner.time_resolution import (
+    TimeContext,
+    normalize,
+    resolve_time_expression,
+)
+from recallcam_shared.contracts.common import Contract, NonEmptyStr
+from recallcam_shared.contracts.enums import EventType
+from recallcam_shared.contracts.query import (
+    Aggregation,
+    QueryErrorCode,
+    QueryPlan,
+    QueryRejection,
+    QuestionType,
+    SubjectFilter,
+)
+
+PROMPT_VERSION = "query_planner.v0.1"
+PRODUCER_VERSION = "r02-planner/0.1"
+PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
+
+MESSAGES = {
+    QueryErrorCode.UNRESOLVED_TIME: {
+        "en": "I could not understand the time in your question. Try 'today after 18:00' "
+        "or 'between 14:00 and 16:00'.",
+        "fr": "Je n'ai pas compris la période demandée. Essayez « aujourd'hui après 18h » "
+        "ou « entre 14h et 16h ».",
+        "ar": "لم أفهم الفترة الزمنية في سؤالك. جرّب «اليوم بعد الساعة 18» أو «بين 14 و16».",
+    },
+    QueryErrorCode.UNKNOWN_CAMERA: {
+        "en": "The question refers to a camera you cannot access or that does not exist.",
+        "fr": "La question mentionne une caméra inexistante ou non autorisée.",
+        "ar": "يشير السؤال إلى كاميرا غير موجودة أو غير مسموح لك بالوصول إليها.",
+    },
+    QueryErrorCode.NO_AUTHORIZED_SCOPE: {
+        "en": "You have no authorized cameras to search.",
+        "fr": "Vous n'avez aucune caméra autorisée à interroger.",
+        "ar": "لا توجد كاميرات مسموح لك بالبحث فيها.",
+    },
+    QueryErrorCode.INVALID_PLAN: {
+        "en": "I could not interpret the question. Please rephrase it.",
+        "fr": "Je n'ai pas pu interpréter la question. Merci de la reformuler.",
+        "ar": "لم أتمكن من فهم السؤال. يرجى إعادة صياغته.",
+    },
+}
+FRENCH_WORDS = {
+    "quand", "combien", "est", "une", "des", "les", "personne", "qui", "entre", "apres",
+    "avant", "aujourd", "hier", "matin", "soir", "dans", "avec", "voiture", "resume",
+}  # fmt: skip
+
+
+class LLMClient(Protocol):
+    def complete_json(self, *, system: str, user: str, json_schema: dict) -> str:
+        """Return one JSON object constrained by json_schema."""
+
+
+@dataclass(frozen=True)
+class CameraInfo:
+    name: str
+    timezone: str
+
+
+@dataclass(frozen=True)
+class PlanningContext:
+    now: datetime  # timezone-aware time of the request
+    default_timezone: str
+    cameras: dict[UUID, CameraInfo] = field(default_factory=dict)  # authorized cameras only
+
+
+class PlanDraft(Contract):
+    """What the LLM is asked to produce. Time stays as copied text."""
+
+    question_type: QuestionType
+    camera_ids: list[UUID] = Field(default_factory=list)
+    time_expression: NonEmptyStr | None = None
+    subjects: list[SubjectFilter] = Field(default_factory=list)
+    event_types: list[EventType] = Field(default_factory=list)
+    actions: list[NonEmptyStr] = Field(default_factory=list)
+    aggregation: Aggregation = Aggregation.NONE
+    search_text: NonEmptyStr | None = None
+
+
+class PlanError(ValueError):
+    def __init__(self, code: QueryErrorCode, detail: str = "") -> None:
+        super().__init__(detail or code.value)
+        self.code = code
+
+
+@cache
+def system_prompt() -> str:
+    return PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def detect_language(question: str) -> str:
+    if re.search(r"[\u0600-\u06ff]", question):
+        return "ar"
+    words = set(re.findall(r"[a-z]+", normalize(question)))
+    return "fr" if len(words & FRENCH_WORDS) >= 2 else "en"
+
+
+class QueryPlanner:
+    def __init__(self, llm: LLMClient, *, max_attempts: int = 2) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        self.llm = llm
+        self.max_attempts = max_attempts
+
+    def plan(self, question: str, context: PlanningContext) -> QueryPlan | QueryRejection:
+        language = detect_language(question)
+        if find_sensitive(question):
+            return self._sensitive(question, language)
+        if not context.cameras:
+            return self._reject(question, language, QueryErrorCode.NO_AUTHORIZED_SCOPE)
+
+        feedback = ""
+        for _ in range(self.max_attempts):
+            raw = self.llm.complete_json(
+                system=system_prompt(),
+                user=self._user_message(question, context, feedback),
+                json_schema=PlanDraft.model_json_schema(by_alias=True),
+            )
+            try:
+                plan = self._build(question, language, raw, context)
+            except PlanError as error:
+                if error.code == QueryErrorCode.INVALID_PLAN:
+                    feedback = str(error)
+                    continue
+                return self._reject(question, language, error.code)
+            except (ValidationError, ValueError) as error:
+                feedback = str(error)[:1000]
+                continue
+            if find_sensitive(" ".join([plan.search_text or "", *plan.actions])):
+                return self._sensitive(question, language)
+            return plan
+        return self._reject(question, language, QueryErrorCode.INVALID_PLAN, retryable=True)
+
+    def _build(self, question: str, language: str, raw: str, context: PlanningContext):
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise PlanError(QueryErrorCode.INVALID_PLAN, f"Output is not JSON: {error}") from error
+        draft = PlanDraft.model_validate(data)
+        unknown = [c for c in draft.camera_ids if c not in context.cameras]
+        if unknown:
+            raise PlanError(QueryErrorCode.UNKNOWN_CAMERA)
+
+        time_range = None
+        if draft.time_expression:
+            zones = {context.cameras[c].timezone for c in draft.camera_ids}
+            zone = zones.pop() if len(zones) == 1 else context.default_timezone
+            time_range = resolve_time_expression(
+                draft.time_expression, TimeContext(now=context.now, timezone=zone)
+            )
+            if time_range is None:
+                raise PlanError(QueryErrorCode.UNRESOLVED_TIME)
+
+        return QueryPlan(
+            producer_version=PRODUCER_VERSION,
+            question=question,
+            language=language,
+            question_type=draft.question_type,
+            camera_ids=draft.camera_ids,
+            time_range=time_range,
+            subjects=draft.subjects,
+            event_types=draft.event_types,
+            actions=draft.actions,
+            aggregation=draft.aggregation,
+            search_text=draft.search_text,
+        )
+
+    @staticmethod
+    def _user_message(question: str, context: PlanningContext, feedback: str) -> str:
+        cameras = [{"id": str(cid), "name": info.name} for cid, info in context.cameras.items()]
+        message = {"question": question, "available_cameras": cameras}
+        if feedback:
+            message["previous_output_error"] = feedback
+        return json.dumps(message, ensure_ascii=False)
+
+    @staticmethod
+    def _sensitive(question: str, language: str) -> QueryRejection:
+        return QueryRejection(
+            producer_version=PRODUCER_VERSION,
+            question=question,
+            language=language,
+            code=QueryErrorCode.SENSITIVE_ATTRIBUTE,
+            message=REJECTION_MESSAGES[language],
+        )
+
+    @staticmethod
+    def _reject(
+        question: str, language: str, code: QueryErrorCode, *, retryable: bool = False
+    ) -> QueryRejection:
+        return QueryRejection(
+            producer_version=PRODUCER_VERSION,
+            question=question,
+            language=language,
+            code=code,
+            message=MESSAGES[code][language],
+            retryable=retryable or code == QueryErrorCode.UNRESOLVED_TIME,
+        )
