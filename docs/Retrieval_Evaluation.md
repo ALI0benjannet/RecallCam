@@ -1,0 +1,42 @@
+# R16 retrieval evaluation (partial)
+
+Owner: Boutheina (R16). Code: [`query/evaluation/`](../backend/src/recallcam_backend/query/evaluation/). Case files: [`configs/evaluation/`](../configs/evaluation/). Grounding metrics live with [R07](Trained_Grounding.md#results).
+
+## What is measured
+
+| Evaluation | Input | Metrics | Specification target |
+| --- | --- | --- | --- |
+| Planner (R02) | Questions with expected plan fields or rejection code, fixed clock and named cameras | Field accuracy (question type, aggregation, cameras, time range, subjects, event types, rejection code), plan accuracy (all fields right), errors | Field accuracy ≥ 90 % on 150 questions |
+| Sensitive filter (R02, P1/P2) | Questions labelled block/allow, with language | Block recall, false-block rate, precision per language; misses and false blocks listed; language-detection accuracy | No sensitive query answered |
+| Retrieval (R03–R05) | Plans with relevant chunk IDs and/or absolute windows (SurvQA, R15) | Recall@1/5/10, MRR on answerable cases; share of unanswerable cases returning nothing or low confidence | Recall@5 ≥ 70 % |
+| Ablations | Same retrieval cases through named configurations | The retrieval metrics per configuration (single retriever, hybrid, hybrid + reranker) | Report hybrid gain |
+| Grounding (R06/R07) | [`grounding/metrics.py`](../backend/src/recallcam_backend/query/grounding/metrics.py) | R1@0.3/0.5/0.7, mIoU, mAP | QVHighlights ≥ 55 %, Charades-STA ≥ 50 % R1@0.5 |
+
+A retrieval candidate is relevant when it shares a chunk with the labels or overlaps a labelled window. Recall@k is a hit rate: the share of answerable questions with at least one relevant candidate in the top k.
+
+## Running
+
+```sh
+docker compose exec backend python -m recallcam_backend.query.evaluation sensitive
+docker compose exec backend python -m recallcam_backend.query.evaluation planner   # needs LLM_MODEL_ID
+```
+
+Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_retrieval`, `run_ablations`) once real indexes exist.
+
+## Seed case files (v0.1)
+
+- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 55 questions (31 block, 24 allow) in English, French and Arabic.
+- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 18 questions (Q1–Q4, Q6 and three refusals) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
+
+Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
+
+## Findings and fixes (17 December 2026)
+
+- First run of the sensitive filter on the seed set: block recall 87.1 % (27/31), no false block. Misses: plural "wheelchairs" and three "foreign/étrangers/الأجانب" questions. Wheelchair plurals and foreigner/immigrant terms were added to [`sensitive.py`](../backend/src/recallcam_backend/query/planner/sensitive.py); the seed set now passes completely and serves as a regression test. Because the fix was fitted on this set, 100 % here is not a generalization score.
+- The R02 language detector classified 8 of 18 French seed questions as English (it required two French marker words), so French users would receive English refusal messages. It now treats French accented letters or one French marker word as French; all 55 seed questions are detected correctly.
+- Planner field accuracy has not been measured: it needs a served LLM (`LLM_MODEL_ID`). The R08 `HttpLLMClient` already provides the `complete_json` method the planner uses.
+
+## Status
+
+- 17 December 2026 · `tests/test_evaluation.py` passed (9 tests); full suite 356 passed, 25 skipped, outside Docker. Ruff and Black passed for the changed files.
+- Not yet: planner accuracy with a real LLM, retrieval Recall@k on real indexes (P09/P10/P13) and SurvQA labels (R15), ablations with a reranker, the final report.
