@@ -1,8 +1,8 @@
 # Feature branches
 
-Use one dedicated branch per feature. Include the task ID and a descriptive name, for example `codex/p02-indexing-queue`.
+Use the `feat/` prefix for every new feature branch. Include the task ID when available and a descriptive name, for example `feat/p03-worker-orchestration`.
 
-1. Check the working tree and fetch `origin`. Preserve unrelated work. Start a new feature with `git switch --no-track -c codex/p02-indexing-queue origin/main`. When resuming, switch to the existing feature branch.
+1. Check the working tree and fetch `origin`. Preserve unrelated work. Start a new feature with `git switch --no-track -c feat/p03-worker-orchestration origin/main`. When resuming, switch to the existing feature branch.
 2. Implement the feature, update its documentation and [status](Feature_Status.md), and run the relevant checks. Keep commit messages short. Push with `git push -u origin HEAD`.
 3. Before merging, fetch again and run `git merge origin/main` **on the feature branch**. Resolve conflicts there, preserving teammates' changes. If a conflict needs a product decision, leave the merge pending and explain it.
 4. Retest the integrated feature and push the updated branch. Confirm that `git merge-base --is-ancestor origin/main HEAD` succeeds and the remote feature tip matches the tested commit. If main advances, repeat the sync and checks.
