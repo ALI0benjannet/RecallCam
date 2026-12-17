@@ -1,122 +1,224 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowUpRight, Camera, FileClock, MessageSquare, Search, ShieldCheck } from "lucide-react";
-import { PageHeading } from "@/components/feedback";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef, useState } from "react";
+import { FlaskConical } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { LoadError, LoadingRows, notifyError, PageHeading } from "@/components/feedback";
+import { ConversationTurn } from "@/components/investigation/conversation-turn";
+import { EvidencePanel, type ClipSelection } from "@/components/investigation/evidence-panel";
+import { QuestionForm } from "@/components/investigation/question-form";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { api, errorMessage } from "@/lib/api-client";
+import {
+  ask,
+  investigationStatus,
+  type Limits,
+  type Outcome,
+  type Turn,
+} from "@/lib/investigation";
+import { sampleTurns } from "@/lib/sample-investigation";
+import type { Camera } from "@/lib/types";
+
+async function loadCameras() {
+  const cameras: Camera[] = [];
+  for (let page = 1; ; page += 1) {
+    const result = await api.cameras(new URLSearchParams({ page: String(page), page_size: "100" }));
+    cameras.push(...result.items);
+    if (!result.items.length || cameras.length >= result.total) return cameras;
+  }
+}
+
 export default function InvestigatePage() {
+  const { user } = useAuth();
+  const userId = user?.user_id;
+  const [status, setStatus] = useState<{ available: boolean; message: string | null } | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [question, setQuestion] = useState("");
+  const [liveTurns, setLiveTurns] = useState<Turn[]>([]);
+  const [sample, setSample] = useState(false);
+  const [activeTurn, setActiveTurn] = useState<string | null>(null);
+  const [selection, setSelection] = useState<ClipSelection | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let current = true;
+    setLoadError("");
+    Promise.all([investigationStatus(), loadCameras()])
+      .then(([state, items]) => {
+        if (!current) return;
+        setStatus(state);
+        setCameras(items);
+      })
+      .catch((error: unknown) => {
+        if (!current) return;
+        setLoadError(errorMessage(error));
+        notifyError(error);
+      });
+    return () => {
+      current = false;
+    };
+  }, [userId, revision]);
+
+  useEffect(() => () => running.current?.abort(), []);
+
+  async function send(text: string, limits: Limits) {
+    if (running.current) return;
+    const controller = new AbortController();
+    running.current = controller;
+    const id = crypto.randomUUID();
+    const update = (change: Partial<Turn>) =>
+      setLiveTurns((turns) =>
+        turns.map((turn) => (turn.id === id ? { ...turn, ...change } : turn)),
+      );
+    setBusy(true);
+    setQuestion("");
+    setLiveTurns((turns) => [...turns, { id, question: text, step: null, outcome: null }]);
+    let outcome: Outcome;
+    try {
+      outcome = await ask(text, limits, {
+        signal: controller.signal,
+        onStep: (step) => update({ step }),
+      });
+      if (outcome.type === "error") notifyError(new Error(outcome.message));
+    } catch (error) {
+      if (controller.signal.aborted) outcome = { type: "stopped" };
+      else {
+        outcome = { type: "error", message: errorMessage(error) };
+        notifyError(error);
+      }
+    }
+    running.current = null;
+    setBusy(false);
+    update({ outcome });
+    if (outcome.type === "answer") {
+      setActiveTurn(id);
+      setSelection(null);
+    }
+  }
+
+  function showSample(on: boolean) {
+    setSample(on);
+    setSelection(null);
+    setActiveTurn(on ? sampleTurns[0].id : null);
+  }
+  function selectClip(turnId: string, clipId: string) {
+    setActiveTurn(turnId);
+    setSelection((previous) => ({ turnId, clipId, request: (previous?.request ?? 0) + 1 }));
+  }
+
+  const turns = sample ? sampleTurns : liveTurns;
+  const active = turns.find((turn) => turn.id === activeTurn);
+  const result = active?.outcome?.type === "answer" ? active.outcome : null;
   return (
     <>
       <PageHeading
         title="Investigate"
-        description="Start with a question. Follow the moments that support the answer."
+        description="Ask about the recordings, then play the moments that support the answer."
         action={
-          <Badge variant="outline" className="bg-card px-3 py-1.5 text-muted-foreground">
-            Not connected yet
-          </Badge>
+          !sample && !busy && liveTurns.length > 0 ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setLiveTurns([]);
+                showSample(false);
+              }}
+            >
+              New investigation
+            </Button>
+          ) : undefined
         }
       />
-      <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <section className="panel flex min-h-[480px] flex-col">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">Evidence-led answers</h2>
-              <p className="panel-description">
-                Camera context, a question and the supporting footage
-              </p>
-            </div>
-            <MessageSquare className="size-5 text-primary" strokeWidth={1.5} />
-          </div>
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-            <div className="mb-6 flex items-center gap-3 text-primary">
-              <span className="grid size-12 place-items-center rounded-xl border bg-muted/60">
-                <Search className="size-5" strokeWidth={1.5} />
-              </span>
-              <span className="h-px w-8 bg-border" />
-              <span className="grid size-16 place-items-center rounded-2xl bg-sage">
-                <MessageSquare className="size-7" strokeWidth={1.4} />
-              </span>
-              <span className="h-px w-8 bg-border" />
-              <span className="grid size-12 place-items-center rounded-xl border bg-muted/60">
-                <FileClock className="size-5" strokeWidth={1.5} />
-              </span>
-            </div>
-            <h3 className="max-w-md text-2xl font-semibold tracking-[-0.03em]">
-              The answer should lead
-              <br className="hidden sm:block" /> you back to the footage.
-            </h3>
-            <p className="mt-4 max-w-md text-sm leading-7 text-muted-foreground">
-              Question answering and timestamped evidence will be available once indexing and
-              retrieval are connected.
-            </p>
-          </div>
-          <div className="border-t p-5 sm:p-6">
-            <Label
-              htmlFor="investigation-preview"
-              className="mb-3 block text-xs text-muted-foreground"
-            >
-              Questions are unavailable in this version
-            </Label>
-            <div className="overflow-hidden rounded-xl border bg-muted/40">
-              <Textarea
-                id="investigation-preview"
-                disabled
-                placeholder="Ask about your indexed recordings…"
-                className="min-h-20 resize-none border-0 bg-transparent p-4 shadow-none disabled:opacity-70"
+      {sample && (
+        <div
+          role="status"
+          className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-brand-amber/50 bg-card px-5 py-4"
+        >
+          <FlaskConical className="size-5 shrink-0 text-amber" strokeWidth={1.6} aria-hidden />
+          <p className="min-w-0 flex-1 basis-64 text-sm leading-6">
+            <strong className="font-semibold">Sample data.</strong> These questions, answers and
+            times are invented to show the page. The video is a test pattern, not footage.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => showSample(false)}>
+            Leave sample
+          </Button>
+        </div>
+      )}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(400px,480px)]">
+        <section
+          aria-label="Conversation"
+          className="panel flex min-w-0 flex-col xl:h-[calc(100dvh-15rem)] xl:min-h-[600px]"
+        >
+          <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+            {turns.map((turn) => (
+              <ConversationTurn
+                key={turn.id}
+                turn={turn}
+                active={turn.id === activeTurn}
+                selectedClip={selection?.turnId === turn.id ? selection.clipId : null}
+                onClip={(clipId) => selectClip(turn.id, clipId)}
+                onShowEvidence={() => {
+                  setActiveTurn(turn.id);
+                  setSelection(null);
+                }}
+                onRetry={sample ? undefined : () => setQuestion(turn.question)}
               />
-              <div className="flex items-center justify-between gap-3 px-4 pb-3">
-                <span className="text-[10px] text-muted-foreground">No question will be sent</span>
-                <Button disabled size="sm">
-                  <ArrowUpRight className="size-3.5" />
-                  Ask
-                </Button>
-              </div>
-            </div>
-          </div>
-        </section>
-        <aside className="space-y-6">
-          <section className="panel p-6">
-            <h2 className="panel-title">An investigation needs context</h2>
-            <div className="mt-6 space-y-6">
-              {[
-                {
-                  icon: Camera,
-                  title: "Select cameras",
-                  text: "Choose the viewpoints relevant to your question.",
-                },
-                {
-                  icon: FileClock,
-                  title: "Set a time range",
-                  text: "Search within the original recording timeline.",
-                },
-                {
-                  icon: ShieldCheck,
-                  title: "Review the evidence",
-                  text: "Check the clips and timestamps behind each answer.",
-                },
-              ].map((item) => (
-                <div key={item.title} className="flex gap-3">
-                  <item.icon
-                    className="mt-0.5 size-[18px] shrink-0 text-primary"
-                    strokeWidth={1.5}
-                  />
-                  <div>
-                    <h3 className="text-xs font-semibold">{item.title}</h3>
-                    <p className="mt-2 text-xs leading-6 text-muted-foreground">{item.text}</p>
+            ))}
+            {!turns.length &&
+              (loadError ? (
+                <LoadError message={loadError} retry={() => setRevision((n) => n + 1)} />
+              ) : !status ? (
+                <LoadingRows label="Loading the investigation page" />
+              ) : (
+                <div className="empty-state h-full">
+                  <h2 className="text-lg font-semibold tracking-[-0.02em]">
+                    {status.available
+                      ? "Ask your first question"
+                      : "Questions are not available yet"}
+                  </h2>
+                  <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+                    {status.available
+                      ? "Describe what you are looking for: clothing, an object, an action or a time."
+                      : status.message}
+                  </p>
+                  <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    <Button variant="outline" onClick={() => showSample(true)}>
+                      View a sample investigation
+                    </Button>
+                    {!status.available && (
+                      <Button asChild variant="ghost">
+                        <Link href="/library">Open the library</Link>
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
-            </div>
-            <Link href="/cameras" className="subtle-link mt-7">
-              View camera directory
-              <ArrowUpRight className="size-3.5" />
-            </Link>
-          </section>
-          <p className="px-1 text-xs leading-6 text-muted-foreground">
-            Answers, clip playback and feedback will be added with the investigation workflow.
-          </p>
-        </aside>
+          </div>
+          {/* Hidden, not removed: the chosen camera and period survive a look at the sample. */}
+          <div hidden={sample} className="shrink-0">
+            <QuestionForm
+              cameras={cameras}
+              disabled={sample || !status?.available}
+              busy={busy}
+              question={question}
+              onQuestion={setQuestion}
+              onAsk={(text, limits) => void send(text, limits)}
+              onStop={() => running.current?.abort()}
+            />
+          </div>
+        </section>
+        <EvidencePanel
+          turnId={activeTurn}
+          answer={result?.answer ?? null}
+          recordings={result?.recordings ?? {}}
+          selection={selection}
+          sample={sample}
+          onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+        />
       </div>
     </>
   );

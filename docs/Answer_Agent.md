@@ -50,4 +50,4 @@ The deadline is checked between steps. A running tool is not interrupted, so eac
 
 - 17 December 2026 · [client](../tests/test_llm_client.py) and [loop](../tests/test_answer_agent.py) tests passed (51 tests, Python 3.12, outside Docker) with mocked HTTP responses, a scripted LLM and a fixture tool. Ruff and Black passed for the new files.
 - No real model has been called. Answer quality, tool-calling ability and latency are unknown.
-- The [R09 tools](Agent_Tools.md) exist with fixture dependencies. Not yet: the query route (still HTTP 501) and streaming for R12.
+- The [R09 tools](Agent_Tools.md) exist with fixture dependencies. The [R12 route](Investigation_Chat.md) streams the progress of the loop, but returns HTTP 501 until an index is published.

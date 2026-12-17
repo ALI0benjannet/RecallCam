@@ -49,6 +49,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="RecallCam API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.api_policies = []
+    # R12 workflow (query/investigation.py). Build it here once P15 publishes index revisions.
+    app.state.investigator = None
 
     @app.exception_handler(SQLAlchemyError)
     async def database_unavailable(request: Request, error: SQLAlchemyError) -> JSONResponse:

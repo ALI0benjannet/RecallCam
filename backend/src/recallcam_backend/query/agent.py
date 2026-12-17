@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 from typing import Protocol, Self
@@ -86,6 +87,14 @@ GAP_NOTE = {
 }
 
 
+class AgentStep(StrEnum):
+    """Progress that can be shown to the user. Draft text is never reported."""
+
+    WRITING = "writing"
+    LOOKING_CLOSER = "looking_closer"
+    CORRECTING = "correcting"
+
+
 class ChatLLM(Protocol):
     def chat(
         self,
@@ -131,6 +140,7 @@ class _Run:
     zone: tzinfo | None = None
     counts: list[CountFact] = field(default_factory=list)
     notes: dict[str, list[str]] = field(default_factory=dict)  # inspection results by clip id
+    progress: Callable[[AgentStep], None] = lambda step: None
     fallback: str | None = None  # supported part of a rejected text
     evidence: dict[tuple, Citation] = field(default_factory=dict)
     trace: list[ToolTrace] = field(default_factory=list)
@@ -201,6 +211,7 @@ class AnswerAgent:
         overview: Overview | None = None,
         cameras: Mapping[UUID, str] | None = None,
         timezone: str | None = None,
+        progress: Callable[[AgentStep], None] = lambda step: None,
     ) -> Answer:
         """Answer from `ranked` (R05) and any extra evidence the model fetches with `tools`.
 
@@ -219,6 +230,7 @@ class AnswerAgent:
             deadline=started + self.limits.deadline_seconds,
             plan=plan,
             cameras=cameras or {},
+            progress=progress,
             zone=ZoneInfo(zone) if zone else None,
         )
         if overview is not None and overview.items:
@@ -293,15 +305,18 @@ class AnswerAgent:
             for tool in tools.values()
         ]
         corrections = 0
+        run.progress(AgentStep.WRITING)
         while True:
             # Every requested call is traced, even a refused one, so the loop terminates.
             can_call = bool(specs) and len(run.trace) < self.limits.max_tool_calls
             reply = self._ask(messages, specs if can_call else None, run)
             if reply.tool_calls and can_call:
+                run.progress(AgentStep.LOOKING_CLOSER)
                 messages.append(ChatMessage("assistant", reply.text, reply.tool_calls))
                 for call in reply.tool_calls:
                     content = self._call_tool(call, tools, run)
                     messages.append(ChatMessage("tool", content, tool_call_id=call.call_id))
+                run.progress(AgentStep.WRITING)
                 continue
 
             text = tidy(reply.text)
@@ -318,6 +333,7 @@ class AnswerAgent:
             if corrections >= self.limits.max_corrections:
                 raise _Failure(AnswerFailure.INVALID_ANSWER)
             corrections += 1
+            run.progress(AgentStep.CORRECTING)
             messages.append(ChatMessage("assistant", reply.text))
             messages.append(ChatMessage("user", _correction(problems)))
 

@@ -29,6 +29,7 @@ from recallcam_shared.contracts.query import (
     QueryErrorCode,
     QueryPlan,
     QueryRejection,
+    QueryTimeRange,
     QuestionType,
     SubjectFilter,
 )
@@ -86,6 +87,7 @@ class PlanningContext:
     now: datetime  # timezone-aware time of the request
     default_timezone: str
     cameras: dict[UUID, CameraInfo] = field(default_factory=dict)  # authorized cameras only
+    period: QueryTimeRange | None = None  # chosen in the interface; used when no time is asked
 
 
 class PlanDraft(Contract):
@@ -167,7 +169,7 @@ class QueryPlanner:
         if unknown:
             raise PlanError(QueryErrorCode.UNKNOWN_CAMERA)
 
-        time_range = None
+        time_range = context.period
         if draft.time_expression:
             zones = {context.cameras[c].timezone for c in draft.camera_ids}
             zone = zones.pop() if len(zones) == 1 else context.default_timezone
