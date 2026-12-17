@@ -1,6 +1,6 @@
 # RecallCam team work split
 
-Version 1.1 | 15 December 2026 | Team coordination
+Version 1.2 | 17 December 2026 | Team coordination
 
 This is the team's working allocation of the remaining processing and retrieval work. It supplements the cahier des charges. Owners carry their features from contracts and persistence through integration, user interface where applicable, evaluation and documentation. Mohamed Elgheith coordinates architecture and integration.
 
@@ -14,7 +14,7 @@ This is the team's working allocation of the remaining processing and retrieval 
 | Boutheina | Query planning, hybrid retrieval, ranking, trained temporal grounding and retrieval evaluation. |
 | Ons | Summaries, answering agent, evidence experience, query application features and SurvQA coordination. |
 
-As of this allocation, the repository contains authentication, roles, administration, camera metadata, uploads/library/playback, explicit playback preparation and opt-in retention. The AI stages, production indexing-job orchestration and online retrieval remain unimplemented. This is a planning snapshot; agents must inspect the current checkout before reporting readiness.
+Initial allocation snapshot from 15 December 2026: the repository contained authentication, roles, administration, camera metadata, uploads/library/playback, explicit playback preparation and opt-in retention. At that initial snapshot, AI stages, production indexing-job orchestration and online retrieval were unimplemented. Later implementations are recorded in [Feature status](Feature_Status.md); use that tracker and the current checkout for readiness.
 
 Use the same CITIC-MTMC release for shared development. Each fixed viewpoint has one camera record, reused across recording sessions. CITIC supports initial development and demos. The specified UCA/UCF-Crime camera-days, QVHighlights/Charades-STA evaluation and SurvQA requirements still apply.
 
@@ -66,7 +66,7 @@ The processing models run one stage at a time across the current video. CV start
 | P13 | Gheith Mahmoud | Embed captions/summaries and write visual, caption and summary collections to Qdrant plus the lexical/BM25 index. Preserve filters and provenance. Supply compatible query encoders and retrieval-facing index interfaces. |
 | P14 | Gheith Mahmoud | Validate complete metadata, vectors, lexical entries, evidence references and required summaries for an index revision. Return a validation result that P15 uses for atomic publication. |
 | P15 | Mohamed Elgheith | Publish only validated revisions and complete their jobs. Integrate reprocessing and existing deletion/retention with every new artifact/index. Keep a valid prior revision usable during replacement. |
-| P16 | Mohamed Elgheith | Implement Stage 2 simulated RTSP ingestion and worker scheduling with bounded indexing delay and stable timelines. Reuse the agreed indexing concurrency/recovery policy. |
+| P16 | Mohamed Elgheith | Last implementation feature for Mohamed Elgheith, after the other selected assignments. Implement Stage 2 simulated RTSP ingestion and worker scheduling with bounded indexing delay and stable timelines. Reuse the agreed indexing concurrency/recovery policy. |
 | P17 | Mohamed Elgheith | Coordinate processing performance and reliability measurements. Each owner measures their stage's throughput, memory, costs and recovery; Ali owns perception/count/attribute accuracy. Record actual model/hardware settings. |
 
 ### Worker sequence and ownership
@@ -133,11 +133,19 @@ These recommendations reflect the inspected scaffold. Refresh them against the c
 
 | Team member | Work that can start | Prerequisite for live integration |
 | --- | --- | --- |
-| Mohamed Elgheith | Start P01 and P02-P03 persistence/orchestration. Agree producer/consumer fixtures. | P15 publication needs real stage outputs and P14 validation. |
+| Mohamed Elgheith | Continue P11 integration as inputs arrive; progress R10, P15, P17, R14 and R18 according to readiness. P16 is last. | P11 needs P06/P09 outputs; P15 needs P14 validation. Check each tracker row for the remaining handoffs. |
 | Ali | Start P07 using stored recordings; develop P08 on a known clip and draft frame contract. | Durable integration needs P01/P06 frame/timeline contracts, versioned configuration and P03. |
 | Gheith Mahmoud | Start P05 and standalone P06. Draft P10/P13 interfaces and R06 fixtures. | Agree P01/R01; P09 feeds visual indexing, P11/P12 feed caption/summary indexing. |
 | Boutheina | Start R01 and R02-R05 with fixture chunks/events/index payloads. Prepare R07 evaluation. | Live search needs P09 events, P10/P13 indexes and P15 publication. |
 | Ons | Co-design R01; start R08/R12 with fixture tools. Draft P12 prompts and R15 protocol. | P11/P09 feed summaries; R03-R06/R10 and published data feed real answers. |
+
+### Mohamed Elgheith implementation priority
+
+Decision recorded on 17 December 2026. **P16, simulated RTSP ingestion, is Mohamed Elgheith's last implementation feature.** Finish the other selected assignments before starting P16. Keep their existing technical dependencies and readiness checks. This scheduling decision does not change ownership, the source specification or the required Stage 2 choices.
+
+P11 integration, P15 publication, P17 processing evaluation, R10 verification, R14 standing queries and R18 core integration/release preparation take priority over P16 as their inputs become available. A blocked earlier task does not automatically promote P16 to the next feature.
+
+R14 can be developed against newly indexed uploaded recordings. It does not need RTSP ingestion to begin. Its simulated-stream acceptance checks can follow P16 when applicable. R18 integration and release preparation can proceed earlier, with final regression, streaming measurements and release checks repeated after the last implemented feature.
 
 ### First integration milestones
 
@@ -147,7 +155,9 @@ These recommendations reflect the inspected scaffold. Refresh them against the c
 4. Connect retrieval/grounding and the answer UI. Review evidence jumps, counts and unanswerable questions before reporting results.
 5. Expand to required camera-days, benchmarks and Stage 2 features. Measure quality, runtime and scaling.
 
-### Collaboration and upkeep
+#<!-- pdf-page-break -->
+
+## Collaboration and upkeep
 
 Use feature branches and small reviews. Owners propose migrations and interface changes; Mohamed Elgheith coordinates shared files, migration order and integration. Ownership guides coordination without adding approval requirements for ordinary authorized work.
 

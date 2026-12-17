@@ -6,6 +6,7 @@ Find a member or task ID below. **State** describes the code in this checkout. *
 
 - **Planned** means no functional implementation recorded. A placeholder can exist.
 - **Partial** means some code exists. The row identifies its limits.
+- **Deferred last** means planned work explicitly scheduled after that member's other selected implementation features.
 - **Implemented** means the listed scope exists in source. Runtime behavior remains unverified unless a result is recorded.
 - **Verified** requires a dated result and evidence for the stated scope. Identify fixture-only checks separately.
 
@@ -43,7 +44,7 @@ The [database models](../shared/src/recallcam_shared/database/models.py) and [mi
 | P13 | Gheith Mahmoud | **Planned** · [text embeddings](../worker/src/recallcam_worker/stages/text_embeddings.py) and indexes | Design vector and BM25 payloads | P10 vectors, P11 captions and P12 summaries with P01 references |
 | P14 | Gheith Mahmoud | **Planned** · revision validation | Draft checks for missing or mismatched outputs | P13 index entries and matching source records, summaries and evidence |
 | P15 | Mohamed Elgheith | **Planned** · [publication](../worker/src/recallcam_worker/stages/finalize.py) and reprocessing | Design atomic revision switch and cleanup | P14 successful validation for the exact revision, P02/P03 job state |
-| P16 | Mohamed Elgheith | **Planned** · Stage 2 RTSP | Plan simulated streams and timing checks | P02/P03 scheduling and recovery, P06 timeline continuity |
+| P16 | Mohamed Elgheith | **Deferred last** · Stage 2 RTSP | Start after Mohamed Elgheith's other selected features; see [priority](Team_Work_Split.md#mohamed-elgheith-implementation-priority) | P02/P03 scheduling and recovery, P06 timeline continuity |
 | P17 | Mohamed Elgheith | **Planned** · processing evaluation | Define measurements and failure scenarios | P05 representative footage and actual stage results with hardware and settings |
 
 ## Retrieval
