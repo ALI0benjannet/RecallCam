@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "producer_version": "fixture/1.0",
+  "job_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+  "stage": "captions",
+  "status": "succeeded",
+  "processed_units": 1,
+  "total_units": 1,
+  "unit": "chunks",
+  "attempt": 1,
+  "checkpoint": {
+    "schema_version": "1.0",
+    "producer_version": "fixture/1.0",
+    "job_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+    "index_revision_id": "33333333-3333-4333-8333-333333333333",
+    "config_revision": "fixture-pipeline-v1",
+    "stage": "captions",
+    "batch_index": 0,
+    "output_manifest": {
+      "bucket": "recallcam-fixtures",
+      "key": "synthetic/11111111-1111-4111-8111-111111111111/manifests/captions-000000.json"
+    },
+    "claim_token": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3"
+  }
+}

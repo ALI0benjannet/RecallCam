@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "producer_version": "fixture/1.0",
+  "config_revision": "fixture-pipeline-v1",
+  "cv_fps": 5,
+  "chunk_duration_seconds": 10,
+  "chunk_overlap_seconds": 0,
+  "candidate_keyframe_interval_seconds": 2,
+  "activity_selection": true,
+  "redundancy_filtering": true,
+  "selection_policy_version": "fixture-selection/1.0",
+  "cv_model": {
+    "model_id": "synthetic-detector",
+    "model_version": "fixture/1.0"
+  },
+  "tracker": {
+    "model_id": "synthetic-tracker",
+    "model_version": "fixture/1.0"
+  },
+  "visual_embedding_model": {
+    "model_id": "synthetic-visual-encoder",
+    "model_version": "fixture/1.0",
+    "embedding_space": "fixture-visual-space-v1",
+    "dimensions": 3
+  },
+  "text_embedding_model": {
+    "model_id": "synthetic-text-encoder",
+    "model_version": "fixture/1.0",
+    "embedding_space": "fixture-text-space-v1",
+    "dimensions": 3
+  },
+  "vlm_model": {
+    "model_id": "synthetic-vlm",
+    "model_version": "fixture/1.0",
+    "prompt_version": "fixture-caption/1.0"
+  },
+  "llm_model": {
+    "model_id": "synthetic-llm",
+    "model_version": "fixture/1.0",
+    "prompt_version": "fixture-summary/1.0"
+  },
+  "batch_size": 1
+}

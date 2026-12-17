@@ -91,12 +91,13 @@ The backend can continue serving users while a worker is busy. This is a process
 
 Queue one indexing job per video. Chunks and their processing batches are internal units of that job, tracked through checkpoints and database records.
 
-The logical job input can be as small as:
+P01 defines the indexing [queue message](Processing_Contracts.md). The worker needs only a job UUID and record versions to resolve a video's inputs. This is a synthetic payload.
 
 ```json
 {
-  "job_id": "job-123",
-  "video_id": "video-456"
+  "schema_version": "1.0",
+  "producer_version": "fixture/1.0",
+  "job_id": "00000000-0000-4000-8000-000000000001"
 }
 ```
 

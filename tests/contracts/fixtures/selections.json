@@ -1,0 +1,44 @@
+[
+  {
+    "schema_version": "1.0",
+    "producer_version": "fixture/1.0",
+    "video_id": "11111111-1111-4111-8111-111111111111",
+    "camera_id": "22222222-2222-4222-8222-222222222222",
+    "index_revision_id": "33333333-3333-4333-8333-333333333333",
+    "chunk_id": "11111111-1111-4111-8111-111111111111-000000",
+    "activity_status": "active",
+    "activity_reasons": [
+      "new_track",
+      "line_crossing"
+    ],
+    "visual_frame_ids": [
+      "44444444-4444-4444-8444-444444444441",
+      "44444444-4444-4444-8444-444444444442"
+    ],
+    "vlm_frame_ids": [
+      "44444444-4444-4444-8444-444444444441",
+      "44444444-4444-4444-8444-444444444442"
+    ],
+    "event_ids": [
+      "55555555-5555-4555-8555-555555555555"
+    ],
+    "redundant_frames_removed": 0
+  },
+  {
+    "schema_version": "1.0",
+    "producer_version": "fixture/1.0",
+    "video_id": "11111111-1111-4111-8111-111111111111",
+    "camera_id": "22222222-2222-4222-8222-222222222222",
+    "index_revision_id": "33333333-3333-4333-8333-333333333333",
+    "chunk_id": "11111111-1111-4111-8111-111111111111-000001",
+    "activity_status": "static",
+    "activity_reasons": [],
+    "visual_frame_ids": [
+      "44444444-4444-4444-8444-444444444443"
+    ],
+    "vlm_frame_ids": [],
+    "event_ids": [],
+    "redundant_frames_removed": 3,
+    "caption_skip_reason": "unchanged_scene"
+  }
+]

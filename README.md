@@ -105,6 +105,9 @@ At the user's request, this containerization change was not built, started or te
 ## Read before implementation
 
 - [Agent instructions](AGENTS.md)
+- [Agent workflow for Codex and Claude Code](docs/Agent_Workflow.md)
+- [Feature status, available work and missing handoffs](docs/Feature_Status.md)
+- [P01 processing contracts, JSON Schema and synthetic fixtures](docs/Processing_Contracts.md)
 - [Team work split, ownership and starting dependencies](docs/Team_Work_Split.md)
 - [Cahier des charges](docs/RecallCam_Cahier_des_Charges.md)
 - [Architecture](docs/Architecture.md)

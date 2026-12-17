@@ -33,7 +33,14 @@ class RecordingCheckpoints:
 @pytest.fixture
 def context():
     return JobContext(
-        job_id="job-1", video_id="video-1", source_key="videos/1/source.mp4", config_revision="v1"
+        producer_version="test/1.0",
+        job_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        video_id="11111111-1111-4111-8111-111111111111",
+        camera_id="22222222-2222-4222-8222-222222222222",
+        index_revision_id="33333333-3333-4333-8333-333333333333",
+        source={"bucket": "recallcam", "key": "videos/1/source.mp4"},
+        config_revision="v1",
+        camera_config_revision="55555555-5555-4555-8555-555555555555",
     )
 
 

@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "producer_version": "fixture/1.0",
+  "camera_id": "22222222-2222-4222-8222-222222222222",
+  "configuration_id": "99999999-9999-4999-8999-999999999991",
+  "version": 1,
+  "reference_frame_id": "44444444-4444-4444-8444-444444444441",
+  "zones": [
+    {
+      "zone_id": "99999999-9999-4999-8999-999999999993",
+      "name": "Synthetic storage room",
+      "polygon": [
+        {
+          "x": 0.1,
+          "y": 0.1
+        },
+        {
+          "x": 0.8,
+          "y": 0.1
+        },
+        {
+          "x": 0.8,
+          "y": 0.9
+        },
+        {
+          "x": 0.1,
+          "y": 0.9
+        }
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "line_id": "99999999-9999-4999-8999-999999999992",
+      "name": "Synthetic doorway",
+      "start": {
+        "x": 0.2,
+        "y": 0.5
+      },
+      "end": {
+        "x": 0.7,
+        "y": 0.5
+      },
+      "entry_direction": "negative_to_positive"
+    }
+  ]
+}

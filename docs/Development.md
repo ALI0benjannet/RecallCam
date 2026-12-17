@@ -1,5 +1,7 @@
 # RecallCam development guide
 
+Start with [Feature status](Feature_Status.md) for current progress, missing handoffs and what can start. The scaffold and verification notes below describe individual changes at the time they were made.
+
 ## Scope of the initial scaffold
 
 The repository has separate `front/`, `backend/` and `worker/` folders, plus `shared/` Python contracts/configuration. Compose packages all application/infrastructure services; only LLM/VLM serving stays native/external. One Python image installs backend, worker and shared packages. Addresses and device preferences are configuration across development platforms; see [Containers](Containers.md).
@@ -47,7 +49,7 @@ Add stage work behind `worker/src/recallcam_worker/stages/`. Each stage runs acr
 
 Place online agent and retrieval work under `backend/src/recallcam_backend/query/`. Tool functions expose typed application operations; model calls use HTTP adapters in `shared/`, and model weights must not be loaded by the API or worker. A provider URL alone is not sufficient if its protocol differs from the selected adapter.
 
-Processing settings are versioned in `configs/pipeline.yaml`. These values are a draft policy and are not yet consumed by TODO handlers. Shared job context includes a processing configuration revision to avoid reusing checkpoints from a different configuration. Complete domain schemas must follow Section 8 before modules exchange real records.
+Processing settings are versioned in `configs/pipeline.yaml`. These values are a draft policy and are not yet consumed by TODO handlers. Use the [P01 contracts and fixtures](Processing_Contracts.md) for processing records. The effective configuration snapshot travels with a revision so a future worker can reject stale checkpoints. The contract suite runs without a database, model server or footage.
 
 ## Dependency maintenance
 

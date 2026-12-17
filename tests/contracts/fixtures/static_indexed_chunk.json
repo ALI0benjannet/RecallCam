@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "producer_version": "fixture/1.0",
+  "video_id": "11111111-1111-4111-8111-111111111111",
+  "camera_id": "22222222-2222-4222-8222-222222222222",
+  "index_revision_id": "33333333-3333-4333-8333-333333333333",
+  "t_start": 10,
+  "t_end": 20,
+  "t_start_abs": "2026-12-17T10:00:10+01:00",
+  "t_end_abs": "2026-12-17T10:00:20+01:00",
+  "chunk_id": "11111111-1111-4111-8111-111111111111-000001",
+  "chunk_index": 1,
+  "boundary_status": "final",
+  "candidate_frame_ids": [
+    "44444444-4444-4444-8444-444444444443"
+  ],
+  "keyframes": [
+    {
+      "schema_version": "1.0",
+      "producer_version": "fixture/1.0",
+      "video_id": "11111111-1111-4111-8111-111111111111",
+      "camera_id": "22222222-2222-4222-8222-222222222222",
+      "index_revision_id": "33333333-3333-4333-8333-333333333333",
+      "frame_id": "44444444-4444-4444-8444-444444444443",
+      "t": 12,
+      "t_abs": "2026-12-17T10:00:12+01:00",
+      "width": 854,
+      "height": 480,
+      "source_frame_index": 300,
+      "storage": {
+        "bucket": "recallcam-fixtures",
+        "key": "synthetic/11111111-1111-4111-8111-111111111111/frames/44444444-4444-4444-8444-444444444443.jpg",
+        "content_type": "image/jpeg"
+      }
+    }
+  ],
+  "activity_status": "static",
+  "caption_skip_reason": "unchanged_scene",
+  "objects": [],
+  "tracks": [],
+  "events": [],
+  "vectors": {
+    "visual": {
+      "schema_version": "1.0",
+      "producer_version": "fixture/1.0",
+      "video_id": "11111111-1111-4111-8111-111111111111",
+      "camera_id": "22222222-2222-4222-8222-222222222222",
+      "index_revision_id": "33333333-3333-4333-8333-333333333333",
+      "t_start": 10,
+      "t_end": 20,
+      "t_start_abs": "2026-12-17T10:00:10+01:00",
+      "t_end_abs": "2026-12-17T10:00:20+01:00",
+      "embedding_id": "88888888-8888-4888-8888-888888888884",
+      "embedding_type": "visual",
+      "chunk_id": "11111111-1111-4111-8111-111111111111-000001",
+      "pooling": "mean",
+      "collection": "fixture_visual",
+      "point_id": "88888888-8888-4888-8888-888888888884",
+      "model": "synthetic-visual-encoder",
+      "model_version": "fixture/1.0",
+      "embedding_space": "fixture-visual-space-v1",
+      "dimensions": 3
+    }
+  },
+  "summary_ids": [
+    "77777777-7777-4777-8777-777777777777"
+  ]
+}

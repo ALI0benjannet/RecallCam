@@ -2,15 +2,17 @@
 
 RecallCam is a video search and investigation platform with timestamped evidence. Work from the repository documents, not assumptions from a previous chat.
 
+Follow the [agent workflow](docs/Agent_Workflow.md). In Codex, GPT Astra 6.3 orchestrates and delegates code and test writing to GPT Sol 6.1. In Claude Code, Claude Opus 5.5 orchestrates and delegates to Claude Sonnet 5.5. Delegated coding agents implement their assigned scope directly.
+
 ## Team identity and task readiness
 
-- Read [Team work split](docs/Team_Work_Split.md) when starting work. It assigns processing and retrieval tasks, stable task IDs, handoffs and initial dependencies.
+- Start with [Feature status](docs/Feature_Status.md) and [Team work split](docs/Team_Work_Split.md). Use the tracker for current progress and the work split for scope, ownership and handoffs. For planning questions, answer from the relevant rows and name the snapshot or verification limits. Avoid a repository-wide scan.
 - At the start of a new chat, if the user's identity is unknown, ask which member is working: Mohamed Elgheith, Ali, Gheith Mahmoud, Boutheina or Ons. Clarify an ambiguous "Gheith"; Mohamed Elgheith and Gheith Mahmoud are different members. Reuse identity explicitly established in the current chat. Do not infer it from the operating-system account or Git author, or save personal session identity in committed files. Read-only orientation may proceed while awaiting the answer; wait to choose person-specific implementation work.
-- Before starting **each requested feature or subtask**, including a change of task mid-chat, match the request to the work split and check its actual prerequisites in the current code, contracts, migrations and verification notes. State the task ID, deliverable and readiness. Distinguish an unavailable output from one whose status is unverified.
+- Before implementing **each requested feature or subtask**, including a change of task mid-chat, look up its row and direct dependencies. Check only the relevant code, contracts, migrations and verification notes before relying on a handoff. Expand the search if evidence is missing, stale or contradictory. State the task ID, deliverable and readiness. Distinguish an unavailable output from one whose status is unverified.
 - **If any requested step is blocked, tell the member explicitly before coding.** Lead with the blocked step. For every missing handoff, give the upstream task ID, assigned person's full name as listed in the work split, missing output, why it is needed and what will unblock the step. Cite the relevant repository evidence. Never substitute a task ID alone, blame someone for work absent from this checkout, or silently switch to fixtures.
 - Keep the dependent step pending. Say which independent parts can start now or with labelled fixtures, and continue those within the requested scope. Recheck the real handoff before resuming integration. See the [example in the team guide](docs/Team_Work_Split.md#how-agents-select-work).
 - Default to the member's assignments while honoring explicit requests for other authorized work. Coordinate shared contract/migration changes with their owners; follow the specification's contract approval rules. Never present a fixture, TODO, worker heartbeat or unvalidated index as completed live processing/retrieval.
-- Update the work split when agreed ownership or dependency expectations change, and regenerate its team PDF. Keep the source specification unchanged.
+- In the same change, update affected [feature status rows](docs/Feature_Status.md) whenever implementation, verification or handoff availability changes. Record partial work, remaining gaps and evidence, including checks skipped. Update the work split and regenerate its team PDF when agreed ownership or dependency expectations change. Keep the source specification unchanged.
 
 ## Read before implementation
 
@@ -60,13 +62,13 @@ Prepare video and timeline
 - Support different development platforms through configuration and adapters, not machine-specific application branches. There is no single Mac/Windows hardware target.
 - Configure service URLs, model IDs, API styles, credentials, timeouts, storage, and supported devices. Commit a documented `.env.example`; exclude personal `.env` files and secrets.
 - Use portable paths and stable storage keys. API and worker must reach the same stored data. Localhost addresses and GPU availability are deployment-specific.
-- Share versioned Pydantic/JSON Schema contracts. Preserve camera/video/chunk/track/event identifiers, timestamp conventions, evidence references, and producer versions. Follow the specification's contract-change process.
+- Use the [P01 processing contracts](docs/Processing_Contracts.md) for stage handoffs. Preserve identifiers, timestamps, evidence and producer versions. For contract changes follow the specification, regenerate the schema bundle, update the linked fixtures and run the contract checks.
 - Version prompts and processing/model settings; capture effective settings per job without storing secrets. Keep compatible embedding spaces for indexing and retrieval.
 - Preserve the specified privacy, dataset-licence, audit, citation, abstention, and deletion requirements. A configurable HTTP endpoint does not authorize sending restricted footage to an external provider.
 
 ## Development and verification
 
-- Inspect the current repository before changing it. The project has `front/`, `backend/` (including `query/`), `worker/`, and `shared/`, with authentication/admin/camera, recording-library and explicit playback-preparation code and migrations. Read [README](README.md) and [Development](docs/Development.md). AI stage TODOs, indexing-job consumption/checkpoints and RAG remain unimplemented; do not claim successful indexing.
+- Inspect the relevant repository files before changing them. Read [README](README.md) and [Development](docs/Development.md). Check the tracker for current implementation and verification status.
 - Compose runs frontend, backend, a media worker, migration service, PostgreSQL, Redis, Qdrant and SILO with persistent volumes. Only VLM/LLM inference stays native/external through HTTP. Read [Containers](docs/Containers.md) before deployment/configuration work. Playback conversion is explicitly enqueued; the worker also sweeps retention when enabled. Optional standby runs neither. Keep storage settings provider-neutral.
 - Keep changes focused and reviewable. Do not overwrite unrelated teammate work. Preserve the source specification; document implementation choices separately.
 - When scaffolding, document actual install, service-start, worker-start, lint, format, and test commands in a README and keep dependency/lock files consistent. Follow the specification's Python/tooling guidance.

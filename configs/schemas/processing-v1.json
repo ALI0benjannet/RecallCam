@@ -1,0 +1,2926 @@
+{
+  "$defs": {
+    "BaseRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version"
+      ],
+      "title": "BaseRecord",
+      "type": "object"
+    },
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Height",
+          "type": "number"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Width",
+          "type": "number"
+        },
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "CameraConfiguration": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "configuration_id": {
+          "format": "uuid",
+          "title": "Configuration Id",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/CameraLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "reference_frame_id": {
+          "format": "uuid",
+          "title": "Reference Frame Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/CameraZone"
+          },
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "producer_version",
+        "camera_id",
+        "configuration_id",
+        "version",
+        "reference_frame_id"
+      ],
+      "title": "CameraConfiguration",
+      "type": "object"
+    },
+    "CameraDayMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "annotation_reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StorageReference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "dataset": {
+          "minLength": 1,
+          "title": "Dataset",
+          "type": "string"
+        },
+        "licence_reference": {
+          "minLength": 1,
+          "title": "Licence Reference",
+          "type": "string"
+        },
+        "mapping_id": {
+          "format": "uuid",
+          "title": "Mapping Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/TimeRange"
+        },
+        "source_video_id": {
+          "format": "uuid",
+          "title": "Source Video Id",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/TimeRange"
+        },
+        "target_video_id": {
+          "format": "uuid",
+          "title": "Target Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "mapping_id",
+        "camera_id",
+        "source_video_id",
+        "target_video_id",
+        "dataset",
+        "licence_reference",
+        "source",
+        "target"
+      ],
+      "title": "CameraDayMapping",
+      "type": "object"
+    },
+    "CameraLine": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/Point"
+        },
+        "entry_direction": {
+          "pattern": "^(negative_to_positive|positive_to_negative)$",
+          "title": "Entry Direction",
+          "type": "string"
+        },
+        "line_id": {
+          "format": "uuid",
+          "title": "Line Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/Point"
+        }
+      },
+      "required": [
+        "line_id",
+        "name",
+        "start",
+        "end",
+        "entry_direction"
+      ],
+      "title": "CameraLine",
+      "type": "object"
+    },
+    "CameraZone": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "polygon": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "minItems": 3,
+          "title": "Polygon",
+          "type": "array"
+        },
+        "zone_id": {
+          "format": "uuid",
+          "title": "Zone Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zone_id",
+        "name",
+        "polygon"
+      ],
+      "title": "CameraZone",
+      "type": "object"
+    },
+    "Caption": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "caption_id": {
+          "format": "uuid",
+          "title": "Caption Id",
+          "type": "string"
+        },
+        "chunk_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "generation_method": {
+          "default": "generated",
+          "enum": [
+            "generated",
+            "reused"
+          ],
+          "title": "Generation Method",
+          "type": "string"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "reused_from_caption_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reused From Caption Id"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Source Frame Ids",
+          "type": "array"
+        },
+        "supporting_event_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Supporting Event Ids",
+          "type": "array"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "caption_id",
+        "chunk_id",
+        "text",
+        "source_frame_ids",
+        "model",
+        "model_version",
+        "prompt_version"
+      ],
+      "title": "Caption",
+      "type": "object"
+    },
+    "CaptionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "chunk_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "event_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Event Ids",
+          "type": "array"
+        },
+        "frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Frame Ids",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "track_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "chunk_id",
+        "frame_ids",
+        "prompt_version"
+      ],
+      "title": "CaptionRequest",
+      "type": "object"
+    },
+    "CarriedObject": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/ObjectClass"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Colour"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "track_id": {
+          "minimum": 0,
+          "title": "Track Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track_id",
+        "class",
+        "confidence"
+      ],
+      "title": "CarriedObject",
+      "type": "object"
+    },
+    "Checkpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_index": {
+          "minimum": 0,
+          "title": "Batch Index",
+          "type": "integer"
+        },
+        "claim_token": {
+          "format": "uuid",
+          "title": "Claim Token",
+          "type": "string"
+        },
+        "config_revision": {
+          "minLength": 1,
+          "title": "Config Revision",
+          "type": "string"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "output_manifest": {
+          "$ref": "#/$defs/StorageReference"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/StageName"
+        }
+      },
+      "required": [
+        "producer_version",
+        "job_id",
+        "index_revision_id",
+        "config_revision",
+        "stage",
+        "batch_index",
+        "output_manifest",
+        "claim_token"
+      ],
+      "title": "Checkpoint",
+      "type": "object"
+    },
+    "Chunk": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary_status": {
+          "enum": [
+            "provisional",
+            "final"
+          ],
+          "title": "Boundary Status",
+          "type": "string"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "candidate_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Candidate Frame Ids",
+          "type": "array"
+        },
+        "chunk_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "chunk_index": {
+          "minimum": 0,
+          "title": "Chunk Index",
+          "type": "integer"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "chunk_id",
+        "chunk_index",
+        "boundary_status"
+      ],
+      "title": "Chunk",
+      "type": "object"
+    },
+    "ClipReference": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Chunk Ids",
+          "type": "array"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "camera_id",
+        "t_start_abs",
+        "t_end_abs",
+        "chunk_ids"
+      ],
+      "title": "ClipReference",
+      "type": "object"
+    },
+    "Colour": {
+      "enum": [
+        "black",
+        "white",
+        "grey",
+        "red",
+        "green",
+        "blue",
+        "yellow",
+        "orange",
+        "brown",
+        "pink",
+        "purple"
+      ],
+      "title": "Colour",
+      "type": "string"
+    },
+    "Contract": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Contract",
+      "type": "object"
+    },
+    "Detection": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "class": {
+          "$ref": "#/$defs/ObjectClass"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "detection_id": {
+          "format": "uuid",
+          "title": "Detection Id",
+          "type": "string"
+        },
+        "frame_id": {
+          "format": "uuid",
+          "title": "Frame Id",
+          "type": "string"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "frame_id",
+        "detection_id",
+        "class",
+        "confidence",
+        "bbox"
+      ],
+      "title": "Detection",
+      "type": "object"
+    },
+    "EmbeddingReference": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "caption_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption Id"
+        },
+        "child_chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "title": "Child Chunk Ids",
+          "type": "array"
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chunk Id"
+        },
+        "collection": {
+          "minLength": 1,
+          "title": "Collection",
+          "type": "string"
+        },
+        "dimensions": {
+          "exclusiveMinimum": 0,
+          "title": "Dimensions",
+          "type": "integer"
+        },
+        "embedding_id": {
+          "format": "uuid",
+          "title": "Embedding Id",
+          "type": "string"
+        },
+        "embedding_space": {
+          "minLength": 1,
+          "title": "Embedding Space",
+          "type": "string"
+        },
+        "embedding_type": {
+          "$ref": "#/$defs/EmbeddingType"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        },
+        "point_id": {
+          "format": "uuid",
+          "title": "Point Id",
+          "type": "string"
+        },
+        "pooling": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pooling"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "summary_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary Id"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "embedding_id",
+        "embedding_type",
+        "collection",
+        "point_id",
+        "model",
+        "model_version",
+        "embedding_space",
+        "dimensions"
+      ],
+      "title": "EmbeddingReference",
+      "type": "object"
+    },
+    "EmbeddingType": {
+      "enum": [
+        "visual",
+        "caption",
+        "summary"
+      ],
+      "title": "EmbeddingType",
+      "type": "string"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Chunk Ids",
+          "type": "array"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "configuration_id": {
+          "format": "uuid",
+          "title": "Configuration Id",
+          "type": "string"
+        },
+        "event_id": {
+          "format": "uuid",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "line_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line Id"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "t_abs": {
+          "format": "date-time",
+          "title": "T Abs",
+          "type": "string"
+        },
+        "t_end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T End"
+        },
+        "t_end_abs": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T End Abs"
+        },
+        "track_id": {
+          "minimum": 0,
+          "title": "Track Id",
+          "type": "integer"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        },
+        "zone_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Zone Id"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "event_id",
+        "event_type",
+        "track_id",
+        "t",
+        "t_abs",
+        "confidence",
+        "chunk_ids",
+        "configuration_id"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "EventType": {
+      "enum": [
+        "ENTRY",
+        "EXIT",
+        "ZONE_ENTER",
+        "ZONE_EXIT",
+        "STOP",
+        "DWELL",
+        "LOITERING"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "FrameReference": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "frame_id": {
+          "format": "uuid",
+          "title": "Frame Id",
+          "type": "string"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_frame_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Frame Index"
+        },
+        "storage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StorageReference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "t_abs": {
+          "format": "date-time",
+          "title": "T Abs",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "frame_id",
+        "t",
+        "t_abs",
+        "width",
+        "height"
+      ],
+      "title": "FrameReference",
+      "type": "object"
+    },
+    "FrameSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "activity_reasons": {
+          "items": {
+            "enum": [
+              "new_track",
+              "line_crossing",
+              "zone_change",
+              "motion",
+              "object_change",
+              "scene_change",
+              "fallback_check",
+              "dwell"
+            ],
+            "type": "string"
+          },
+          "title": "Activity Reasons",
+          "type": "array"
+        },
+        "activity_status": {
+          "enum": [
+            "active",
+            "static",
+            "uncertain"
+          ],
+          "title": "Activity Status",
+          "type": "string"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "caption_skip_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "unchanged_scene",
+                "equivalent_view"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption Skip Reason"
+        },
+        "chunk_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "event_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Event Ids",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "redundant_frames_removed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Redundant Frames Removed",
+          "type": "integer"
+        },
+        "reused_caption_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reused Caption Id"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        },
+        "visual_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Visual Frame Ids",
+          "type": "array"
+        },
+        "vlm_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Vlm Frame Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "chunk_id",
+        "activity_status",
+        "visual_frame_ids"
+      ],
+      "title": "FrameSelection",
+      "type": "object"
+    },
+    "IndexChecks": {
+      "additionalProperties": false,
+      "properties": {
+        "caption_coverage_complete": {
+          "title": "Caption Coverage Complete",
+          "type": "boolean"
+        },
+        "chunk_coverage_complete": {
+          "title": "Chunk Coverage Complete",
+          "type": "boolean"
+        },
+        "evidence_references_valid": {
+          "title": "Evidence References Valid",
+          "type": "boolean"
+        },
+        "lexical_index_complete": {
+          "title": "Lexical Index Complete",
+          "type": "boolean"
+        },
+        "summaries_complete": {
+          "title": "Summaries Complete",
+          "type": "boolean"
+        },
+        "text_embeddings_complete": {
+          "title": "Text Embeddings Complete",
+          "type": "boolean"
+        },
+        "timeline_consistent": {
+          "title": "Timeline Consistent",
+          "type": "boolean"
+        },
+        "tracks_and_events_valid": {
+          "title": "Tracks And Events Valid",
+          "type": "boolean"
+        },
+        "visual_embeddings_complete": {
+          "title": "Visual Embeddings Complete",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "timeline_consistent",
+        "chunk_coverage_complete",
+        "tracks_and_events_valid",
+        "visual_embeddings_complete",
+        "caption_coverage_complete",
+        "text_embeddings_complete",
+        "lexical_index_complete",
+        "summaries_complete",
+        "evidence_references_valid"
+      ],
+      "title": "IndexChecks",
+      "type": "object"
+    },
+    "IndexPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "child_chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "title": "Child Chunk Ids",
+          "type": "array"
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chunk Id"
+        },
+        "colours": {
+          "items": {
+            "$ref": "#/$defs/Colour"
+          },
+          "title": "Colours",
+          "type": "array"
+        },
+        "event_types": {
+          "items": {
+            "$ref": "#/$defs/EventType"
+          },
+          "title": "Event Types",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectClass"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "summary_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary Id"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        },
+        "zone_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Zone Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id"
+      ],
+      "title": "IndexPayload",
+      "type": "object"
+    },
+    "IndexValidationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "$ref": "#/$defs/IndexChecks"
+        },
+        "errors": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "valid": {
+          "title": "Valid",
+          "type": "boolean"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "index_revision_id",
+        "valid",
+        "checks"
+      ],
+      "title": "IndexValidationResult",
+      "type": "object"
+    },
+    "IndexedChunk": {
+      "additionalProperties": false,
+      "properties": {
+        "activity_status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "static",
+            "uncertain"
+          ],
+          "title": "Activity Status",
+          "type": "string"
+        },
+        "boundary_status": {
+          "const": "final",
+          "default": "final",
+          "title": "Boundary Status",
+          "type": "string"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "candidate_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Candidate Frame Ids",
+          "type": "array"
+        },
+        "caption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Caption"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "caption_skip_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption Skip Reason"
+        },
+        "chunk_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "chunk_index": {
+          "minimum": 0,
+          "title": "Chunk Index",
+          "type": "integer"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/Event"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "keyframes": {
+          "items": {
+            "$ref": "#/$defs/FrameReference"
+          },
+          "minItems": 1,
+          "title": "Keyframes",
+          "type": "array"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectClass"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "summary_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Summary Ids",
+          "type": "array"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "tracks": {
+          "items": {
+            "$ref": "#/$defs/Track"
+          },
+          "title": "Tracks",
+          "type": "array"
+        },
+        "vectors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EmbeddingReference"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/EmbeddingType"
+          },
+          "title": "Vectors",
+          "type": "object"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "chunk_id",
+        "chunk_index",
+        "keyframes",
+        "vectors"
+      ],
+      "title": "IndexedChunk",
+      "type": "object"
+    },
+    "JobContext": {
+      "additionalProperties": false,
+      "description": "Only persisted references. Inference endpoints and secrets stay in settings.",
+      "properties": {
+        "camera_config_revision": {
+          "format": "uuid",
+          "title": "Camera Config Revision",
+          "type": "string"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "config_revision": {
+          "minLength": 1,
+          "title": "Config Revision",
+          "type": "string"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/StorageReference"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "job_id",
+        "source",
+        "config_revision",
+        "camera_config_revision"
+      ],
+      "title": "JobContext",
+      "type": "object"
+    },
+    "JobStatus": {
+      "enum": [
+        "pending_publication",
+        "queued",
+        "running",
+        "succeeded",
+        "failed"
+      ],
+      "title": "JobStatus",
+      "type": "string"
+    },
+    "ModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "dimensions": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dimensions"
+        },
+        "embedding_space": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Space"
+        },
+        "model_id": {
+          "minLength": 1,
+          "title": "Model Id",
+          "type": "string"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "model_id",
+        "model_version"
+      ],
+      "title": "ModelSettings",
+      "type": "object"
+    },
+    "ObjectClass": {
+      "enum": [
+        "person",
+        "car",
+        "motorcycle",
+        "bicycle",
+        "backpack",
+        "handbag",
+        "suitcase"
+      ],
+      "title": "ObjectClass",
+      "type": "string"
+    },
+    "Point": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "Point",
+      "type": "object"
+    },
+    "ProcessingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "activity_selection": {
+          "default": true,
+          "title": "Activity Selection",
+          "type": "boolean"
+        },
+        "batch_size": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Batch Size",
+          "type": "integer"
+        },
+        "candidate_keyframe_interval_seconds": {
+          "default": 2,
+          "exclusiveMinimum": 0,
+          "title": "Candidate Keyframe Interval Seconds",
+          "type": "number"
+        },
+        "chunk_duration_seconds": {
+          "default": 10,
+          "exclusiveMinimum": 0,
+          "title": "Chunk Duration Seconds",
+          "type": "number"
+        },
+        "chunk_overlap_seconds": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Chunk Overlap Seconds",
+          "type": "number"
+        },
+        "config_revision": {
+          "minLength": 1,
+          "title": "Config Revision",
+          "type": "string"
+        },
+        "cv_fps": {
+          "default": 5,
+          "maximum": 10,
+          "minimum": 5,
+          "title": "Cv Fps",
+          "type": "number"
+        },
+        "cv_model": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "llm_model": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "redundancy_filtering": {
+          "default": true,
+          "title": "Redundancy Filtering",
+          "type": "boolean"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "selection_policy_version": {
+          "minLength": 1,
+          "title": "Selection Policy Version",
+          "type": "string"
+        },
+        "text_embedding_model": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "tracker": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "visual_embedding_model": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "vlm_model": {
+          "$ref": "#/$defs/ModelSettings"
+        }
+      },
+      "required": [
+        "producer_version",
+        "config_revision",
+        "selection_policy_version",
+        "cv_model",
+        "tracker",
+        "visual_embedding_model",
+        "text_embedding_model",
+        "vlm_model",
+        "llm_model"
+      ],
+      "title": "ProcessingConfig",
+      "type": "object"
+    },
+    "ProcessingJob": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_config_revision": {
+          "format": "uuid",
+          "title": "Camera Config Revision",
+          "type": "string"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "config_revision": {
+          "minLength": 1,
+          "title": "Config Revision",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "current_stage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StageName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Error"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "requested_by": {
+          "format": "uuid",
+          "title": "Requested By",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/ProcessingConfig"
+        },
+        "source": {
+          "$ref": "#/$defs/StorageReference"
+        },
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "job_id",
+        "source",
+        "config_revision",
+        "camera_config_revision",
+        "requested_by",
+        "status",
+        "settings",
+        "created_at"
+      ],
+      "title": "ProcessingJob",
+      "type": "object"
+    },
+    "QueueMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "job_id"
+      ],
+      "title": "QueueMessage",
+      "type": "object"
+    },
+    "StageName": {
+      "enum": [
+        "prepare",
+        "perception",
+        "visual_embeddings",
+        "captions",
+        "summaries",
+        "text_embeddings",
+        "finalize"
+      ],
+      "title": "StageName",
+      "type": "string"
+    },
+    "StageProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "checkpoint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Checkpoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Error"
+        },
+        "processed_units": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Processed Units",
+          "type": "integer"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/StageName"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "total_units": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Units"
+        },
+        "unit": {
+          "enum": [
+            "frames",
+            "chunks",
+            "captions",
+            "summaries",
+            "records"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "job_id",
+        "stage",
+        "status",
+        "unit",
+        "attempt"
+      ],
+      "title": "StageProgress",
+      "type": "object"
+    },
+    "StorageReference": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "minLength": 1,
+          "title": "Bucket",
+          "type": "string"
+        },
+        "content_type": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Type"
+        },
+        "key": {
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket",
+        "key"
+      ],
+      "title": "StorageReference",
+      "type": "object"
+    },
+    "Summary": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "caption_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Caption Ids",
+          "type": "array"
+        },
+        "child_chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Child Chunk Ids",
+          "type": "array"
+        },
+        "child_summary_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Child Summary Ids",
+          "type": "array"
+        },
+        "event_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Event Ids",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/SummaryLevel"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "static_selections": {
+          "items": {
+            "$ref": "#/$defs/FrameSelection"
+          },
+          "title": "Static Selections",
+          "type": "array"
+        },
+        "summary_id": {
+          "format": "uuid",
+          "title": "Summary Id",
+          "type": "string"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "level",
+        "child_chunk_ids",
+        "prompt_version",
+        "summary_id",
+        "text",
+        "model",
+        "model_version"
+      ],
+      "title": "Summary",
+      "type": "object"
+    },
+    "SummaryLevel": {
+      "enum": [
+        "TEN_MINUTES",
+        "HOUR",
+        "DAY"
+      ],
+      "title": "SummaryLevel",
+      "type": "string"
+    },
+    "SummaryRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "caption_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Caption Ids",
+          "type": "array"
+        },
+        "child_chunk_ids": {
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([0-9]{6}|[1-9][0-9]{6,})$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Child Chunk Ids",
+          "type": "array"
+        },
+        "child_summary_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Child Summary Ids",
+          "type": "array"
+        },
+        "event_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Event Ids",
+          "type": "array"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/SummaryLevel"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "static_selections": {
+          "items": {
+            "$ref": "#/$defs/FrameSelection"
+          },
+          "title": "Static Selections",
+          "type": "array"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "level",
+        "child_chunk_ids",
+        "prompt_version"
+      ],
+      "title": "SummaryRequest",
+      "type": "object"
+    },
+    "TimeRange": {
+      "additionalProperties": false,
+      "properties": {
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs"
+      ],
+      "title": "TimeRange",
+      "type": "object"
+    },
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "$ref": "#/$defs/TrackAttributes"
+        },
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "class": {
+          "$ref": "#/$defs/ObjectClass"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "observation_frame_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Observation Frame Ids",
+          "type": "array"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_end_abs": {
+          "format": "date-time",
+          "title": "T End Abs",
+          "type": "string"
+        },
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_start_abs": {
+          "format": "date-time",
+          "title": "T Start Abs",
+          "type": "string"
+        },
+        "track_id": {
+          "minimum": 0,
+          "title": "Track Id",
+          "type": "integer"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "t_start_abs",
+        "t_end_abs",
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "track_id",
+        "class",
+        "confidence"
+      ],
+      "title": "Track",
+      "type": "object"
+    },
+    "TrackAttributes": {
+      "additionalProperties": false,
+      "properties": {
+        "carried": {
+          "items": {
+            "$ref": "#/$defs/CarriedObject"
+          },
+          "title": "Carried",
+          "type": "array"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Colour"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "colour_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Colour Confidence"
+        },
+        "lower_colour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Colour"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lower_colour_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lower Colour Confidence"
+        },
+        "upper_colour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Colour"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "upper_colour_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upper Colour Confidence"
+        }
+      },
+      "title": "TrackAttributes",
+      "type": "object"
+    },
+    "VideoRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id"
+      ],
+      "title": "VideoRecord",
+      "type": "object"
+    },
+    "VideoSource": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "format": "uuid",
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "duration_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Duration Seconds",
+          "type": "number"
+        },
+        "frame_rate": {
+          "exclusiveMinimum": 0,
+          "title": "Frame Rate",
+          "type": "number"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "index_revision_id": {
+          "format": "uuid",
+          "title": "Index Revision Id",
+          "type": "string"
+        },
+        "producer_version": {
+          "minLength": 1,
+          "title": "Producer Version",
+          "type": "string"
+        },
+        "recording_start": {
+          "format": "date-time",
+          "title": "Recording Start",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/StorageReference"
+        },
+        "video_id": {
+          "format": "uuid",
+          "title": "Video Id",
+          "type": "string"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "producer_version",
+        "video_id",
+        "camera_id",
+        "index_revision_id",
+        "recording_start",
+        "duration_seconds",
+        "width",
+        "height",
+        "frame_rate",
+        "source"
+      ],
+      "title": "VideoSource",
+      "type": "object"
+    }
+  },
+  "$id": "urn:recallcam:processing:1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RecallCam processing contracts v1.0"
+}

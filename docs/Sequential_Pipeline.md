@@ -10,6 +10,8 @@ This design is independent of the development operating system and hardware. The
 
 ## 1. Overall order
 
+The [processing contracts](Processing_Contracts.md) define each stage's inputs and outputs. Use the synthetic records there to develop individual stages before their upstream producers are connected.
+
 ```text
 Backend accepts and stores a recorded video
     ↓

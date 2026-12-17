@@ -1,0 +1,79 @@
+# RecallCam feature status
+
+Initial source review on 17 December 2026 at `613089b`. Later row notes supersede this baseline. No runtime checks were performed for this review. See [earlier verification results](Development.md#verification) for their limited scope.
+
+Find a member or task ID below. **State** describes the code in this checkout. **Can start** identifies independent work. **Live integration needs** lists the inputs to check before connecting real data. Look up each upstream ID in the same tables for its owner. The [team work split](Team_Work_Split.md) defines responsibilities and full acceptance scope.
+
+- **Planned** means no functional implementation recorded. A placeholder can exist.
+- **Partial** means some code exists. The row identifies its limits.
+- **Implemented** means the listed scope exists in source. Runtime behavior remains unverified unless a result is recorded.
+- **Verified** requires a dated result and evidence for the stated scope. Identify fixture-only checks separately.
+
+The [P01 synthetic recording](../tests/contracts/fixtures/) is available for isolated processing and retrieval development. It contains linked metadata, no footage or working index. Other sample inputs are suggestions. A missing deliverable in this checkout says nothing about work on another branch.
+
+## Application foundations
+
+| Feature | State | Scope and evidence |
+| --- | --- | --- |
+| Accounts and roles | Implemented | [JWT login](../backend/src/recallcam_backend/routes/auth.py), [permissions](../backend/src/recallcam_backend/middleware.py), [user administration](../front/src/app/admin/users/page.tsx) and [account settings](../front/src/app/account/page.tsx). |
+| Cameras and audit | Implemented | [Camera metadata](../backend/src/recallcam_backend/routes/cameras.py) and [administrative audit](../front/src/app/audit/page.tsx). Zones belong to P07 and query evidence audit to R13. |
+| Recording library | Implemented | [Upload, metadata, thumbnail and private playback](Recording_Library.md). Upload alone creates no processing job. |
+| Playback preparation | Implemented | [Explicit conversion](Playback_Preparation.md) and [media worker](../worker/src/recallcam_worker/playback.py). Successful conversion of a given file remains unverified. |
+| Deletion and retention | Implemented | [Policy and preview](Recording_Retention.md), [worker sweep](../worker/src/recallcam_worker/retention.py) and [shared deletion](../shared/src/recallcam_shared/recording_deletion.py). Automatic retention defaults off. P15 covers future index cleanup. |
+| Service indicators | Implemented | [API and worker presence](../backend/src/recallcam_backend/routes/services.py). A media heartbeat cannot establish indexing readiness. |
+
+## Processing
+
+The [database models](../shared/src/recallcam_shared/database/models.py) and [migrations](../migrations/versions/) cover the application through retention (0004). The [seven stage handlers](../worker/src/recallcam_worker/stages/) currently raise `NotImplementedError`. For every stage, live **queued** execution also needs P02 and P03. Follow the [worker order](Team_Work_Split.md#worker-sequence-and-ownership) even where two stages consume different inputs.
+
+| ID | Owner | Feature and state | Can start | Live integration needs |
+| --- | --- | --- | --- | --- |
+| P01 | Mohamed Elgheith | **Verified** · [v1.0 contracts, schema and fixtures](Processing_Contracts.md) | Use the [handoffs](Processing_Contracts.md#stage-handoffs) across modules | [17 Dec 2026 · synthetic checks passed](Processing_Contracts.md#verification). Live producers and consumers remain with each stage owner |
+| P02 | Mohamed Elgheith | **Planned** · indexing jobs | Build Process, persistence, outbox, Redis dispatch, queue API and UI against [P01 job records](../shared/src/recallcam_shared/contracts/jobs.py) | P03 consumer for execution. [Playback queue](../shared/src/recallcam_shared/media_queue.py) handles conversion only |
+| P03 | Mohamed Elgheith | **Partial** · [ordered runner and checkpoint interface](../worker/src/recallcam_worker/pipeline.py) | Persist P01 checkpoints and implement claims, retry and recovery with [test stages](../tests/test_pipeline.py) | P02 job records and dispatch, P06 first real preparation output |
+| P04 | Mohamed Elgheith | **Partial** · [Compose](../compose.yaml), [settings](../shared/src/recallcam_shared/settings.py), storage and media health | CI, deployment checks and indexing health design | P03 indexing consumer for live indexing health. Deployment and endpoints unverified |
+| P05 | Gheith Mahmoud | **Planned** · shared footage and camera-days | Document CITIC sources, licences and time mappings | Licensed source material and re-timed annotations for UCA/UCF-Crime. [MEVA sample](fixtures/meva-school-g420-v1.csv) covers a different dataset |
+| P06 | Gheith Mahmoud | **Planned** · [video preparation](../worker/src/recallcam_worker/stages/prepare.py) | Decode one clip using [P01 frame and timeline records](../shared/src/recallcam_shared/contracts/preparation.py) | P09 selection for final boundaries |
+| P07 | Ali | **Planned** · lines and zones | Editor, API and history using [P01 geometry](../shared/src/recallcam_shared/contracts/perception.py) | P02 persists the selected configuration for each job |
+| P08 | Ali | **Planned** · [perception](../worker/src/recallcam_worker/stages/perception.py) | Develop tracking and attributes against the P01 track shape on a known clip | P06 timestamped frames |
+| P09 | Ali | **Planned** · events and frame selection | Draft activity, redundancy and detector-miss cases | P06 provisional frames, P07 geometry for zone events and P08 tracks |
+| P10 | Gheith Mahmoud | **Planned** · [visual embeddings](../worker/src/recallcam_worker/stages/visual_embeddings.py) | Compare encoders and pool sample frames | P06/P09 finalized chunks and selected frames |
+| P11 | Mohamed Elgheith | **Planned** · [VLM captions](../worker/src/recallcam_worker/stages/captions.py) | Qwen HTTP adapter and prompts with [sample caption inputs](../tests/contracts/fixtures/caption_request.json) | P06 timestamps, P09 selected frames and context, reachable VLM service |
+| P12 | Ons | **Planned** · [summaries](../worker/src/recallcam_worker/stages/summaries.py) | Develop prompts and chunk links with [sample summary inputs](../tests/contracts/fixtures/summary_request.json) | P11 captions and P09 events for the same recording, reachable LLM service |
+| P13 | Gheith Mahmoud | **Planned** · [text embeddings](../worker/src/recallcam_worker/stages/text_embeddings.py) and indexes | Design vector and BM25 payloads | P10 vectors, P11 captions and P12 summaries with P01 references |
+| P14 | Gheith Mahmoud | **Planned** · revision validation | Draft checks for missing or mismatched outputs | P13 index entries and matching source records, summaries and evidence |
+| P15 | Mohamed Elgheith | **Planned** · [publication](../worker/src/recallcam_worker/stages/finalize.py) and reprocessing | Design atomic revision switch and cleanup | P14 successful validation for the exact revision, P02/P03 job state |
+| P16 | Mohamed Elgheith | **Planned** · Stage 2 RTSP | Plan simulated streams and timing checks | P02/P03 scheduling and recovery, P06 timeline continuity |
+| P17 | Mohamed Elgheith | **Planned** · processing evaluation | Define measurements and failure scenarios | P05 representative footage and actual stage results with hardware and settings |
+
+## Retrieval
+
+The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HTTP 501. The [agent](../backend/src/recallcam_backend/query/agent.py), [tools](../backend/src/recallcam_backend/query/tools/), [inference](../shared/src/recallcam_shared/inference/) and [index adapters](../shared/src/recallcam_shared/indexes/) are placeholders. Live archive searches require P15 publication and R04 access checks.
+
+| ID | Owner | Feature and state | Can start | Live integration needs |
+| --- | --- | --- | --- | --- |
+| R01 | Boutheina | **Planned** · query and evidence contracts | Reuse [P01 ClipReference](../shared/src/recallcam_shared/contracts/evidence.py) and [sample indexed chunk](../tests/contracts/fixtures/indexed_chunk.json) in plans, results and moments | Agree the answer and citation format with Ons |
+| R02 | Boutheina | **Planned** · query planning | Prepare intent, time and sensitive-attribute examples | R01 plan schema and camera timeline metadata |
+| R03 | Boutheina | **Planned** · hybrid search | Stub dense, BM25 and event queries | R01 result schema, P09 events, P10/P13 encoders and indexes |
+| R04 | Boutheina | **Planned** · retrieval authorization | Build role, camera, time and deletion cases | R03 search paths and P15 revision visibility |
+| R05 | Boutheina | **Planned** · fusion and ranking | Rank sample results and route counts | R02 plan and R03/R04 authorized results. Cross-camera extension needs P08 tracks |
+| R06 | Gheith Mahmoud | **Planned** · baseline grounding | Smooth sample similarity scores | R01 moments, P06 timestamps, P10 embeddings and candidate windows from R05 |
+| R07 | Boutheina | **Planned** · trained grounding | Prepare dataset and evaluation protocol | R06 compatible baseline, QVHighlights/Charades-STA and UCA data |
+| R08 | Ons | **Planned** · LLM and bounded tool loop | HTTP adapter and mock tool loop | R01 response schema, configured LLM and R09 tools for live search |
+| R09 | Ons | **Planned** · typed tools | Draft tool arguments, scope and provenance checks | R03–R05 authorized search, R06 moments, P12 summaries and R10 inspection for respective tools |
+| R10 | Mohamed Elgheith | **Planned** · clip verification | Draft structured observations | P11 shared HTTP adapter and R03–R05 authorized candidate evidence |
+| R11 | Ons | **Planned** · answers and citations | Draft multilingual evidence and abstention cases | R08/R09 grounded results and counts, P12 for long-range answers |
+| R12 | Ons | **Planned** · [chat placeholder](../front/src/app/chat/page.tsx) | Prototype evidence cards and playback jumps with sample data | R01 evidence format, R08 stream and R11 cited answers |
+| R13 | Ons | **Planned** · history, feedback, export and audit | Design records and permissions | R01 identifiers, R08/R09 calls and returned clips, R11 answer records |
+| R14 | Mohamed Elgheith | **Planned** · standing queries | Draft rules, status and alert policy | P15 new revisions, authorized R02–R05 search and worker scheduling |
+| R15 | Ons | **Planned** · SurvQA | Draft labels, review process and split | P05 mapped footage and verified questions from all five members |
+| R16 | Boutheina | **Planned** · retrieval evaluation | Define metrics and comparisons | R02–R07 results, R15 labels and grounding benchmarks |
+| R17 | Ons | **Planned** · answer evaluation | Draft scoring and safety cases | R11 answers, R15 verified evidence and measured query runs |
+| R18 | Mohamed Elgheith | **Planned** · integration and release | Define demo, deletion, recovery and scaling scenarios | P15 published archive, working query and evidence flow, P17/R16/R17 measurements |
+
+## Keeping the tracker current
+
+1. Update only affected rows in the same change as the work. Keep task IDs stable. Update downstream rows when an input becomes available or breaks.
+2. Link the implementation or handoff, record its contract version if applicable, and say what remains. For checks, include the date, scope, result and evidence link or state what was skipped. Put longer results in the module guide.
+3. For planning, use these rows first. Before integration, check the linked producer and its contract locally. If evidence conflicts, report the discrepancy and correct the row. Treat uncertain availability as unverified.
+4. A fixture, successful queue delivery or working UI alone cannot verify a live handoff. When blocked, follow the [named dependency instructions](../AGENTS.md#team-identity-and-task-readiness).
