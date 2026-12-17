@@ -78,16 +78,15 @@ class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    purpose: str = Field(min_length=3, max_length=300)  # why this search is needed (P5)
     camera_ids: list[UUID] = Field(default_factory=list, max_length=100)  # empty: all
     t_start_abs: AwareDatetime | None = None
     t_end_abs: AwareDatetime | None = None
 
-    @field_validator("question")
+    @field_validator("question", "purpose", mode="before")
     @classmethod
-    def not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Write a question.")
-        return value.strip()
+    def trimmed(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def complete_period(self) -> Self:
@@ -119,6 +118,7 @@ class Investigator:
         request: InvestigationRequest,
         caller: Caller,
         progress: Callable[[Step], None] = lambda step: None,
+        query_id: UUID | None = None,
     ) -> Answer | QueryRejection:
         """LLMError from the planner reaches the caller; the agent turns its own into a status."""
         progress(Step.PLANNING)
@@ -148,7 +148,7 @@ class Investigator:
             plan = plan.model_copy(update={"time_range": limited})
 
         progress(Step.SEARCHING)
-        query_id = uuid4()
+        query_id = query_id or uuid4()
         toolkit = Toolkit(
             query_id=query_id,
             plan=plan,

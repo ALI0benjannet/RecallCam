@@ -1,4 +1,4 @@
-"""Application metadata only; indexing and investigation tables follow later migrations."""
+"""Application metadata, summaries and question history; index tables follow later."""
 
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -432,3 +432,102 @@ class SummaryRecord(VersionedRecord, Base):
     t_end_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     record: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QueryLog(VersionedRecord, Base):
+    """One question and its result (R13). Written before any search starts."""
+
+    __tablename__ = "queries"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('RUNNING','ANSWERED','NOT_FOUND','EVIDENCE_ONLY','FAILED','REJECTED',"
+            "'ERROR')",
+            name="status_values",
+        ),
+        Index("ix_queries_asked_at", "asked_at"),
+        Index("ix_queries_user_id_asked_at", "user_id", "asked_at"),
+    )
+
+    query_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purpose: Mapped[str] = mapped_column(String(300))
+    question: Mapped[str] = mapped_column(Text)
+    # Limits chosen in the interface: {"camera_ids": [...], "t_start_abs": ..., "t_end_abs": ...}.
+    limits: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16), default="RUNNING", server_default="RUNNING")
+    plan: Mapped[dict | None] = mapped_column(JSONB)  # R01 QueryPlan
+    # Answer, rejection or error message. Cleared when a returned recording is deleted.
+    text: Mapped[str | None] = mapped_column(Text)
+    rejection_code: Mapped[str | None] = mapped_column(String(40))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    failure: Mapped[str | None] = mapped_column(String(40))
+    model: Mapped[str | None] = mapped_column(String(200))
+    prompt_version: Mapped[str | None] = mapped_column(String(80))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    evidence_removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class QueryClip(Base):
+    """One clip returned to the user. The row outlives the recording, for the audit (P5)."""
+
+    __tablename__ = "query_clips"
+    __table_args__ = (
+        CheckConstraint("t_end_abs > t_start_abs", name="period_valid"),
+        Index("ix_query_clips_video_id", "video_id"),
+    )
+
+    query_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("queries.query_id", ondelete="CASCADE"), primary_key=True
+    )
+    clip_id: Mapped[str] = mapped_column(String(16), primary_key=True)  # c1, c2...
+    position: Mapped[int] = mapped_column(Integer)
+    cited: Mapped[bool] = mapped_column(Boolean)
+    video_id: Mapped[UUID] = mapped_column(Uuid)  # no foreign key: it may be deleted later
+    camera_id: Mapped[UUID] = mapped_column(Uuid)
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid)
+    t_start: Mapped[float] = mapped_column(Float)
+    t_end: Mapped[float] = mapped_column(Float)
+    t_start_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    t_end_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The R08 Citation contract, with its caption. Cleared when the recording is deleted.
+    record: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class QueryToolCall(Base):
+    """What the agent ran to answer (R08 ToolTrace)."""
+
+    __tablename__ = "query_tool_calls"
+
+    query_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("queries.query_id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    arguments: Mapped[str] = mapped_column(Text)  # raw text written by the model
+    outcome: Mapped[str] = mapped_column(String(24))
+    evidence_ids: Mapped[list] = mapped_column(JSONB)
+    count: Mapped[int | None] = mapped_column(Integer)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+
+
+class QueryFeedback(TimestampedRecord, Base):
+    """A user's verdict on the answer or one clip, for evaluation and re-ranker tuning."""
+
+    __tablename__ = "query_feedback"
+    __table_args__ = (
+        CheckConstraint("verdict IN ('correct','wrong')", name="verdict_values"),
+        Index("ix_query_feedback_updated_at", "updated_at"),
+    )
+
+    query_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("queries.query_id", ondelete="CASCADE"), primary_key=True
+    )
+    target: Mapped[str] = mapped_column(String(16), primary_key=True)  # "answer" or a clip ID
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    verdict: Mapped[str] = mapped_column(String(8))

@@ -1,4 +1,5 @@
-import { openStream, request } from "./api-client";
+import { download, openStream, request } from "./api-client";
+import type { Page } from "./types";
 
 /** Draft 0.1 of the R08 answer contract, without the audit fields kept on the server. */
 export type EvidenceClip = {
@@ -44,6 +45,33 @@ export type Limits = {
   t_start_abs: string | null;
   t_end_abs: string | null;
 };
+export type Verdict = "correct" | "wrong";
+/** By target: "answer" or a clip ID. */
+export type Verdicts = Record<string, Verdict>;
+export type QuestionSummary = {
+  query_id: string;
+  asked_at: string;
+  user_name: string;
+  purpose: string;
+  question: string;
+  status: keyof typeof statusLabels;
+  clip_count: number;
+  evidence_removed: boolean;
+};
+export type ToolCall = {
+  name: string;
+  arguments: string;
+  outcome: string;
+  evidence_ids: string[];
+  count: number | null;
+  latency_ms: number;
+};
+export type QuestionDetail = QuestionSummary & {
+  outcome: Outcome | null;
+  feedback: Verdicts;
+  /** Only with audit:read. */
+  tool_calls: ToolCall[] | null;
+};
 export type Turn = {
   id: string;
   question: string;
@@ -52,6 +80,31 @@ export type Turn = {
 };
 
 export const allClips = (answer: Answer) => [...answer.citations, ...answer.other_evidence];
+
+export const statusLabels = {
+  RUNNING: "Unfinished",
+  ANSWERED: "Answered",
+  NOT_FOUND: "No evidence found",
+  EVIDENCE_ONLY: "Clips only",
+  FAILED: "Failed",
+  REJECTED: "Refused",
+  ERROR: "Error",
+};
+
+export const questions = (params: URLSearchParams) =>
+  request<Page<QuestionSummary>>(`/api/queries?${params}`);
+export const storedQuestion = (id: string) => request<QuestionDetail>(`/api/queries/${id}`);
+export const sendVerdict = (id: string, target: string, verdict: Verdict | null) =>
+  request<void>(`/api/queries/${id}/feedback`, {
+    method: "PUT",
+    body: JSON.stringify({ target, verdict }),
+  });
+export const exportEvidence = (id: string) =>
+  download(
+    `/api/queries/${id}/export`,
+    { method: "POST", body: "{}" },
+    `evidence-${id.slice(0, 8)}.zip`,
+  );
 
 export const stepLabels: Record<Step, string> = {
   planning: "Understanding the question",
@@ -67,12 +120,13 @@ export const investigationStatus = (signal?: AbortSignal) =>
 /** Read newline-delimited events. Resolves with the final one, always sent by the server. */
 export async function ask(
   question: string,
+  purpose: string,
   limits: Limits,
   options: { signal: AbortSignal; onStep: (step: Step) => void },
 ): Promise<Outcome> {
   const response = await openStream("/api/queries", {
     method: "POST",
-    body: JSON.stringify({ question, ...limits }),
+    body: JSON.stringify({ question, purpose, ...limits }),
     signal: options.signal,
   });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();

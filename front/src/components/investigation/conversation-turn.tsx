@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { cn } from "cn";
+import { VerdictButtons, type Review } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
 import {
   allClips,
@@ -102,14 +103,18 @@ export function ConversationTurn({
   onClip,
   onShowEvidence,
   onRetry,
+  review,
+  evidenceRemoved,
 }: {
   turn: Turn;
   active: boolean;
   selectedClip: string | null;
   onClip: (clipId: string) => void;
-  onShowEvidence: () => void;
-  /** Absent for the sample. */
+  onShowEvidence?: () => void;
+  /** Only for questions asked on this page. */
   onRetry?: () => void;
+  review?: Review;
+  evidenceRemoved?: boolean;
 }) {
   const element = useRef<HTMLElement>(null);
   const { outcome } = turn;
@@ -144,7 +149,13 @@ export function ConversationTurn({
               selectedClip={selectedClip}
               onClip={onClip}
             />
-            {notes[answer.status] && (
+            {evidenceRemoved && (
+              <p className="max-w-[68ch] text-sm leading-7 text-muted-foreground">
+                A recording behind this answer was deleted. The answer and the descriptions of its
+                clips were removed with it.
+              </p>
+            )}
+            {!evidenceRemoved && notes[answer.status] && (
               <p className="mt-2 max-w-[68ch] text-xs leading-5 text-muted-foreground">
                 {notes[answer.status]}
               </p>
@@ -153,6 +164,14 @@ export function ConversationTurn({
               <p className="mt-2 text-xs tabular-nums text-muted-foreground">
                 Confidence {Math.round(answer.confidence * 100)}%
               </p>
+            )}
+            {review && (
+              <VerdictButtons
+                className="mt-4"
+                label="Was this answer right?"
+                target="answer"
+                review={review}
+              />
             )}
             {!active && allClips(answer).length > 0 && (
               <button type="button" className="subtle-link mt-3" onClick={onShowEvidence}>

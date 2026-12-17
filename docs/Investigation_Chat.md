@@ -62,4 +62,4 @@ Set `app.state.investigator` in [`main.py`](../backend/src/recallcam_backend/mai
 - 17 December 2026 · Typecheck and production build passed. The page was used in a browser (1440 px and 375 px) against the real API with a temporary PostgreSQL database, scripted models and a generated test video: progress, citation jumps, timeline, period, Arabic, refusal, model failure, stop, unavailable state and sample.
 - No real model, index, surveillance footage or object storage was used.
 - One camera or all cameras can be chosen. The API accepts a list.
-- Each question is independent. The conversation is lost when the page is left. History, feedback and export belong to R13.
+- Each question is independent and needs a reason. The page is cleared when it is left; past questions are in the [question history](Query_History.md).

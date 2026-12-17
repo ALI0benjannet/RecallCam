@@ -16,7 +16,7 @@ All three endpoints require `retention:manage`. FastAPI validates, reads or save
 
 The Compose **worker** runs a periodic retention sweep in media mode, separately from the RQ playback consumer and its heartbeat/outbox loop. It runs at startup and then waits `RETENTION_SWEEP_INTERVAL_SECONDS` (default 60) after each pass. Each pass examines up to 20 previously marked recordings and 20 new candidates. The worker locks the policy and recording to recheck eligibility, commits deletion intent with the policy revision, then uses the same object-prefix and metadata cleanup as manual deletion. Video locks prevent duplicate deletion and conflicting writes. Storage failures leave a durable marker; the worker retries later without reapplying the policy to an already started deletion. Standby mode runs neither sweep nor playback jobs.
 
-The audit log records policy changes and deletion requests/completions, with **System** as the worker actor and a recording retention reason. It keeps bounded audit metadata, not footage or signed URLs.
+The audit log records policy changes and deletion requests/completions, with **System** as the worker actor and a recording retention reason. It keeps bounded audit metadata, not footage or signed URLs. Deletion also erases what [past answers](Query_History.md#deleted-recordings) say about the recording.
 
 For an existing Compose setup, apply the migration and recreate the backend and worker so the worker uses the updated environment:
 

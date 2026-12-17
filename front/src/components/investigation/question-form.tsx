@@ -40,11 +40,12 @@ export function QuestionForm({
   busy: boolean;
   question: string;
   onQuestion: (value: string) => void;
-  onAsk: (question: string, limits: Limits) => void;
+  onAsk: (question: string, purpose: string, limits: Limits) => void;
   onStop: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [camera, setCamera] = useState("all");
+  const [purpose, setPurpose] = useState("");
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
   const zones = new Set(
@@ -55,6 +56,11 @@ export function QuestionForm({
   function submit(event: FormEvent) {
     event.preventDefault();
     if (disabled || busy || !question.trim()) return;
+    if (purpose.trim().length < 3) {
+      toast.error("Give the reason for this search first.");
+      document.getElementById("investigation-purpose")?.focus();
+      return;
+    }
     const limits: Limits = {
       camera_ids: camera === "all" ? [] : [camera],
       t_start_abs: null,
@@ -76,7 +82,7 @@ export function QuestionForm({
         return;
       }
     }
-    onAsk(question.trim(), limits);
+    onAsk(question.trim(), purpose.trim(), limits);
   }
 
   return (
@@ -128,6 +134,24 @@ export function QuestionForm({
             ? "These cameras use different timezones. Choose one camera to set a period."
             : "A period can be set once a camera is available."}
       </p>
+      <div className="form-field mt-3">
+        <Label htmlFor="investigation-purpose" className="text-xs">
+          Reason for this search
+        </Label>
+        <Input
+          id="investigation-purpose"
+          dir="auto"
+          disabled={disabled}
+          maxLength={300}
+          value={purpose}
+          placeholder="Lost backpack reported at reception"
+          aria-describedby="investigation-purpose-help"
+          onChange={(event) => setPurpose(event.target.value)}
+        />
+        <p id="investigation-purpose-help" className="field-help">
+          Required. Supervisors can review each question, its reason and the clips it returned.
+        </p>
+      </div>
       <div className="mt-3 rounded-lg border bg-card transition-colors duration-150 focus-within:border-primary">
         <Textarea
           aria-label="Your question"

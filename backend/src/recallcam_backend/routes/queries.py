@@ -1,30 +1,42 @@
-"""Investigation API (R12). A question streams its progress, then one checked result.
+"""Investigation API: questions (R12), then history, feedback and evidence export (R13).
 
-The stream is newline-delimited JSON. Draft answer text is never sent: R11 checks the text
-only once it is complete, so an unchecked sentence could otherwise reach the screen.
+A question streams its progress, then one checked result, as newline-delimited JSON. Draft
+answer text is never sent: R11 checks the text only once it is complete, so an unchecked
+sentence could otherwise reach the screen.
 """
 
 import json
 import logging
+import shutil
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 from queue import Queue
-from threading import Thread
+from threading import BoundedSemaphore, Thread
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.background import BackgroundTask
 
-from recallcam_backend.dependencies import CurrentUser
+from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.query.authorization import Caller
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.security import require_permission
+from recallcam_backend.services import query_history as history
+from recallcam_backend.services.evidence_export import build_package, choose_clips
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.contracts.answer import Answer
+from recallcam_shared.contracts.history import (
+    ExportInput,
+    FeedbackInput,
+    QuestionDetail,
+    QuestionPage,
+)
 from recallcam_shared.contracts.query import QueryRejection
-from recallcam_shared.database.models import Artifact, Camera, Video
 from recallcam_shared.inference.llm import LLMError
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
@@ -37,8 +49,10 @@ UNAVAILABLE = (
 )
 LLM_UNAVAILABLE = "The language model could not be reached. Try again in a moment."
 UNEXPECTED = "The question could not be processed. Try again."
-# Audit details such as tool arguments stay on the server (R13).
+EVIDENCE_DELETED = "A recording used for this answer was just deleted. Ask the question again."
+# Tool arguments are audit details, shown only with audit:read.
 HIDDEN = {"tool_calls"}
+_exports = BoundedSemaphore(1)  # copying and encoding originals is heavy: one at a time
 
 
 class InvestigationStatus(BaseModel):
@@ -56,14 +70,15 @@ def investigation_status(request: Request) -> InvestigationStatus:
 @router.post("")
 @require_permission(Permission.QUERIES_CREATE)
 def ask_question(
-    body: InvestigationRequest, request: Request, current: CurrentUser
+    body: InvestigationRequest, request: Request, current: CurrentUser, session: DatabaseSession
 ) -> StreamingResponse:
     investigator: Investigator | None = request.app.state.investigator
     if investigator is None:
         raise HTTPException(status_code=501, detail=UNAVAILABLE)
+    query_id = history.open_question(session, body, current.user_id)
     caller = Caller(current.user_id, current.role)
     return StreamingResponse(
-        _events(investigator, body, caller, request),
+        _events(investigator, body, caller, request, query_id),
         media_type="application/x-ndjson",
         # Proxies must not hold back or compress the progress lines.
         headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
@@ -71,9 +86,17 @@ def ask_question(
 
 
 def _events(
-    investigator: Investigator, body: InvestigationRequest, caller: Caller, request: Request
+    investigator: Investigator,
+    body: InvestigationRequest,
+    caller: Caller,
+    request: Request,
+    query_id: UUID,
 ) -> Iterator[str]:
-    """The work runs in a thread, so each step is sent when it starts."""
+    """The work runs in a thread, so each step is sent when it starts.
+
+    It finishes and is logged even if the browser stops listening.
+    """
+    factory = request.app.state.session_factory
     events: Queue[dict | None] = Queue()
 
     def report(step: Step) -> None:
@@ -81,16 +104,26 @@ def _events(
 
     def work() -> None:
         try:
-            result = investigator.run(body, caller, report)
-            events.put(_result_event(result, request))
+            result = investigator.run(body, caller, report, query_id)
+            history.close_question(factory, query_id, result)  # logged before it is shown
+            events.put(_result_event(result, request) | {"query_id": str(query_id)})
+        except history.EvidenceDeleted:
+            fail(EVIDENCE_DELETED)
         except LLMError as error:
             logger.warning("Planning failed: %s", error.code.value)
-            events.put({"type": "error", "message": LLM_UNAVAILABLE})
+            fail(LLM_UNAVAILABLE)
         except Exception:
             logger.exception("Investigation failed")
-            events.put({"type": "error", "message": UNEXPECTED})
+            fail(UNEXPECTED)
         finally:
             events.put(None)
+
+    def fail(message: str) -> None:
+        events.put({"type": "error", "message": message, "query_id": str(query_id)})
+        try:
+            history.close_question(factory, query_id, message)
+        except SQLAlchemyError:
+            logger.warning("The failed question could not be updated.")  # it stays RUNNING
 
     Thread(target=work, name="investigation", daemon=True).start()
     while (event := events.get()) is not None:
@@ -110,39 +143,113 @@ def _result_event(result: Answer | QueryRejection, request: Request) -> dict:
 
 def _recordings(video_ids: set[UUID], request: Request) -> dict[str, dict]:
     """Names, clocks and thumbnails for the clips. Playback is authorized separately."""
-    if not video_ids:
-        return {}
     try:
         with request.app.state.session_factory() as session:
-            rows = session.execute(
-                select(Video, Camera)
-                .join(Camera)
-                .where(Video.video_id.in_(video_ids), Video.upload_state == "ready")
-            ).all()
-            found = {
-                str(video.video_id): {
-                    "title": video.title,
-                    "camera_name": camera.name,
-                    "timezone": video.recording_timezone,
-                    "thumbnail_url": None,
-                }
-                for video, camera in rows
-            }
-            thumbnails = {
-                str(item.video_id): (item.bucket, item.object_key, item.content_type)
-                for item in session.scalars(
-                    select(Artifact).where(
-                        Artifact.video_id.in_(video_ids), Artifact.kind == "thumbnail"
-                    )
-                )
-            }
+            found, thumbnails = history.describe_recordings(session, video_ids)
     except SQLAlchemyError:
         logger.warning("Cited recordings could not be described.")
         return {}  # the answer stays usable without names
+    return _with_thumbnails(found, thumbnails, request)
+
+
+def _with_thumbnails(found: dict, thumbnails: dict, request: Request) -> dict[str, dict]:
     try:
         store = S3Storage(request.app.state.settings) if thumbnails else None
-        for video_id in found.keys() & thumbnails.keys():
-            found[video_id]["thumbnail_url"] = store.signed_read(*thumbnails[video_id])
+        for video_id, stored in thumbnails.items():
+            found[video_id]["thumbnail_url"] = store.signed_read(*stored)
     except StorageUnavailable:
         logger.warning("Cited recordings have no thumbnail link.")
     return found
+
+
+# --- History, feedback and export (R13) ---------------------------------------
+
+
+@router.get("", response_model=QuestionPage)
+@require_permission(Permission.QUERIES_CREATE)
+def list_questions(
+    current: CurrentUser,
+    session: DatabaseSession,
+    scope: Literal["mine", "everyone"] = "mine",
+    search: str = Query(default="", max_length=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> QuestionPage:
+    return history.list_questions(
+        session,
+        current,
+        everyone=scope == "everyone",
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/{query_id}", response_model=QuestionDetail)
+@require_permission(Permission.EVIDENCE_READ)
+def read_question(
+    query_id: UUID,
+    request: Request,
+    response: Response,
+    current: CurrentUser,
+    session: DatabaseSession,
+) -> QuestionDetail:
+    row = history.visible_question(session, query_id, current)
+    clips = history.question_clips(session, query_id)
+    outcome = history.stored_outcome(row, clips)
+    if outcome and outcome["type"] == "answer":
+        found, thumbnails = history.describe_recordings(session, {c.video_id for c in clips})
+        outcome["recordings"] = _with_thumbnails(found, thumbnails, request)
+    response.headers["Cache-Control"] = "no-store"
+    return history.read_question(session, row, current, outcome)
+
+
+@router.put("/{query_id}/feedback", status_code=204)
+@require_permission(Permission.FEEDBACK_CREATE)
+def give_feedback(
+    query_id: UUID, body: FeedbackInput, current: CurrentUser, session: DatabaseSession
+) -> Response:
+    row = history.visible_question(session, query_id, current)
+    history.set_feedback(session, row, body, current.user_id)
+    return Response(status_code=204)
+
+
+@router.post("/{query_id}/export")
+@require_permission(Permission.EVIDENCE_EXPORT)
+def export_evidence(
+    query_id: UUID,
+    body: ExportInput,
+    request: Request,
+    current: CurrentUser,
+    session: DatabaseSession,
+) -> FileResponse:
+    """A ZIP with the clips cut from the originals and a JSON report."""
+    settings = request.app.state.settings
+    row = history.visible_question(session, query_id, current)
+    clips = choose_clips(session, row, body.clip_ids)
+    if not _exports.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Another export is running. Try again soon.")
+    folder = None
+    try:
+        scratch = settings.data_dir / "exports"
+        scratch.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix="evidence-", dir=scratch))
+        package = build_package(session, row, clips, current, settings, folder)
+        history.log_export(session, row, [clip.clip_id for clip in clips], current.user_id)
+    except BaseException as error:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(error, OSError):
+            raise HTTPException(
+                status_code=507, detail="Export scratch storage is unavailable or full."
+            ) from error
+        raise
+    finally:
+        _exports.release()
+    return FileResponse(
+        package,
+        media_type="application/zip",
+        filename=f"evidence-{query_id}.zip",
+        headers={"Cache-Control": "no-store"},
+        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+    )

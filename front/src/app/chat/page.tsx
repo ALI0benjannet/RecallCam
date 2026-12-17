@@ -8,6 +8,7 @@ import { LoadError, LoadingRows, notifyError, PageHeading } from "@/components/f
 import { ConversationTurn } from "@/components/investigation/conversation-turn";
 import { EvidencePanel, type ClipSelection } from "@/components/investigation/evidence-panel";
 import { QuestionForm } from "@/components/investigation/question-form";
+import { useReviews } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api-client";
 import {
@@ -42,6 +43,7 @@ export default function InvestigatePage() {
   const [activeTurn, setActiveTurn] = useState<string | null>(null);
   const [selection, setSelection] = useState<ClipSelection | null>(null);
   const [busy, setBusy] = useState(false);
+  const reviewOf = useReviews();
   const running = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export default function InvestigatePage() {
 
   useEffect(() => () => running.current?.abort(), []);
 
-  async function send(text: string, limits: Limits) {
+  async function send(text: string, purpose: string, limits: Limits) {
     if (running.current) return;
     const controller = new AbortController();
     running.current = controller;
@@ -80,7 +82,7 @@ export default function InvestigatePage() {
     setLiveTurns((turns) => [...turns, { id, question: text, step: null, outcome: null }]);
     let outcome: Outcome;
     try {
-      outcome = await ask(text, limits, {
+      outcome = await ask(text, purpose, limits, {
         signal: controller.signal,
         onStep: (step) => update({ step }),
       });
@@ -166,6 +168,11 @@ export default function InvestigatePage() {
                   setSelection(null);
                 }}
                 onRetry={sample ? undefined : () => setQuestion(turn.question)}
+                review={
+                  !sample && turn.outcome?.type === "answer"
+                    ? reviewOf(turn.outcome.answer.query_id)
+                    : undefined
+                }
               />
             ))}
             {!turns.length &&
@@ -206,7 +213,7 @@ export default function InvestigatePage() {
               busy={busy}
               question={question}
               onQuestion={setQuestion}
-              onAsk={(text, limits) => void send(text, limits)}
+              onAsk={(text, purpose, limits) => void send(text, purpose, limits)}
               onStop={() => running.current?.abort()}
             />
           </div>
@@ -217,6 +224,7 @@ export default function InvestigatePage() {
           recordings={result?.recordings ?? {}}
           selection={selection}
           sample={sample}
+          review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
           onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
         />
       </div>

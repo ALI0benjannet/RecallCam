@@ -50,13 +50,14 @@ Inside the container the API listens on port 8000, uses Compose service addresse
 | `GET /api/cameras/{camera_id}`       | Any authenticated user; camera metadata.                                                  |
 | `POST /api/cameras`                  | Administrator; name, optional location/description, required IANA timezone.               |
 | `PATCH /api/cameras/{camera_id}`     | Administrator; edit metadata or set `is_active=false` to archive.                         |
+| `/api/queries` routes | [Questions](../docs/Investigation_Chat.md), then their [history, feedback and export](../docs/Query_History.md). |
 | `GET /api/audit-events`              | Supervisor or administrator; paginated action history, optional `search`.                 |
 
 All paginated endpoints accept `page` (default 1) and `page_size` (default 20, maximum 100), returning `{items,total,page,page_size}`. Contracts are in `recallcam_shared.contracts.accounts`. Login and account responses include `permissions`; roles are `operator`, `supervisor` and `administrator`. Token claims contain account identity and password version, not an authoritative role. Each protected request resolves the account's current active status and role from PostgreSQL, so role changes take effect immediately. This account lookup does not create a session record.
 
 Clients send `Authorization: Bearer <access_token>`. Missing, invalid, expired or invalidated tokens return 401 with a Bearer challenge; insufficient permissions return 403; missing configuration or unavailable database returns 503. Logout discards the client's token; there is no server logout/session endpoint. Password reset/change and deactivation increment `auth_version`, invalidating existing tokens without storing tokens individually. An administrator cannot deactivate or demote their own account; the last active administrator is protected. The admin password-reset endpoint deliberately excludes the caller's own account; use Change password instead.
 
-Application changes and their audit events commit together. Audit details contain bounded action metadata, never plaintext passwords, password hashes, JWTs or footage. This general administrative audit does not implement the specification's future per-query purpose/evidence audit contract.
+Application changes and their audit events commit together. Audit details contain bounded action metadata, never plaintext passwords, password hashes, JWTs or footage. The per-query audit (user, reason, returned clips) is separate: see [Question history](../docs/Query_History.md).
 
 ## Adding API routes
 
