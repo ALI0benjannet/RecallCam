@@ -24,7 +24,7 @@ The [P01 synthetic recording](../tests/contracts/fixtures/) is available for iso
 
 ## Processing
 
-The [database models](../shared/src/recallcam_shared/database/models.py) and [migrations](../migrations/versions/) include [indexing jobs and the dispatch outbox](Indexing_Queue.md) through migration 0005. The [seven stage handlers](../worker/src/recallcam_worker/stages/) currently raise `NotImplementedError`. P03 leaves jobs queued until the real stages, effective settings and publisher are available. Follow the [worker order](Team_Work_Split.md#worker-sequence-and-ownership) even where two stages consume different inputs.
+The [database models](../shared/src/recallcam_shared/database/models.py) and [migrations](../migrations/versions/) include [indexing jobs and the dispatch outbox](Indexing_Queue.md) through migration 0005. Migration 0007 adds [summaries](Summaries.md). Six of the [seven stage handlers](../worker/src/recallcam_worker/stages/) raise `NotImplementedError`; the summary stage exists but is not registered. P03 leaves jobs queued until the real stages, effective settings and publisher are available. Follow the [worker order](Team_Work_Split.md#worker-sequence-and-ownership) even where two stages consume different inputs.
 
 | ID | Owner | Feature and state | Can start | Live integration needs |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ The [database models](../shared/src/recallcam_shared/database/models.py) and [mi
 | P09 | Ali | **Planned** · events and frame selection | Draft activity, redundancy and detector-miss cases | P06 provisional frames, P07 geometry for zone events and P08 tracks |
 | P10 | Gheith Mahmoud | **Planned** · [visual embeddings](../worker/src/recallcam_worker/stages/visual_embeddings.py) | Compare encoders and pool sample frames | P06/P09 finalized chunks and selected frames |
 | P11 | Mohamed Elgheith | **Planned** · [VLM captions](../worker/src/recallcam_worker/stages/captions.py) | Qwen HTTP adapter and prompts with [sample caption inputs](../tests/contracts/fixtures/caption_request.json) | P06 timestamps, P09 selected frames and context, reachable VLM service |
-| P12 | Ons | **Planned** · [summaries](../worker/src/recallcam_worker/stages/summaries.py) | Develop prompts and chunk links with [sample summary inputs](../tests/contracts/fixtures/summary_request.json) | P11 captions and P09 events for the same recording, reachable LLM service |
+| P12 | Ons | **Partial** · [ten-minute, hour and day summaries, stored and checkpointed](Summaries.md) | Try the prompt on a served model | P06 final chunks (Gheith Mahmoud), P08/P09 tracks and events (Ali), P11 captions (Mohamed Elgheith), configured `LLM_MODEL_ID`. [17 Dec 2026 · synthetic and PostgreSQL tests passed](Summaries.md#status) |
 | P13 | Gheith Mahmoud | **Planned** · [text embeddings](../worker/src/recallcam_worker/stages/text_embeddings.py) and indexes | Design vector and BM25 payloads | P10 vectors, P11 captions and P12 summaries with P01 references |
 | P14 | Gheith Mahmoud | **Planned** · revision validation | Draft checks for missing or mismatched outputs | P13 index entries and matching source records, summaries and evidence |
 | P15 | Mohamed Elgheith | **Planned** · [publication](../worker/src/recallcam_worker/stages/finalize.py) and reprocessing | Design atomic revision switch and cleanup | P14 successful validation for the exact revision, P02/P03 job state |
