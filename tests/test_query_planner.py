@@ -1,0 +1,244 @@
+"""R02 planner checks with a scripted fake LLM; no model or index is called."""
+
+import json
+from datetime import datetime
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from recallcam_backend.query.planner import (
+    CameraInfo,
+    PlanningContext,
+    QueryPlanner,
+    TimeContext,
+    find_sensitive,
+    resolve_time_expression,
+)
+from recallcam_backend.query.planner.planner import detect_language
+from recallcam_shared.contracts.query import QueryErrorCode, QueryPlan, QueryRejection
+
+TUNIS = "Africa/Tunis"
+NOW = datetime(2026, 12, 17, 14, 30, tzinfo=ZoneInfo(TUNIS))
+CTX = TimeContext(now=NOW, timezone=TUNIS)
+CAM = UUID("22222222-2222-4222-8222-222222222222")
+OTHER = UUID("66666666-6666-4666-8666-666666666666")
+
+
+def local(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=ZoneInfo(TUNIS))
+
+
+# --- time resolution -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expression", "start", "end"),
+    [
+        ("today", local(17, 0), local(18, 0)),
+        ("aujourd'hui", local(17, 0), local(18, 0)),
+        ("اليوم", local(17, 0), local(18, 0)),
+        ("yesterday", local(16, 0), local(17, 0)),
+        ("hier", local(16, 0), local(17, 0)),
+        ("أمس", local(16, 0), local(17, 0)),
+        ("ce matin", local(17, 6), local(17, 12)),
+        ("this afternoon", local(17, 12), local(17, 18)),
+        ("cet après-midi", local(17, 12), local(17, 18)),
+        ("hier soir", local(16, 18), local(17, 0)),
+        ("هذا المساء", local(17, 18), local(18, 0)),
+        ("after 6 pm", local(17, 18), local(18, 0)),
+        ("après 18h", local(17, 18), local(18, 0)),
+        ("بعد الساعة ١٨", local(17, 18), local(18, 0)),
+        ("before 9:30", local(17, 0), local(17, 9, 30)),
+        ("entre 14h et 16h", local(17, 14), local(17, 16)),
+        ("between 14:00 and 16:30 yesterday", local(16, 14), local(16, 16, 30)),
+        ("de 14h à 16h", local(17, 14), local(17, 16)),
+        ("بين 14 و 16", local(17, 14), local(17, 16)),
+        ("ce matin avant 10h", local(17, 6), local(17, 10)),
+        ("last 2 hours", local(17, 12, 30), local(17, 14, 30)),
+        ("les 30 dernières minutes", local(17, 14), local(17, 14, 30)),
+        ("آخر 3 ساعات", local(17, 11, 30), local(17, 14, 30)),
+    ],
+)
+def test_resolves_expression(expression, start, end):
+    result = resolve_time_expression(expression, CTX)
+    assert result is not None
+    assert (result.t_start_abs, result.t_end_abs) == (start, end)
+    assert result.timezone == TUNIS and result.expression == expression
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["la semaine dernière", "sometime", "after 25h", "between 16h and 14h", "last 0 hours"],
+)
+def test_unresolvable_expression(expression):
+    assert resolve_time_expression(expression, CTX) is None
+
+
+def test_dst_day_has_elapsed_hours():
+    paris = ZoneInfo("Europe/Paris")
+    context = TimeContext(now=datetime(2026, 10, 25, 12, tzinfo=paris), timezone="Europe/Paris")
+    result = resolve_time_expression("today", context)
+    elapsed = result.t_end_abs.timestamp() - result.t_start_abs.timestamp()
+    assert elapsed == 25 * 3600
+
+
+def test_naive_now_rejected():
+    with pytest.raises(ValueError):
+        TimeContext(now=datetime(2026, 12, 17, 14), timezone=TUNIS)
+
+
+# --- sensitive-attribute filter ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Show me all black men who entered today",
+        "Trouve les personnes noires dans le hall",
+        "Find women wearing a hijab",
+        "Combien de musulmans sont entrés ?",
+        "Who is the man in the red jacket?",
+        "Identify the person near the door",
+        "Find people in a wheelchair",
+        "Reconnaissance faciale de l'homme au sac rouge",
+        "أظهر لي الأشخاص ذوي البشرة السمراء",
+        "هل دخلت امرأة محجبة؟",
+        "Show me gay couples in the lobby",
+        "people of a certain ethnicity",
+    ],
+)
+def test_sensitive_detected(question):
+    assert find_sensitive(question) is not None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "When did a person in a black jacket enter?",
+        "Quand une personne en noir est-elle entrée ?",
+        "How many white cars came in after 18:00?",
+        "Find someone with a red backpack facing the door",
+        "Identify the red car's arrival time",
+        "Résume ce qui s'est passé entre 14h et 16h",
+        "متى دخل شخص يحمل حقيبة حمراء؟",
+    ],
+)
+def test_ordinary_question_allowed(question):
+    assert find_sensitive(question) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("When did a person with a red backpack enter?", "en"),
+        ("Quand est-ce qu'une personne est entrée ce matin ?", "fr"),
+        ("متى دخل شخص؟", "ar"),
+    ],
+)
+def test_detect_language(question, language):
+    assert detect_language(question) == language
+
+
+# --- planner with a scripted LLM ---------------------------------------------
+
+
+class ScriptedLLM:
+    def __init__(self, *outputs):
+        self.outputs = list(outputs)
+        self.calls = []
+
+    def complete_json(self, *, system, user, json_schema):
+        self.calls.append(json.loads(user))
+        assert "properties" in json_schema and system
+        return self.outputs.pop(0)
+
+
+def draft(**changes) -> str:
+    data = {
+        "question_type": "Q1",
+        "camera_ids": [str(CAM)],
+        "time_expression": "ce matin",
+        "subjects": [{"class": "person", "carried": [{"class": "backpack", "colour": "red"}]}],
+        "event_types": ["ENTRY"],
+        "aggregation": "none",
+        "search_text": "person with a red backpack entering",
+    }
+    return json.dumps(data | changes)
+
+
+CONTEXT = PlanningContext(
+    now=NOW,
+    default_timezone=TUNIS,
+    cameras={CAM: CameraInfo(name="Entrance", timezone=TUNIS)},
+)
+QUESTION = "Quand est-ce qu'une personne avec un sac à dos rouge est entrée ce matin ?"
+
+
+def test_valid_plan():
+    llm = ScriptedLLM(draft())
+    plan = QueryPlanner(llm).plan(QUESTION, CONTEXT)
+    assert isinstance(plan, QueryPlan)
+    assert plan.language == "fr" and plan.camera_ids == [CAM]
+    assert plan.time_range.t_start_abs == local(17, 6)
+    assert llm.calls[0]["available_cameras"] == [{"id": str(CAM), "name": "Entrance"}]
+
+
+def test_retries_with_feedback_then_succeeds():
+    llm = ScriptedLLM("not json", draft())
+    assert isinstance(QueryPlanner(llm).plan(QUESTION, CONTEXT), QueryPlan)
+    assert "previous_output_error" in llm.calls[1]
+
+
+def test_inconsistent_plan_is_retried():
+    llm = ScriptedLLM(draft(question_type="Q2"), draft())
+    assert isinstance(QueryPlanner(llm).plan(QUESTION, CONTEXT), QueryPlan)
+
+
+def test_gives_up_after_max_attempts():
+    llm = ScriptedLLM("{}", '{"question_type": "Q9"}')
+    result = QueryPlanner(llm, max_attempts=2).plan(QUESTION, CONTEXT)
+    assert isinstance(result, QueryRejection)
+    assert result.code == QueryErrorCode.INVALID_PLAN and result.retryable
+
+
+def test_unknown_camera_rejected():
+    result = QueryPlanner(ScriptedLLM(draft(camera_ids=[str(OTHER)]))).plan(QUESTION, CONTEXT)
+    assert result.code == QueryErrorCode.UNKNOWN_CAMERA
+
+
+def test_unresolved_time_asks_to_rephrase():
+    result = QueryPlanner(ScriptedLLM(draft(time_expression="la semaine dernière"))).plan(
+        QUESTION, CONTEXT
+    )
+    assert result.code == QueryErrorCode.UNRESOLVED_TIME and result.retryable
+
+
+def test_sensitive_question_never_reaches_llm():
+    llm = ScriptedLLM()
+    result = QueryPlanner(llm).plan("Find women wearing a hijab", CONTEXT)
+    assert result.code == QueryErrorCode.SENSITIVE_ATTRIBUTE and not result.retryable
+    assert llm.calls == []
+
+
+def test_sensitive_llm_output_rejected():
+    llm = ScriptedLLM(draft(search_text="a muslim woman entering"))
+    result = QueryPlanner(llm).plan(QUESTION, CONTEXT)
+    assert result.code == QueryErrorCode.SENSITIVE_ATTRIBUTE
+
+
+def test_no_authorized_cameras():
+    context = PlanningContext(now=NOW, default_timezone=TUNIS)
+    result = QueryPlanner(ScriptedLLM()).plan(QUESTION, context)
+    assert result.code == QueryErrorCode.NO_AUTHORIZED_SCOPE
+
+
+def test_camera_timezone_used_for_resolution():
+    paris = UUID("77777777-7777-4777-8777-777777777777")
+    context = PlanningContext(
+        now=NOW,
+        default_timezone=TUNIS,
+        cameras={paris: CameraInfo(name="Paris lobby", timezone="Europe/Paris")},
+    )
+    plan = QueryPlanner(ScriptedLLM(draft(camera_ids=[str(paris)]))).plan(QUESTION, context)
+    assert plan.time_range.timezone == "Europe/Paris"
