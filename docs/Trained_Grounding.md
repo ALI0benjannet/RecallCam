@@ -28,6 +28,25 @@ Published results put QD-DETR around 62.9 % R1@0.5 on QVHighlights val and about
 5. **Baseline comparison:** run R06 and R07 on the same UCA windows and queries with the same metrics, and report both, including latency per window.
 6. Feed the results to R16 (evaluation report).
 
+## Results
+
+### QVHighlights val — QD-DETR, `clip_slowfast`, seed 2023
+
+| Metric | Result | Specification |
+| --- | --- | --- |
+| R1@0.5 | **61.68 %** | ≥ 55 % minimum, ≥ 60 % target: **met** |
+| R1@0.7 | 47.16 % | — |
+| mAP@0.5 | 61.98 % | — |
+| mAP@0.75 | 42.06 % | — |
+| mAP (0.5:0.95) | 41.09 % | — |
+| Highlight mAP / HIT@1 (≥ Very Good) | 38.58 % / 60.26 % | — |
+
+- 17 December 2026 · official Lighthouse evaluator (`training/evaluate.py --split val`), 1,550 validation queries, scores before NMS, checkpoint `best.ckpt` from **epoch 84**.
+- Lighthouse selects `best.ckpt` on validation MR mAP, so validation is also the selection set. QVHighlights test labels are hidden (Codalab submission); a test-server score is not available yet.
+- Training used the default 200-epoch configuration and stopped when the free Colab session disconnected after at least epoch 84; the best checkpoint was kept on Google Drive. One seed only: the protocol's three seeds (mean ± std) remain to do.
+- Environment: Google Colab, NVIDIA T4, Python 3.13, PyTorch 2.14.1 (CUDA 13.0), NumPy 1.26.4, Lighthouse `main` cloned on 17 December 2026. Lighthouse pins `numpy<=1.23.5`, which has no wheel for this Python, so it was installed with `--no-deps` plus the training dependencies only (`numpy<2`, easydict, ftfy, einops, fvcore, `transformers<=4.51.3`, OpenAI CLIP). About 88 s per epoch including validation.
+- Rerunning `training/train.py` without `--resume` deletes its results folder; back up `best.ckpt` first.
+
 ## Application integration
 
 - `TrainedGrounder` calls any `MomentPredictor` (`predict(GroundingRequest) -> MomentPrediction`) and converts its relative windows into `GroundedMoment` records: windows are clamped to the clip, scores to [0, 1], tiny windows (< 0.5 s) dropped, overlapping windows removed (NMS IoU 0.7), the top 3 kept, saliency min-max normalized.
@@ -38,4 +57,5 @@ Published results put QD-DETR around 62.9 % R1@0.5 on QVHighlights val and about
 ## Status
 
 - 17 December 2026 · Metrics and adapter implemented; `tests/test_grounding.py` passed (13 tests: hand-computed metric cases and a fake predictor), outside Docker. Ruff and Black passed.
-- Not started: Colab training, benchmark results, UCA data preparation, the real `MomentPredictor`, the comparison with R06. No benchmark number is claimed.
+- 17 December 2026 · QVHighlights val R1@0.5 61.68 % (QD-DETR, one seed), see [Results](#results).
+- Not started: extra seeds, Charades-STA, UCA data preparation, the real `MomentPredictor`, the comparison with R06.
