@@ -94,7 +94,7 @@ docker compose exec backend python -m pytest
 docker compose exec backend python -m ruff check backend worker shared tests
 docker compose exec backend python -m black --check backend worker shared tests
 docker compose exec front npm run typecheck
-docker compose run --rm --no-deps front npm run build
+docker compose run --rm --no-deps -e NODE_ENV=production front npm run build
 docker compose config --quiet
 ```
 

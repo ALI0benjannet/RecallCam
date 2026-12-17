@@ -12,7 +12,7 @@ The project already had a full development Compose deployment, shared Python and
 | --- | --- |
 | Python and database integration | Install the locked dependencies, Ruff, Black, generated contract schema, fresh migration, schema drift and pytest using disposable PostgreSQL and Redis. |
 | Frontend build | Locked npm installation, TypeScript and production compilation with Node 22. |
-| Compose deployment | Build both application images, start the full isolated stack, verify services and storage, remove its volumes on completion. |
+| Container integration | Build both application images, start the full isolated stack, verify services and storage, remove its volumes on completion. |
 
 The database tests use a dedicated database through `RECALLCAM_TEST_DATABASE_URL` and a dedicated Redis instance through `RECALLCAM_TEST_REDIS_URL`. Keep those separate from application and manual-test databases. They contain synthetic records and mocked model responses.
 
@@ -45,3 +45,7 @@ CI uses `.env.example` plus disposable test values and a unique Compose project.
 ## Verification record
 
 Verification results are recorded in [Feature status](Feature_Status.md). A workflow file being present does not establish a successful hosted run. Native model endpoint reachability and Windows execution need separate verification in their target environments.
+
+On 17 December 2026, isolated local Compose checks passed on macOS ARM64. Both images built, migrations through 0006 applied with no schema drift, all 37 contracts matched, 301 Python tests passed, and Ruff and Black passed. Frontend TypeScript and production compilation passed with `NODE_ENV=production`. The service checker passed all six checks including the storage round trip. An initial probe client context-manager error was corrected and its three tests rerun.
+
+[Hosted run 50117204582](https://github.com/ALI0benjannet/RecallCam/actions/runs/50117204582) could not start any job. GitHub reported that the account was locked due to a billing issue. Hosted execution and merge remain pending. The workflow also passed actionlint 1.7.7 locally.

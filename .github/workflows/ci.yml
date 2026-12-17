@@ -70,7 +70,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build -- --webpack
   deployment:
-    name: Compose deployment
+    name: Container integration
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

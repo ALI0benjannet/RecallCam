@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import time
+from contextlib import closing
 from uuid import uuid4
 
 import boto3
@@ -29,7 +30,7 @@ def storage_probe(client, bucket: str) -> None:
     try:
         client.put_object(Bucket=bucket, Key=key, Body=body)
         response = client.get_object(Bucket=bucket, Key=key)
-        with response["Body"] as stream:
+        with closing(response["Body"]) as stream:
             if stream.read() != body:
                 raise CheckFailed("Object storage round trip")
     finally:
@@ -85,18 +86,20 @@ def checks(settings: Settings, *, frontend_url: str, roundtrip: bool):
     yield "Qdrant readiness", qdrant
 
     def storage():
-        with boto3.client(
-            "s3",
-            endpoint_url=str(settings.s3_endpoint_url),
-            aws_access_key_id=settings.s3_access_key_id.get_secret_value(),
-            aws_secret_access_key=settings.s3_secret_access_key.get_secret_value(),
-            region_name=settings.s3_region,
-            config=S3Config(
-                connect_timeout=3,
-                read_timeout=5,
-                retries={"max_attempts": 0},
-                s3={"addressing_style": "path"},
-            ),
+        with closing(
+            boto3.client(
+                "s3",
+                endpoint_url=str(settings.s3_endpoint_url),
+                aws_access_key_id=settings.s3_access_key_id.get_secret_value(),
+                aws_secret_access_key=settings.s3_secret_access_key.get_secret_value(),
+                region_name=settings.s3_region,
+                config=S3Config(
+                    connect_timeout=3,
+                    read_timeout=5,
+                    retries={"max_attempts": 0},
+                    s3={"addressing_style": "path"},
+                ),
+            )
         ) as client:
             client.head_bucket(Bucket=settings.s3_bucket)
             if roundtrip:
