@@ -1,0 +1,37 @@
+# P12 hierarchical summaries (partial)
+
+Owner: Ons (P12). Inputs: P06 final chunks (Gheith Mahmoud), P08/P09 tracks, events and selections (Ali), P11 captions (Mohamed Elgheith). Output: the P01 [`Summary`](../shared/src/recallcam_shared/contracts/summaries.py) for P13 indexing and the `get_summary` tool.
+
+| Part | Code |
+| --- | --- |
+| Periods, prompt input and checks | [`summarization.py`](../worker/src/recallcam_worker/summarization.py) |
+| Checkpointed stage | [`stages/summaries.py`](../worker/src/recallcam_worker/stages/summaries.py) |
+| Table and access | [migration 0007](../migrations/versions/0007_summaries.py), [`database/summaries.py`](../shared/src/recallcam_shared/database/summaries.py) |
+| Prompt | [`summary.v0.1`](../configs/prompts/summary.v0.1.md) |
+
+## How it works
+
+1. **Periods.** Ten minutes, hours and days follow the camera's local clock, so "14:00 to 16:00" matches whole summaries. The first and last periods are cut to the recording.
+2. **No repetition.** An overlapping chunk belongs to the period holding its midpoint, an event to the one holding its start.
+3. **Levels.** Ten-minute summaries use captions and events. Hours use ten-minute summaries and days use hours. Each keeps its child chunks, events and child summaries. Event counts are computed by code at every level.
+4. **Quiet periods.** A static period gets a fixed sentence without an LLM call. It says no scene change was detected, never that nothing happened.
+5. **Single part.** An hour or day with one child repeats its text without another call.
+6. **Long timelines.** A timeline over 24,000 characters is summarized in parts, then combined.
+
+## Checks on the generated text
+
+Every clock time and digit in the text must appear in the data sent to the LLM. An invalid text gets one correction. If it fails again, the summary becomes a plain list of the recorded facts, marked with the model `rule:timeline-list`. A wrong fact that uses valid values, or a number written in words, is not detected.
+
+A missing caption on an active chunk stops the stage. So does an unavailable LLM; a retry resumes after the last saved summary. The prompt version and model must match those captured by the job.
+
+## Connecting the stage
+
+`SummaryStage` is not registered in `STAGES`. It needs a `sources` function that loads stored P06, P08, P09 and P11 records, plus the camera's time zone. Deleting a recording removes its summaries (database cascade) and their manifests under `videos/{id}/`. P15 still has to remove the summaries of replaced revisions.
+
+The job must capture `summary.v0.1` as the LLM prompt version.
+
+## Status
+
+- 17 December 2026 · [P12 tests](../tests/test_summaries.py) passed (26 tests) with synthetic records and a scripted LLM. The full suite passed on a temporary PostgreSQL 16 database (373 passed, 2 Redis cases skipped), including stage resume and deletion. Migration 0007 upgraded, rolled back and upgraded again; Alembic found no schema drift. Ruff and Black passed for the new files.
+- No real LLM, caption or footage was used. Summary quality and cost are not measured.
+- The sensitive-attribute rule is in the prompt only. The R02 filter lives in the backend package, which the worker cannot import; sharing it needs agreement with Boutheina.

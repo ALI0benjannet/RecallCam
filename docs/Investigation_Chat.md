@@ -1,0 +1,65 @@
+# R12 investigation chat (partial)
+
+Owner: Ons (R12). The `/chat` page sends a question, shows the progress, then displays one checked answer with clips that the player can jump to.
+
+**Today the page says that questions are unavailable.** No index is published, so nothing live can be searched. A clearly labelled sample shows the page with invented records.
+
+| Part | Code |
+| --- | --- |
+| Question workflow | [`query/investigation.py`](../backend/src/recallcam_backend/query/investigation.py) |
+| API | [`routes/queries.py`](../backend/src/recallcam_backend/routes/queries.py) |
+| Page | [`app/chat/page.tsx`](../front/src/app/chat/page.tsx) and [`components/investigation/`](../front/src/components/investigation/) |
+| Stream client and types | [`lib/investigation.ts`](../front/src/lib/investigation.ts) |
+| Labelled sample | [`lib/sample-investigation.json`](../front/src/lib/sample-investigation.json), checked against the R08 contract by the tests |
+
+## API
+
+Both routes need `queries:create`.
+
+| Route | Result |
+| --- | --- |
+| `GET /api/queries/status` | `{available, message}` |
+| `POST /api/queries` | Body: `question`, and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
+
+The answer is a stream of JSON lines (`application/x-ndjson`):
+
+1. `{"type": "progress", "step": …}` with `planning`, `searching`, `writing`, `looking_closer` or `correcting`.
+2. One final line: `answer` (with names, timezone and private thumbnail of each recording), `rejection` or `error`.
+
+**Draft text is never streamed.** R11 checks an answer only once it is complete, so streaming words could show an unchecked claim. Tool arguments are also kept on the server.
+
+## Limits chosen by the user
+
+- The planner only sees the chosen cameras, so it cannot pick another one.
+- The period and the time in the question are combined. With 12 December selected, "between 14:00 and 16:00" means that day.
+- If they do not overlap, the question is refused with an explanation. It is not reported as an absence.
+- No published recording in the chosen scope gives `INDEX_UNAVAILABLE`, not "nothing found".
+
+## Page behaviour
+
+- A citation, an evidence card and a timeline marker all do the same thing: start the recording at the beginning of the clip. Another clip of the same recording reuses the open player.
+- Playback uses the existing private link route, so access is checked again for every recording.
+- Solid markers are cited. Dashed markers were found but not cited. A long period can be shown whole or zoomed to the clips.
+- Thumbnails show the recording, not the exact moment. The page says so. Without a thumbnail, an icon is shown.
+- The period uses the camera's timezone. If cameras have different timezones, choose one camera first.
+- Arabic questions and answers are shown right to left.
+- **Stop** stops waiting. The server still finishes the question, up to `QUERY_DEADLINE_SECONDS` after planning.
+
+## To connect it to live data
+
+Set `app.state.investigator` in [`main.py`](../backend/src/recallcam_backend/main.py) to an `Investigator`. It needs:
+
+| Input | From |
+| --- | --- |
+| Published revisions (`catalogue`) | P15, Mohamed Elgheith |
+| Search (`ranker`) | P08/P09 (Ali), P10/P13 (Gheith Mahmoud) |
+| Captions and clip inspection | P11 and R10, Mohamed Elgheith |
+| Served language model | `LLM_MODEL_ID` |
+
+## Status
+
+- 17 December 2026 · [R12 tests](../tests/test_investigation.py) passed with synthetic evidence and scripted models.
+- 17 December 2026 · Typecheck and production build passed. The page was used in a browser (1440 px and 375 px) against the real API with a temporary PostgreSQL database, scripted models and a generated test video: progress, citation jumps, timeline, period, Arabic, refusal, model failure, stop, unavailable state and sample.
+- No real model, index, surveillance footage or object storage was used.
+- One camera or all cameras can be chosen. The API accepts a list.
+- Each question is independent. The conversation is lost when the page is left. History, feedback and export belong to R13.

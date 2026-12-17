@@ -34,7 +34,8 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         rf"\b(?:black|white|brown)\s+{PERSON}\b",
         rf"\b{PERSON}\s+(?:noires?|blanches?|noirs?|blancs?)\b",
         r"\borigine\s+(?:ethnique|etrangere)\b",
-        r"عرق|عنصري|لون\s*البشرة|ذوي\s*البشرة|أفارقة|افارقة|آسيوي|اسيوي",
+        r"\b(?:foreign\w*|immigrants?|etrangers?|etrangeres?|immigre\w*)\b",
+        r"عرق|عنصري|لون\s*البشرة|ذوي\s*البشرة|أفارقة|افارقة|آسيوي|اسيوي|أجانب|اجانب|أجنبي|اجنبي",
     ),
     SensitiveCategory.RELIGION: (
         r"\breligi\w*",
@@ -44,7 +45,7 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         r"دين|ديانة|مسلم|مسيحي|يهودي|محجبة|حجاب|نقاب",
     ),
     SensitiveCategory.HEALTH: (
-        r"\b(?:disab\w*|handicap\w*|wheelchair|fauteuil\s+roulant|sick|ill|illness|malade\w*"
+        r"\b(?:disab\w*|handicap\w*|wheelchairs?|fauteuils?\s+roulants?|sick|ill|illness|malade\w*"
         r"|maladie\w*|pregnan\w*|enceinte\w*|blind|aveugle\w*|health|sante|mental\w*)\b",
         r"معاق|إعاقة|اعاقة|مريض|مرض|حامل|كرسي\s*متحرك|صحة|أعمى|اعمى",
     ),

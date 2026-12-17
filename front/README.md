@@ -28,7 +28,7 @@ Open `http://localhost:3000/login`. There is no public sign-up or default accoun
 | `/upload`                        | Administrator: file, active camera and original recording time; upload/retry without indexing.                                         |
 | `/library`, `/library/[videoId]` | Filtered archive, private original playback, metadata; administrator edits/deletes/retries.                                            |
 | `/queue`                         | Administrator processing requests, waiting positions, stage progress and retry. |
-| `/chat`                          | Explicit placeholder; indexing and investigation remain unavailable.                                                                   |
+| `/chat`                          | [Investigation](../docs/Investigation_Chat.md): questions, cited clips, timeline. Unavailable until an index is published; labelled sample. |
 
 Navigation and direct route views are permission guarded. Backend JWT/role enforcement remains authoritative. A global Sonner toaster is mounted for all pages, including login; forms also show inline server validation errors. User deactivation and camera archival require confirmation.
 

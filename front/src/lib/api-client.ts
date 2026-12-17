@@ -37,10 +37,15 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
-export async function request<T>(
-  path: string,
-  options: RequestInit & { authenticated?: boolean } = {},
-): Promise<T> {
+type RequestOptions = RequestInit & { authenticated?: boolean };
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(path, options);
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+/** A successful response whose body is read while it arrives. */
+export const openStream = (path: string, options: RequestOptions) => send(path, options);
+async function send(path: string, options: RequestOptions): Promise<Response> {
   const { authenticated = true, ...init } = options;
   const headers = new Headers(init.headers);
   const dispatchedToken = authenticated ? accessToken : null;
@@ -53,7 +58,8 @@ export async function request<T>(
       headers,
       cache: "no-store",
     });
-  } catch {
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
     throw new ApiError(0, "Could not reach the backend. Check the connection and try again.");
   }
   if (!response.ok) {
@@ -79,8 +85,7 @@ export async function request<T>(
       unauthorizedHandler?.();
     throw new ApiError(response.status, message, fields);
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return response;
 }
 export type CameraInput = {
   name: string;

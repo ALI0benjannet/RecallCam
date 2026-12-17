@@ -1,0 +1,32 @@
+# R09 agent tools (partial)
+
+Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_backend/query/tools/toolkit.py). Consumer: the [R08 loop](Answer_Agent.md). Create one `Toolkit` per question. A tool whose dependency is missing is not offered to the model.
+
+| Tool | What the model may ask | Needs |
+| --- | --- | --- |
+| `search_chunks` | Rewritten search text, narrower cameras or period | [R05 ranker](Fusion_Ranking.md) with at least one text retriever |
+| `query_events` | Event types or subjects the question left open, narrower cameras or period | R03 event store over P09 events (Ali) |
+| `get_summary` | Level, narrower cameras or period | P12 summaries (Ons) through `SummaryStore` |
+| `ground_moment` | A clip already found, text to locate | R06 (Gheith Mahmoud) or [R07](Trained_Grounding.md) (Boutheina) through `Grounder` |
+| `inspect_clip` | A clip already found, detail to check | R10 (Mohamed Elgheith) through `ClipInspector` |
+
+The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/query/tools/ports.py). `CaptionStore` adds P11 captions to the clips.
+
+## Rules
+
+- **Intent.** The planned cameras, period, subjects and event types always apply. The model can narrow them, never replace or widen them. The original question stays in `Answer.plan`; rewritten text stays in the tool trace.
+- **Access.** Each call rebuilds the [R04 scope](Retrieval_Authorization.md) from a fresh catalogue and re-checks its results afterwards. A clip is checked again before it is grounded or inspected.
+- **Sensitive attributes.** Text written by the model passes the R02 filter again. An inspection result that fails the filter is withheld.
+- **Provenance.** Ranked clips keep their retrievers. Summaries carry no score, because they are read directly. Counts come only from the event store; a count is refused if the searchable revisions change while it runs.
+- **Missing data.** An unavailable index, text search or summary is a tool error, never an empty result. The loop therefore cannot turn it into `NOT_FOUND`.
+- **Period.** Only summaries lying entirely inside the period are used. Grounding windows stay inside it.
+- **Inspection.** `verified` says whether the clip supports the user's question, not the model's detailed one.
+
+`Toolkit.seed(results)` returns captions for first-pass R05 results and lets the model refine them. Pass its value to `AnswerAgent.answer(captions=...)`.
+
+## Status
+
+- 17 December 2026 · [tool tests](../tests/test_agent_tools.py) passed (23 tests, Python 3.12, outside Docker) on the R03 synthetic corpus, with fixture captions, summaries, grounding predictor and inspector, including two runs through the R08 loop with a scripted LLM. Ruff and Black passed for the changed files.
+- No real index, model or footage was used. Search accuracy is not measured.
+- Not yet: a PostgreSQL caption store (summaries are read by [`PostgresSummaries`](Grounded_Answers.md)), the live catalogue (P15, Mohamed Elgheith) and the query route.
+- The R05 ranker and the grounders take no timeout, so a slow search can exceed the query deadline before the loop regains control.

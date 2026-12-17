@@ -1,0 +1,310 @@
+{
+  "note": "Invented records for the labelled interface sample. Never show them as live results.",
+  "turns": [
+    {
+      "answer": {
+        "schema_version": "0.1",
+        "producer_version": "sample/1.0",
+        "query_id": "00000000-0000-4000-8000-000000000301",
+        "plan": {
+          "schema_version": "0.1",
+          "producer_version": "sample/1.0",
+          "question": "When did a person with a red backpack enter, and where did they go?",
+          "language": "en",
+          "question_type": "Q1",
+          "aggregation": "none",
+          "search_text": "sample",
+          "time_range": {
+            "t_start_abs": "2026-12-17T10:00:00+01:00",
+            "t_end_abs": "2026-12-17T10:02:00+01:00",
+            "timezone": "Africa/Tunis"
+          }
+        },
+        "status": "ANSWERED",
+        "text": "A person in a black jacket with a red backpack entered at 10:00:20 [c1]. A person with a red backpack then waited near the reception desk at 10:00:50 [c2].\nA person with a red backpack left at 10:01:30 [c3].",
+        "citations": [
+          {
+            "id": "c1",
+            "video_id": "00000000-0000-4000-8000-000000000001",
+            "index_revision_id": "00000000-0000-4000-8000-000000000201",
+            "t_start": 20,
+            "t_end": 30,
+            "t_start_abs": "2026-12-17T10:00:20+01:00",
+            "t_end_abs": "2026-12-17T10:00:30+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000101",
+              "t_start_abs": "2026-12-17T10:00:20+01:00",
+              "t_end_abs": "2026-12-17T10:00:30+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000001-000002"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": true,
+            "caption": "A person wearing a black jacket with a red backpack walks through the entrance door."
+          },
+          {
+            "id": "c2",
+            "video_id": "00000000-0000-4000-8000-000000000002",
+            "index_revision_id": "00000000-0000-4000-8000-000000000202",
+            "t_start": 50,
+            "t_end": 65,
+            "t_start_abs": "2026-12-17T10:00:50+01:00",
+            "t_end_abs": "2026-12-17T10:01:05+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000102",
+              "t_start_abs": "2026-12-17T10:00:50+01:00",
+              "t_end_abs": "2026-12-17T10:01:05+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000002-000005"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person with a red backpack waits near the reception desk."
+          },
+          {
+            "id": "c3",
+            "video_id": "00000000-0000-4000-8000-000000000001",
+            "index_revision_id": "00000000-0000-4000-8000-000000000201",
+            "t_start": 90,
+            "t_end": 100,
+            "t_start_abs": "2026-12-17T10:01:30+01:00",
+            "t_end_abs": "2026-12-17T10:01:40+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000101",
+              "t_start_abs": "2026-12-17T10:01:30+01:00",
+              "t_end_abs": "2026-12-17T10:01:40+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000001-000009"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person with a red backpack leaves through the entrance."
+          }
+        ],
+        "other_evidence": [
+          {
+            "id": "c4",
+            "video_id": "00000000-0000-4000-8000-000000000002",
+            "index_revision_id": "00000000-0000-4000-8000-000000000202",
+            "t_start": 10,
+            "t_end": 20,
+            "t_start_abs": "2026-12-17T10:00:10+01:00",
+            "t_end_abs": "2026-12-17T10:00:20+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000102",
+              "t_start_abs": "2026-12-17T10:00:10+01:00",
+              "t_end_abs": "2026-12-17T10:00:20+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000002-000001"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "Two people talk near the reception desk."
+          }
+        ],
+        "confidence": null,
+        "failure": null,
+        "model": "sample",
+        "prompt_version": "sample/1.0",
+        "latency_ms": 0
+      },
+      "recordings": {
+        "00000000-0000-4000-8000-000000000001": {
+          "title": "Sample recording 1",
+          "camera_name": "Entrance",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        },
+        "00000000-0000-4000-8000-000000000002": {
+          "title": "Sample recording 2",
+          "camera_name": "Reception",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        }
+      }
+    },
+    {
+      "answer": {
+        "schema_version": "0.1",
+        "producer_version": "sample/1.0",
+        "query_id": "00000000-0000-4000-8000-000000000302",
+        "plan": {
+          "schema_version": "0.1",
+          "producer_version": "sample/1.0",
+          "question": "Combien de personnes sont entrées entre 10h00 et 10h02 ?",
+          "language": "fr",
+          "question_type": "Q2",
+          "aggregation": "count",
+          "search_text": "sample",
+          "time_range": {
+            "t_start_abs": "2026-12-17T10:00:00+01:00",
+            "t_end_abs": "2026-12-17T10:02:00+01:00",
+            "timezone": "Africa/Tunis"
+          },
+          "event_types": ["ENTRY"]
+        },
+        "status": "ANSWERED",
+        "text": "Deux entrées ont été enregistrées, à 10:00:20 et à 10:01:10 [c1][c2].",
+        "citations": [
+          {
+            "id": "c1",
+            "video_id": "00000000-0000-4000-8000-000000000001",
+            "index_revision_id": "00000000-0000-4000-8000-000000000201",
+            "t_start": 20,
+            "t_end": 30,
+            "t_start_abs": "2026-12-17T10:00:20+01:00",
+            "t_end_abs": "2026-12-17T10:00:30+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000101",
+              "t_start_abs": "2026-12-17T10:00:20+01:00",
+              "t_end_abs": "2026-12-17T10:00:30+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000001-000002"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person wearing a black jacket with a red backpack walks through the entrance door."
+          },
+          {
+            "id": "c2",
+            "video_id": "00000000-0000-4000-8000-000000000001",
+            "index_revision_id": "00000000-0000-4000-8000-000000000201",
+            "t_start": 70,
+            "t_end": 80,
+            "t_start_abs": "2026-12-17T10:01:10+01:00",
+            "t_end_abs": "2026-12-17T10:01:20+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000101",
+              "t_start_abs": "2026-12-17T10:01:10+01:00",
+              "t_end_abs": "2026-12-17T10:01:20+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000001-000007"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person carrying a blue suitcase enters."
+          }
+        ],
+        "other_evidence": [],
+        "confidence": null,
+        "failure": null,
+        "model": "sample",
+        "prompt_version": "sample/1.0",
+        "latency_ms": 0
+      },
+      "recordings": {
+        "00000000-0000-4000-8000-000000000001": {
+          "title": "Sample recording 1",
+          "camera_name": "Entrance",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        },
+        "00000000-0000-4000-8000-000000000002": {
+          "title": "Sample recording 2",
+          "camera_name": "Reception",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        }
+      }
+    },
+    {
+      "answer": {
+        "schema_version": "0.1",
+        "producer_version": "sample/1.0",
+        "query_id": "00000000-0000-4000-8000-000000000303",
+        "plan": {
+          "schema_version": "0.1",
+          "producer_version": "sample/1.0",
+          "question": "Did anyone leave a suitcase at the reception?",
+          "language": "en",
+          "question_type": "Q6",
+          "aggregation": "exists",
+          "search_text": "sample",
+          "time_range": {
+            "t_start_abs": "2026-12-17T10:00:00+01:00",
+            "t_end_abs": "2026-12-17T10:02:00+01:00",
+            "timezone": "Africa/Tunis"
+          }
+        },
+        "status": "NOT_FOUND",
+        "text": "No matching evidence found in the indexed period.",
+        "citations": [],
+        "other_evidence": [
+          {
+            "id": "c1",
+            "video_id": "00000000-0000-4000-8000-000000000001",
+            "index_revision_id": "00000000-0000-4000-8000-000000000201",
+            "t_start": 70,
+            "t_end": 80,
+            "t_start_abs": "2026-12-17T10:01:10+01:00",
+            "t_end_abs": "2026-12-17T10:01:20+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000101",
+              "t_start_abs": "2026-12-17T10:01:10+01:00",
+              "t_end_abs": "2026-12-17T10:01:20+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000001-000007"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person carrying a blue suitcase enters."
+          },
+          {
+            "id": "c2",
+            "video_id": "00000000-0000-4000-8000-000000000002",
+            "index_revision_id": "00000000-0000-4000-8000-000000000202",
+            "t_start": 50,
+            "t_end": 65,
+            "t_start_abs": "2026-12-17T10:00:50+01:00",
+            "t_end_abs": "2026-12-17T10:01:05+01:00",
+            "clip": {
+              "schema_version": "1.0",
+              "producer_version": "sample/1.0",
+              "camera_id": "00000000-0000-4000-8000-000000000102",
+              "t_start_abs": "2026-12-17T10:00:50+01:00",
+              "t_end_abs": "2026-12-17T10:01:05+01:00",
+              "chunk_ids": ["00000000-0000-4000-8000-000000000002-000005"]
+            },
+            "score": 0.03,
+            "found_by": ["dense_caption"],
+            "verified": null,
+            "caption": "A person with a red backpack waits near the reception desk."
+          }
+        ],
+        "confidence": null,
+        "failure": null,
+        "model": "sample",
+        "prompt_version": "sample/1.0",
+        "latency_ms": 0
+      },
+      "recordings": {
+        "00000000-0000-4000-8000-000000000001": {
+          "title": "Sample recording 1",
+          "camera_name": "Entrance",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        },
+        "00000000-0000-4000-8000-000000000002": {
+          "title": "Sample recording 2",
+          "camera_name": "Reception",
+          "timezone": "Africa/Tunis",
+          "thumbnail_url": null
+        }
+      }
+    }
+  ]
+}
