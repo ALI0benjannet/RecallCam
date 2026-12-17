@@ -1,5 +1,9 @@
 import type {
+  IndexingJob,
+  JobPage,
   Camera,
+  CameraConfiguration,
+  CameraGeometry,
   Page,
   User,
   LoginResponse,
@@ -85,6 +89,12 @@ export type CameraInput = {
   timezone: string;
 };
 export const api = {
+  jobs: (params: URLSearchParams, signal?: AbortSignal) =>
+    request<JobPage>(`/api/jobs?${params}`, { signal }),
+  job: (id: string, signal?: AbortSignal) => request<IndexingJob>(`/api/jobs/${id}`, { signal }),
+  processVideo: (id: string) =>
+    request<IndexingJob>(`/api/videos/${id}/process`, { method: "POST" }),
+  retryJob: (id: string) => request<IndexingJob>(`/api/jobs/${id}/retry`, { method: "POST" }),
   retentionPolicy: (signal?: AbortSignal) => request<RetentionPolicy>("/api/retention", { signal }),
   retentionPreview: (days: number, page: number) =>
     request<RetentionPreview>(`/api/retention/preview?retention_days=${days}&page=${page}`),
@@ -142,6 +152,25 @@ export const api = {
   updateCamera: (id: string, body: Partial<CameraInput> & { is_active?: boolean }) =>
     request<Camera>(`/api/cameras/${id}`, {
       method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  camera: (id: string) => request<Camera>(`/api/cameras/${id}`),
+  cameraConfiguration: (id: string, signal?: AbortSignal) =>
+    request<{ current: CameraConfiguration | null }>(`/api/cameras/${id}/configuration`, {
+      signal,
+    }),
+  cameraConfigurations: (id: string, params: URLSearchParams) =>
+    request<Page<CameraConfiguration>>(`/api/cameras/${id}/configurations?${params}`),
+  createCameraConfiguration: (
+    id: string,
+    body: CameraGeometry & {
+      base_version: number;
+      reference_video_id: string;
+      note: string | null;
+    },
+  ) =>
+    request<CameraConfiguration>(`/api/cameras/${id}/configurations`, {
+      method: "POST",
       body: JSON.stringify(body),
     }),
   audit: (params: URLSearchParams) => request<Page<AuditEvent>>(`/api/audit-events?${params}`),

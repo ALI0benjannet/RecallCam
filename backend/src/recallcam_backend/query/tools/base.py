@@ -1,0 +1,68 @@
+"""Port between the R08 tool loop and the R09 tools."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from recallcam_shared.contracts.answer import Citation, EvidenceItem
+from recallcam_shared.contracts.common import TimeRange
+from recallcam_shared.contracts.query import RankedCandidate, RankedResults
+
+
+class ToolError(RuntimeError):
+    """Expected tool failure. The message is shown to the model; keep internals out of it."""
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """Facts for the model, plus the clips it may cite."""
+
+    content: dict[str, Any] = field(default_factory=dict)  # JSON-serializable
+    evidence: tuple[EvidenceItem, ...] = ()  # best first
+    count: int | None = None  # SQL-derived counts only
+
+
+class Tool(Protocol):
+    """Build tools per query, already bound to the caller's R04 scope.
+
+    `arguments` holds only what the model may choose; it must not be able to widen access.
+    `run` receives the clips numbered so far and the seconds left for the whole query,
+    which it must respect. Raise ToolError when a lookup could not be made: an empty
+    result means "searched and found nothing".
+    """
+
+    name: str
+    description: str
+    arguments: type[BaseModel]
+
+    def run(
+        self, arguments: Any, *, evidence: Mapping[str, Citation], timeout: float
+    ) -> ToolResult: ...
+
+
+def evidence_key(item: EvidenceItem | RankedCandidate) -> tuple[UUID, UUID, float, float]:
+    """Two records with this key show the same footage."""
+    return (item.video_id, item.index_revision_id, item.t_start, item.t_end)
+
+
+def evidence_from_ranked(
+    results: RankedResults, captions: Mapping[UUID, str] | None = None
+) -> list[EvidenceItem]:
+    """R05 candidates as evidence. `captions` maps candidate ids to text."""
+    captions = captions or {}
+    return [
+        EvidenceItem(
+            **{name: getattr(c, name) for name in TimeRange.model_fields},
+            video_id=c.video_id,
+            index_revision_id=c.index_revision_id,
+            clip=c.clip,
+            score=c.score,
+            found_by=[hit.retriever for hit in c.found_by],
+            verified=c.verified,
+            caption=captions.get(c.candidate_id) or None,
+        )
+        for c in results.candidates
+    ]

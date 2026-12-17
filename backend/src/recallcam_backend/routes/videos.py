@@ -19,7 +19,6 @@ from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.security import require_permission
 from recallcam_backend.services.audit import record_audit
 from recallcam_backend.services.playback import read_preparation, request_preparation
-from recallcam_shared.media import InvalidMedia, MediaToolUnavailable
 from recallcam_backend.services.videos import (
     claim_upload,
     fail_upload,
@@ -30,8 +29,8 @@ from recallcam_backend.services.videos import (
 from recallcam_shared.contracts.access import Permission, Role
 from recallcam_shared.contracts.videos import (
     VIDEO_TYPES,
-    PlaybackRead,
     PlaybackPreparationRead,
+    PlaybackRead,
     UploadPolicy,
     UploadState,
     VideoCreate,
@@ -39,7 +38,8 @@ from recallcam_shared.contracts.videos import (
     VideoRead,
     VideoUpdate,
 )
-from recallcam_shared.database.models import Artifact, Camera, Video
+from recallcam_shared.database.models import Artifact, Camera, IndexingJob, Video
+from recallcam_shared.media import InvalidMedia, MediaToolUnavailable
 from recallcam_shared.recording_deletion import mark_for_deletion, purge_marked_recording
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
@@ -167,7 +167,20 @@ def list_videos(
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    items = [read_video(session, video, camera) for video, camera in rows]
+    video_rows = list(rows)
+    latest = session.execute(
+        select(IndexingJob.video_id, IndexingJob.status)
+        .where(IndexingJob.video_id.in_([video.video_id for video, _ in video_rows]))
+        .distinct(IndexingJob.video_id)
+        .order_by(IndexingJob.video_id, IndexingJob.enqueue_order.desc())
+    )
+    statuses = dict(latest.all())
+    items = [
+        read_video(
+            session, video, camera, indexing_status=statuses.get(video.video_id, "not_indexed")
+        )
+        for video, camera in video_rows
+    ]
     if items:
         thumbnails = session.scalars(
             select(Artifact).where(

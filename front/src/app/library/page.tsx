@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, FileVideo, RefreshCw, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { IndexingStatus, ProcessRecording } from "@/components/indexing-action";
 import { useAuth } from "@/components/auth-provider";
 import {
   EmptyState,
@@ -379,8 +380,14 @@ export default function LibraryPage() {
                         {uploadStateLabels[item.upload_state]}
                       </span>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">Not indexed</TableCell>
+                    <TableCell>
+                      <IndexingStatus status={item.indexing_status} />
+                    </TableCell>
                     <TableCell className="pr-5 text-right">
+                      <ProcessRecording
+                        video={item}
+                        onRequested={() => setRevision((n) => n + 1)}
+                      />
                       <Button asChild variant="ghost" size="icon">
                         <Link href={`/library/${item.video_id}`} aria-label={`Open ${item.title}`}>
                           <ArrowUpRight className="size-4" />
@@ -396,8 +403,8 @@ export default function LibraryPage() {
         )}
       </section>
       <p className="mt-5 text-xs leading-6 text-muted-foreground">
-        No recording is queued or indexed automatically. Indexing and evidence search remain
-        unavailable.
+        Uploads stay in the library until an administrator selects Process. Queued recordings will
+        wait for the indexing worker.
       </p>
     </>
   );

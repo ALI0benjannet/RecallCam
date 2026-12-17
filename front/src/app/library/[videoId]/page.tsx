@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Camera, FileVideo, Pencil, RefreshCw, Upload, X } from "lucide-react";
 import { toast } from "sonner";
+import { IndexingStatus, ProcessRecording } from "@/components/indexing-action";
 import { useAuth } from "@/components/auth-provider";
 import { PlaybackPreparationPanel } from "@/components/playback-preparation";
 import {
@@ -539,20 +540,16 @@ export default function RecordingPage() {
           </section>
           <section className="panel p-6">
             <h2 className="panel-title">Indexing</h2>
-            <p className="mt-3 text-xs font-medium">Not indexed</p>
+            <div className="mt-4">
+              <IndexingStatus status={video.indexing_status} />
+            </div>
             <p className="mt-3 text-xs leading-6 text-muted-foreground">
-              The file can be viewed without indexing. Processing is outside the current
-              implementation.
+              An administrator can add this recording to the queue. You can still play the original
+              while it waits for the indexing worker.
             </p>
-            {canManage && (
-              <Button
-                disabled
-                className="mt-5 w-full"
-                title="Indexing and queue publication are not connected"
-              >
-                Process unavailable
-              </Button>
-            )}
+            <div className="mt-5">
+              <ProcessRecording video={video} onRequested={reload} />
+            </div>
           </section>
         </aside>
       </div>

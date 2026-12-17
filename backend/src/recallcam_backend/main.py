@@ -18,6 +18,7 @@ from recallcam_backend.routes import (
     auth,
     cameras,
     health,
+    jobs,
     queries,
     retention,
     services,
@@ -25,8 +26,8 @@ from recallcam_backend.routes import (
     videos,
 )
 from recallcam_backend.security import TokenService, hash_password
-from recallcam_shared.media import InvalidMedia, MediaToolUnavailable
 from recallcam_shared.database.connection import create_database_engine, create_session_factory
+from recallcam_shared.media import InvalidMedia, MediaToolUnavailable
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import StorageUnavailable
 
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         users.router,
         cameras.router,
         videos.router,
+        jobs.router,
         audit.router,
         retention.router,
         services.router,

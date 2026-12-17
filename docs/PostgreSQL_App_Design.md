@@ -1,6 +1,6 @@
 # PostgreSQL application design
 
-Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; indexing-job/online-query tables remain proposed. See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
+Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Online-query tables remain proposed. See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
 
 ## 1. Accounts and authorization
 
@@ -55,7 +55,7 @@ Duration, dimensions and thumbnail are library metadata, independent of running 
 
 ## 3. Proposed application tables
 
-The following is the proposed application-schema scope. The first migration implements users, camera metadata and administrative audit. The recording-library migration now also implements videos and artifacts; job/processing/online-query types and migrations remain to be implemented. Camera line/zone configuration is deferred to perception integration.
+The following is the proposed application-schema scope. The first migration implements users, camera metadata and administrative audit. The recording-library migration now also implements videos and artifacts; migration 0005 covers queue persistence. Stage outputs and online-query tables remain future work. Migration 0006 implements versioned camera line/zone configuration (see [Camera lines and zones](Camera_Lines_and_Zones.md)).
 
 | Table                   | Main fields and responsibility                                                                                                                                                                                          |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

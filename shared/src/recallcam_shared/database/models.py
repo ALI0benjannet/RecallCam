@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -86,6 +87,40 @@ class Camera(VersionedRecord, TimestampedRecord, Base):
     )
 
 
+class CameraConfiguration(VersionedRecord, Base):
+    """Immutable line/zone geometry version; edits append a new version (task P07)."""
+
+    __tablename__ = "camera_configurations"
+    __table_args__ = (
+        UniqueConstraint("camera_id", "version", name="uq_camera_configurations_camera_version"),
+        CheckConstraint("version >= 1", name="version_positive"),
+        CheckConstraint(
+            "reference_width > 0 AND reference_height > 0", name="reference_size_positive"
+        ),
+        Index("ix_camera_configurations_reference_video_id", "reference_video_id"),
+    )
+
+    configuration_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    # P01 CameraLine/CameraZone records: {"lines": [...], "zones": [...]}.
+    geometry: Mapped[dict] = mapped_column(JSONB)
+    reference_frame_id: Mapped[UUID] = mapped_column(Uuid)
+    # The reference recording may later be deleted; normalized geometry remains valid.
+    reference_video_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("videos.video_id", ondelete="SET NULL")
+    )
+    reference_width: Mapped[int] = mapped_column(Integer)
+    reference_height: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditEvent(VersionedRecord, Base):
     __tablename__ = "audit_events"
     __table_args__ = (
@@ -133,7 +168,8 @@ class Video(VersionedRecord, TimestampedRecord, Base):
             "thumbnail_state IN ('pending', 'ready', 'failed')", name="thumbnail_state_values"
         ),
         CheckConstraint(
-            "upload_state != 'ready' OR (object_key IS NOT NULL AND byte_size IS NOT NULL AND metadata_state = 'ready' AND recording_end IS NOT NULL)",
+            "upload_state != 'ready' OR (object_key IS NOT NULL AND byte_size IS NOT NULL "
+            "AND metadata_state = 'ready' AND recording_end IS NOT NULL)",
             name="ready_has_source",
         ),
         Index("ix_videos_camera_recording_start", "camera_id", "recording_start"),
@@ -266,3 +302,108 @@ class RetentionPolicy(VersionedRecord, TimestampedRecord, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
     retention_days: Mapped[int] = mapped_column(Integer, server_default="30")
     revision: Mapped[int] = mapped_column(Integer, server_default="1")
+
+
+class IndexingJob(VersionedRecord, TimestampedRecord, Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending_publication', 'queued', 'running', 'failed', 'succeeded')",
+            name="status_values",
+        ),
+        Index(
+            "uq_jobs_active_video",
+            "video_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending_publication', 'queued', 'running')"),
+        ),
+        Index("ix_jobs_status_enqueue_order", "status", "enqueue_order"),
+        Index("ix_jobs_video_created_at", "video_id", "created_at"),
+    )
+    job_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    video_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"))
+    requested_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid, unique=True, default=uuid4)
+    enqueue_order: Mapped[int] = mapped_column(BigInteger, Identity(), unique=True)
+    status: Mapped[str] = mapped_column(
+        String(24), default="pending_publication", server_default="pending_publication"
+    )
+    config_revision: Mapped[str] = mapped_column(String(100))
+    config_snapshot: Mapped[dict] = mapped_column(JSONB)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    current_stage: Mapped[str | None] = mapped_column(String(40))
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobStage(VersionedRecord, TimestampedRecord, Base):
+    __tablename__ = "job_stages"
+    __table_args__ = (
+        UniqueConstraint("job_id", "position", name="uq_job_stages_job_position"),
+        CheckConstraint("position >= 0 AND processed_units >= 0", name="progress_nonnegative"),
+        CheckConstraint(
+            "total_units IS NULL OR (total_units >= processed_units)", name="total_valid"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'succeeded', 'failed')", name="status_values"
+        ),
+        CheckConstraint(
+            "stage IN ('prepare', 'perception', 'visual_embeddings', 'captions', "
+            "'summaries', 'text_embeddings', 'finalize')",
+            name="stage_values",
+        ),
+    )
+    job_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("jobs.job_id", ondelete="CASCADE"), primary_key=True
+    )
+    stage: Mapped[str] = mapped_column(String(40), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24), default="pending", server_default="pending")
+    processed_units: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    total_units: Mapped[int | None] = mapped_column(BigInteger)
+    unit: Mapped[str] = mapped_column(String(24), default="records", server_default="records")
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB)
+    output_references: Mapped[dict | None] = mapped_column(JSONB)
+    metrics: Mapped[dict | None] = mapped_column(JSONB)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class JobAttempt(VersionedRecord, TimestampedRecord, Base):
+    __tablename__ = "job_attempts"
+    __table_args__ = (
+        UniqueConstraint("job_id", "attempt", name="uq_job_attempts_job_attempt"),
+        CheckConstraint("attempt >= 1", name="attempt_positive"),
+        CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="status_values"),
+    )
+    attempt_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("jobs.job_id", ondelete="CASCADE"))
+    attempt: Mapped[int] = mapped_column(Integer)
+    worker_id: Mapped[str] = mapped_column(String(120))
+    claim_token: Mapped[UUID] = mapped_column(Uuid)
+    status: Mapped[str] = mapped_column(String(24), default="running", server_default="running")
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class OutboxEvent(VersionedRecord, TimestampedRecord, Base):
+    __tablename__ = "outbox_events"
+    __table_args__ = (
+        CheckConstraint("delivery_attempts >= 0", name="attempts_nonnegative"),
+        Index("ix_outbox_events_published_at", "published_at"),
+    )
+    event_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("jobs.job_id", ondelete="CASCADE"), unique=True
+    )
+    payload: Mapped[dict] = mapped_column(JSONB)
+    delivery_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

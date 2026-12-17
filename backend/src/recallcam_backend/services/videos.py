@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from recallcam_backend.security import Principal
 from recallcam_backend.services.audit import record_audit
-from recallcam_shared.media import InvalidMedia, create_thumbnail, probe_video
 from recallcam_shared.contracts.access import Role
 from recallcam_shared.contracts.videos import VideoRead
-from recallcam_shared.database.models import Artifact, Camera, Video
+from recallcam_shared.database.models import Artifact, Camera, IndexingJob, Video
+from recallcam_shared.media import InvalidMedia, create_thumbnail, probe_video
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
@@ -26,14 +26,32 @@ def visible_video(session: Session, video_id: UUID, current: Principal, *, lock=
     return video
 
 
-def read_video(session: Session, video: Video, camera: Camera | None = None) -> VideoRead:
+def read_video(
+    session: Session,
+    video: Video,
+    camera: Camera | None = None,
+    *,
+    indexing_status: str | None = None,
+) -> VideoRead:
     camera = camera or session.get(Camera, video.camera_id)
     fields = {
         name: getattr(video, name)
         for name in VideoRead.model_fields
-        if name not in {"camera", "thumbnail_url"}
+        if name not in {"camera", "thumbnail_url", "indexing_status"}
     }
-    return VideoRead.model_validate({**fields, "camera": camera})
+    if indexing_status is None:
+        indexing_status = (
+            session.scalar(
+                select(IndexingJob.status)
+                .where(IndexingJob.video_id == video.video_id)
+                .order_by(IndexingJob.enqueue_order.desc())
+                .limit(1)
+            )
+            or "not_indexed"
+        )
+    return VideoRead.model_validate(
+        {**fields, "camera": camera, "indexing_status": indexing_status}
+    )
 
 
 @dataclass(frozen=True)

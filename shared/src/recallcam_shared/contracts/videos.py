@@ -5,7 +5,7 @@ from pathlib import PurePath
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from recallcam_shared.contracts.accounts import CameraRead, InputModel
 
@@ -90,12 +90,9 @@ class VideoRead(BaseModel):
     last_error: str | None
     created_at: datetime
     updated_at: datetime
-
-    @computed_field
-    @property
-    def indexing_status(self) -> Literal["not_indexed"]:
-        # Replace with the actual durable index revision once that feature exists.
-        return "not_indexed"
+    indexing_status: Literal[
+        "not_indexed", "pending_publication", "queued", "running", "failed", "succeeded"
+    ] = "not_indexed"
 
 
 class VideoPage(BaseModel):

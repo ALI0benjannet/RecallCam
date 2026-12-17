@@ -9,7 +9,7 @@ This application feature supplements the source specification's M1/M7 playback a
 3. A browser format/decoding failure offers **Prepare playback**. Network errors instead suggest refreshing the link/checking the connection. Browser errors are broad categories: decoding failure may also indicate damaged footage, so conversion is an attempt, not a guarantee.
 4. Only an administrator with `videos:manage` can click Prepare playback. Other footage readers see the status and can play completed copies, following the existing role split. No client-reported incompatibility changes the original's metadata or authorizes processing implicitly.
 5. The explicit POST creates a durable request, attempts Redis publication and returns 202; it does not wait for FFmpeg. The view shows queued/running stages, success or a safe failure with a manual retry. It polls active jobs every three seconds while visible, updating React state and notifications without a page refresh. Closing/navigating away stops that page's polling, while the already queued worker task continues. A status-request failure is shown with refresh and a toast. Database/queue acknowledgment can take a short time; 202 is acceptance, not conversion success.
-6. **Play MP4 copy** opens a newly authorized URL once ready. Indexing still requires its separate future Process action, which remains disabled.
+6. **Play MP4 copy** opens a newly authorized URL once ready. Administrators request indexing separately with [Process](Indexing_Queue.md).
 
 ## Persistence, transport and recovery
 
