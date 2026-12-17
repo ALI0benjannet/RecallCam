@@ -59,10 +59,11 @@ def test_process_creates_job_seven_stages_and_small_outbox_atomically(monkeypatc
                 obj.job_id = obj.job_id or uuid4()
 
     session.flush.side_effect = assign_job_id
-    source = SimpleNamespace(sha256="a" * 64)
+    source = SimpleNamespace(sha256="a" * 64, camera_id=uuid4())
     monkeypatch.setattr(service, "visible_video", lambda *_args, **_kwargs: source)
     monkeypatch.setattr(service, "active_job", lambda *_: None)
     monkeypatch.setattr(service, "validate_source", Mock())
+    monkeypatch.setattr(service, "latest_configuration", lambda *_: None)
     actor = SimpleNamespace(user_id=uuid4())
     job = service.request_processing(session, uuid4(), actor, Settings(_env_file=None))
     assert isinstance(job, IndexingJob)

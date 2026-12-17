@@ -184,3 +184,39 @@ export const indexingStatusLabels: Record<"not_indexed" | JobStatus, string> = {
   failed: "Processing failed",
   succeeded: "Indexed",
 };
+/** P01 geometry, normalized to the reference frame: x left→right, y top→bottom, both 0–1. */
+export type NormalizedPoint = { x: number; y: number };
+/**
+ * Positive side = right of the start→end walking direction on screen (y grows downward).
+ * "negative_to_positive" counts a crossing into the positive side as an entry.
+ */
+export type EntryDirection = "negative_to_positive" | "positive_to_negative";
+export type CameraLine = {
+  line_id: string;
+  name: string;
+  start: NormalizedPoint;
+  end: NormalizedPoint;
+  entry_direction: EntryDirection;
+};
+export type CameraZone = { zone_id: string; name: string; polygon: NormalizedPoint[] };
+export type CameraGeometry = { lines: CameraLine[]; zones: CameraZone[] };
+/** The exact P01 record that processing jobs snapshot. */
+export type CameraConfigurationRecord = CameraGeometry & {
+  schema_version: string;
+  producer_version: string;
+  camera_id: string;
+  configuration_id: string;
+  version: number;
+  reference_frame_id: string;
+};
+export type CameraConfiguration = {
+  configuration: CameraConfigurationRecord;
+  reference_video_id: string | null;
+  reference_width: number;
+  reference_height: number;
+  note: string | null;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+  reference_thumbnail_url: string | null;
+};

@@ -87,6 +87,40 @@ class Camera(VersionedRecord, TimestampedRecord, Base):
     )
 
 
+class CameraConfiguration(VersionedRecord, Base):
+    """Immutable line/zone geometry version; edits append a new version (task P07)."""
+
+    __tablename__ = "camera_configurations"
+    __table_args__ = (
+        UniqueConstraint("camera_id", "version", name="uq_camera_configurations_camera_version"),
+        CheckConstraint("version >= 1", name="version_positive"),
+        CheckConstraint(
+            "reference_width > 0 AND reference_height > 0", name="reference_size_positive"
+        ),
+        Index("ix_camera_configurations_reference_video_id", "reference_video_id"),
+    )
+
+    configuration_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    # P01 CameraLine/CameraZone records: {"lines": [...], "zones": [...]}.
+    geometry: Mapped[dict] = mapped_column(JSONB)
+    reference_frame_id: Mapped[UUID] = mapped_column(Uuid)
+    # The reference recording may later be deleted; normalized geometry remains valid.
+    reference_video_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("videos.video_id", ondelete="SET NULL")
+    )
+    reference_width: Mapped[int] = mapped_column(Integer)
+    reference_height: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditEvent(VersionedRecord, Base):
     __tablename__ = "audit_events"
     __table_args__ = (

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Archive,
@@ -8,6 +9,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Spline,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
@@ -393,7 +395,7 @@ export default function CamerasPage() {
                   <TableHead>Location</TableHead>
                   <TableHead className="hidden lg:table-cell">Recording timezone</TableHead>
                   <TableHead>Status</TableHead>
-                  {canManage && <TableHead className="pr-5 text-right">Actions</TableHead>}
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -427,34 +429,47 @@ export default function CamerasPage() {
                         {item.is_active ? "Active" : "Archived"}
                       </span>
                     </TableCell>
-                    {canManage && (
-                      <TableCell className="pr-5">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Edit ${item.name}`}
-                            title="Edit camera"
-                            onClick={() => setEditor(item)}
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`${item.is_active ? "Archive" : "Restore"} ${item.name}`}
-                            title={item.is_active ? "Archive camera" : "Restore camera"}
-                            onClick={() => setToggle(item)}
-                          >
-                            {item.is_active ? (
-                              <Archive className="size-4 text-destructive" />
-                            ) : (
-                              <ArchiveRestore className="size-4 text-primary" />
-                            )}
-                          </Button>
-                        </div>
-                      </TableCell>
-                    )}
+                    <TableCell className="pr-5">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          asChild
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Lines and zones for ${item.name}`}
+                          title="Lines and zones"
+                        >
+                          <Link href={`/cameras/${item.camera_id}/geometry`}>
+                            <Spline className="size-4" />
+                          </Link>
+                        </Button>
+                        {canManage && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Edit ${item.name}`}
+                              title="Edit camera"
+                              onClick={() => setEditor(item)}
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`${item.is_active ? "Archive" : "Restore"} ${item.name}`}
+                              title={item.is_active ? "Archive camera" : "Restore camera"}
+                              onClick={() => setToggle(item)}
+                            >
+                              {item.is_active ? (
+                                <Archive className="size-4 text-destructive" />
+                              ) : (
+                                <ArchiveRestore className="size-4 text-primary" />
+                              )}
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

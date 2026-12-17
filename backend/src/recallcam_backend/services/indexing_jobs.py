@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session, aliased
 
 from recallcam_backend.security import Principal
 from recallcam_backend.services.audit import record_audit
+from recallcam_backend.services.camera_configurations import latest_configuration, to_record
 from recallcam_backend.services.videos import read_video, visible_video
 from recallcam_shared.contracts.indexing_jobs import JobRead
 from recallcam_shared.contracts.jobs import QueueMessage, StageName
+from recallcam_shared.contracts.perception import CameraConfiguration as CameraConfigurationRecord
 from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.models import (
     Artifact,
@@ -29,7 +31,11 @@ from recallcam_shared.storage.s3 import S3Storage
 ACTIVE = ("pending_publication", "queued", "running")
 
 
-def configuration_snapshot(settings: Settings) -> tuple[str, dict]:
+def configuration_snapshot(
+    settings: Settings, camera_configuration: CameraConfigurationRecord | None = None
+) -> tuple[str, dict]:
+    """Effective job inputs. The P07 camera configuration is captured as its exact P01 record,
+    so later edits never change a queued or running job's lines and zones."""
     names = (
         "cv_fps",
         "chunk_duration_seconds",
@@ -47,9 +53,12 @@ def configuration_snapshot(settings: Settings) -> tuple[str, dict]:
         "pending": [
             "model and prompt versions",
             "CV and embedding model choices",
-            "camera configuration revision",
         ],
     }
+    if camera_configuration is None:
+        snapshot["pending"].append("camera configuration revision")
+    else:
+        snapshot["camera_configuration"] = camera_configuration.model_dump(mode="json")
     revision = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
     return revision, snapshot
 
@@ -88,7 +97,10 @@ def request_processing(
     if existing is not None:
         return existing
     validate_source(video, settings)
-    revision, snapshot = configuration_snapshot(settings)
+    camera_configuration = latest_configuration(session, video.camera_id)
+    revision, snapshot = configuration_snapshot(
+        settings, to_record(camera_configuration) if camera_configuration else None
+    )
     job = IndexingJob(
         video_id=video_id,
         requested_by=current.user_id,

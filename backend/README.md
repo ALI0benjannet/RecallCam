@@ -64,7 +64,7 @@ Register API routers through `register_api_router` in `main.py`; its explicit po
 
 ## Remaining scope
 
-Private uploads and video/artifact records now have routes and migration 0002; see [Recording library](../docs/Recording_Library.md). Durable indexing-job records, processing queues, retrieval and RAG remain unimplemented. The existing query endpoint requires `queries:create` and still returns HTTP 501. Camera line/zone configuration versioning will be added with perception configuration; this slice implements camera identity/location/timezone and archive status only. Camera timezone changes do not rewrite historical recording timestamps.
+Private uploads and video/artifact records now have routes and migration 0002; see [Recording library](../docs/Recording_Library.md). Durable indexing-job records, processing queues, retrieval and RAG remain unimplemented. The existing query endpoint requires `queries:create` and still returns HTTP 501. Cameras have identity/location/timezone and archive status; their versioned lines and zones are described in [Camera lines and zones](../docs/Camera_Lines_and_Zones.md). Camera timezone changes do not rewrite historical recording timestamps.
 
 As requested for this change, no automated tests, lint/type/build checks, live endpoint requests or model benchmarks were run. Setup/migration commands are documented for the developer to run; installation is not a verification result.
 

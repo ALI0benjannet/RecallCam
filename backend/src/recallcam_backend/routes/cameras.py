@@ -1,14 +1,25 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select
 
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.security import require_permission
 from recallcam_backend.services.audit import record_audit
+from recallcam_backend.services.camera_configurations import (
+    create_configuration,
+    latest_configuration,
+    read_configuration,
+)
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.contracts.accounts import CameraCreate, CameraPage, CameraRead, CameraUpdate
-from recallcam_shared.database.models import Camera
+from recallcam_shared.contracts.camera_configuration import (
+    CameraConfigurationCreate,
+    CameraConfigurationCurrent,
+    CameraConfigurationPage,
+    CameraConfigurationRead,
+)
+from recallcam_shared.database.models import Camera, CameraConfiguration
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
 
@@ -98,3 +109,65 @@ def update_camera(
     )
     session.commit()
     return CameraRead.model_validate(camera)
+
+
+def _require_camera(session, camera_id: UUID) -> Camera:
+    camera = session.get(Camera, camera_id)
+    if camera is None:
+        raise HTTPException(status_code=404, detail="Camera not found.")
+    return camera
+
+
+@router.get("/{camera_id}/configuration", response_model=CameraConfigurationCurrent)
+@require_permission(Permission.FOOTAGE_READ)
+def current_configuration(
+    camera_id: UUID, request: Request, response: Response, session: DatabaseSession
+) -> CameraConfigurationCurrent:
+    """Latest line/zone version, or null when the camera has none yet."""
+    _require_camera(session, camera_id)
+    row = latest_configuration(session, camera_id)
+    response.headers["Cache-Control"] = "no-store"
+    return CameraConfigurationCurrent(
+        current=read_configuration(session, row, request.app.state.settings) if row else None
+    )
+
+
+@router.get("/{camera_id}/configurations", response_model=CameraConfigurationPage)
+@require_permission(Permission.FOOTAGE_READ)
+def configuration_history(
+    camera_id: UUID,
+    session: DatabaseSession,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> CameraConfigurationPage:
+    _require_camera(session, camera_id)
+    filters = [CameraConfiguration.camera_id == camera_id]
+    total = (
+        session.scalar(select(func.count()).select_from(CameraConfiguration).where(*filters)) or 0
+    )
+    rows = session.scalars(
+        select(CameraConfiguration)
+        .where(*filters)
+        .order_by(CameraConfiguration.version.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return CameraConfigurationPage(
+        items=[read_configuration(session, row) for row in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/{camera_id}/configurations", response_model=CameraConfigurationRead, status_code=201)
+@require_permission(Permission.CAMERAS_MANAGE)
+def save_configuration(
+    camera_id: UUID,
+    body: CameraConfigurationCreate,
+    request: Request,
+    current: CurrentUser,
+    session: DatabaseSession,
+) -> CameraConfigurationRead:
+    row = create_configuration(session, camera_id, body, current)
+    return read_configuration(session, row, request.app.state.settings)

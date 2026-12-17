@@ -55,7 +55,7 @@ Duration, dimensions and thumbnail are library metadata, independent of running 
 
 ## 3. Proposed application tables
 
-The following is the proposed application-schema scope. The first migration implements users, camera metadata and administrative audit. The recording-library migration now also implements videos and artifacts; migration 0005 covers queue persistence. Stage outputs and online-query tables remain future work. Camera line/zone configuration is deferred to perception integration.
+The following is the proposed application-schema scope. The first migration implements users, camera metadata and administrative audit. The recording-library migration now also implements videos and artifacts; migration 0005 covers queue persistence. Stage outputs and online-query tables remain future work. Migration 0006 implements versioned camera line/zone configuration (see [Camera lines and zones](Camera_Lines_and_Zones.md)).
 
 | Table                   | Main fields and responsibility                                                                                                                                                                                          |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

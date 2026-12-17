@@ -2,6 +2,8 @@ import type {
   IndexingJob,
   JobPage,
   Camera,
+  CameraConfiguration,
+  CameraGeometry,
   Page,
   User,
   LoginResponse,
@@ -150,6 +152,25 @@ export const api = {
   updateCamera: (id: string, body: Partial<CameraInput> & { is_active?: boolean }) =>
     request<Camera>(`/api/cameras/${id}`, {
       method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  camera: (id: string) => request<Camera>(`/api/cameras/${id}`),
+  cameraConfiguration: (id: string, signal?: AbortSignal) =>
+    request<{ current: CameraConfiguration | null }>(`/api/cameras/${id}/configuration`, {
+      signal,
+    }),
+  cameraConfigurations: (id: string, params: URLSearchParams) =>
+    request<Page<CameraConfiguration>>(`/api/cameras/${id}/configurations?${params}`),
+  createCameraConfiguration: (
+    id: string,
+    body: CameraGeometry & {
+      base_version: number;
+      reference_video_id: string;
+      note: string | null;
+    },
+  ) =>
+    request<CameraConfiguration>(`/api/cameras/${id}/configurations`, {
+      method: "POST",
       body: JSON.stringify(body),
     }),
   audit: (params: URLSearchParams) => request<Page<AuditEvent>>(`/api/audit-events?${params}`),
