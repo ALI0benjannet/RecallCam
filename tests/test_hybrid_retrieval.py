@@ -143,8 +143,8 @@ EVENTS = [
 ]
 
 
-@pytest.fixture
-def search() -> HybridSearch:
+def build_search() -> HybridSearch:
+    """Synthetic corpus shared with the R05 ranking tests."""
     encoder = HashingEncoder()
     vectors = InMemoryVectorIndex()
     lexical = InMemoryBM25()
@@ -168,6 +168,11 @@ def search() -> HybridSearch:
         lexical=LexicalRetriever(lexical),
         events=EventRetriever(InMemoryEventStore(CHUNKS, EVENTS, TRACKS)),
     )
+
+
+@pytest.fixture
+def search() -> HybridSearch:
+    return build_search()
 
 
 SCOPE = SearchScope(camera_ids=frozenset({CAM}), revision_ids=frozenset({REV}))
