@@ -52,7 +52,7 @@ The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HT
 
 | ID | Owner | Feature and state | Can start | Live integration needs |
 | --- | --- | --- | --- | --- |
-| R01 | Boutheina | **Planned** · query and evidence contracts | Reuse [P01 ClipReference](../shared/src/recallcam_shared/contracts/evidence.py) and [sample indexed chunk](../tests/contracts/fixtures/indexed_chunk.json) in plans, results and moments | Agree the answer and citation format with Ons |
+| R01 | Boutheina | **Partial** · [draft 0.1 query, ranking and moment contracts](Query_Contracts.md) | Use the [query fixtures](../tests/contracts/fixtures/query_plan.json) for R02–R05 and R06 | Agree the answer and citation format with Ons, then freeze. [17 Dec 2026 · synthetic contract tests passed](Query_Contracts.md#fixtures-and-verification) |
 | R02 | Boutheina | **Planned** · query planning | Prepare intent, time and sensitive-attribute examples | R01 plan schema and camera timeline metadata |
 | R03 | Boutheina | **Planned** · hybrid search | Stub dense, BM25 and event queries | R01 result schema, P09 events, P10/P13 encoders and indexes |
 | R04 | Boutheina | **Planned** · retrieval authorization | Build role, camera, time and deletion cases | R03 search paths and P15 revision visibility |
