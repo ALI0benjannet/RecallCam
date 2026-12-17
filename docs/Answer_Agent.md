@@ -7,7 +7,7 @@ Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results]
 | Text-LLM HTTP client | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |
 | Tool loop | [`query/agent.py`](../backend/src/recallcam_backend/query/agent.py) |
 | Port for the R09 tools | [`query/tools/base.py`](../backend/src/recallcam_backend/query/tools/base.py) |
-| Prompt | [`answer_agent.v0.1`](../configs/prompts/answer_agent.v0.1.md) |
+| Prompt | [`answer_agent.v0.2`](../configs/prompts/answer_agent.v0.2.md) |
 
 ## LLM client
 
@@ -20,7 +20,7 @@ Every failure is an `LLMError` with a code. Connection errors, timeouts and HTTP
 1. The agent numbers the ranked clips `c1`, `c2`… and sends them with the question and plan. Without tools this is the specification's single-call baseline.
 2. The model may call tools. Arguments are validated before anything runs. New clips receive the next ids; a known clip keeps its id.
 3. Once the tool budget is spent, tools are withdrawn and the model must answer.
-4. The final text must cite known ids. An invalid text gets one correction turn, then it is discarded.
+4. The final text must pass the [R11 checks](Grounded_Answers.md#what-is-checked). An invalid text gets one correction turn; then only its supported part is kept, or nothing.
 
 | Status | Meaning |
 | --- | --- |
@@ -50,4 +50,4 @@ The deadline is checked between steps. A running tool is not interrupted, so eac
 
 - 17 December 2026 · [client](../tests/test_llm_client.py) and [loop](../tests/test_answer_agent.py) tests passed (51 tests, Python 3.12, outside Docker) with mocked HTTP responses, a scripted LLM and a fixture tool. Ruff and Black passed for the new files.
 - No real model has been called. Answer quality, tool-calling ability and latency are unknown.
-- The [R09 tools](Agent_Tools.md) exist with fixture dependencies. Not yet: the query route (still HTTP 501), streaming for R12, and the R11 checks for each sentence, counts and confidence (`confidence` stays empty).
+- The [R09 tools](Agent_Tools.md) exist with fixture dependencies. Not yet: the query route (still HTTP 501) and streaming for R12.

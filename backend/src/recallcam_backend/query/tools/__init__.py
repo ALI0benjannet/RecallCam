@@ -1,6 +1,7 @@
 """R09 tools: search_chunks, query_events, get_summary, ground_moment, inspect_clip."""
 
 from recallcam_backend.query.tools.base import (
+    Overview,
     Tool,
     ToolError,
     ToolResult,
@@ -14,6 +15,7 @@ from recallcam_backend.query.tools.ports import (
     Observation,
     SummaryStore,
 )
+from recallcam_backend.query.tools.stores import PostgresSummaries
 from recallcam_backend.query.tools.toolkit import Toolkit
 
 __all__ = [
@@ -21,6 +23,8 @@ __all__ = [
     "ClipInspector",
     "Grounder",
     "Observation",
+    "Overview",
+    "PostgresSummaries",
     "SummaryStore",
     "Tool",
     "ToolError",

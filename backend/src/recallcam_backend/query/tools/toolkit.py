@@ -10,7 +10,7 @@ Rules shared by every tool:
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Self
 from uuid import UUID
 
@@ -27,6 +27,7 @@ from recallcam_backend.query.planner import find_sensitive
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable, grounding_window
 from recallcam_backend.query.retrieval import RetrievalHit, SearchScope, query_text
 from recallcam_backend.query.tools.base import (
+    Overview,
     Tool,
     ToolError,
     ToolResult,
@@ -58,6 +59,8 @@ PRODUCER_VERSION = "r09-tools/0.1"
 TEXT_RETRIEVERS = (Retriever.DENSE_CAPTION, Retriever.DENSE_VISUAL, Retriever.BM25)
 NOT_CONFIGURED = "not configured"
 MAX_SUMMARIES = 24
+SUMMARY_LEVELS = (SummaryLevel.TEN_MINUTES, SummaryLevel.HOUR, SummaryLevel.DAY)
+MIN_GAP = timedelta(minutes=1)
 MAX_INSPECTION_SECONDS = 150.0
 
 
@@ -196,6 +199,30 @@ class Toolkit:
         self._remember(results)
         return self._captions(results)
 
+    def overview(self) -> Overview | None:
+        """First look at a long period, before any model call (coarse-to-fine).
+
+        Uses ten-minute summaries up to two hours, hours up to a day, then days. Finer levels
+        fill what the first level leaves uncovered. Whatever remains is reported as a gap.
+        """
+        period = self.plan.time_range
+        if self.plan.question_type != QuestionType.RANGE_SUMMARY or self.summaries is None:
+            return None
+        length = period.t_end_abs - period.t_start_abs
+        first = 0 if length <= timedelta(hours=2) else 1 if length <= timedelta(days=1) else 2
+        while True:
+            chosen = self._summary_items(SUMMARY_LEVELS[first], self.plan)
+            if len(chosen) <= MAX_SUMMARIES or first == len(SUMMARY_LEVELS) - 1:
+                break
+            first += 1
+        chosen = chosen[:MAX_SUMMARIES]
+        for level in reversed(SUMMARY_LEVELS[:first]):
+            for item in self._summary_items(level, self.plan):
+                if len(chosen) < MAX_SUMMARIES and not any(_overlap(item, c) for c in chosen):
+                    chosen.append(item)
+        chosen.sort(key=lambda i: (i.t_start_abs, str(i.clip.camera_id)))
+        return Overview(tuple(chosen), _gaps(chosen, period))
+
     # --- tools -------------------------------------------------------------
 
     def _search_chunks(self, arguments: SearchChunksArguments, *_: object) -> ToolResult:
@@ -247,34 +274,7 @@ class Toolkit:
         return ToolResult(content, self._evidence(results), count=results.count)
 
     def _get_summary(self, arguments: GetSummaryArguments, *_: object) -> ToolResult:
-        plan = self._narrow(arguments)
-        scope = self._scope(plan)
-        found = self.summaries.find(arguments.level, scope)
-        # A summary reaching outside the period would describe events the user excluded.
-        inside = [
-            s
-            for s in found
-            if s.level == arguments.level
-            and (scope.t_start_abs is None or s.t_start_abs >= scope.t_start_abs)
-            and (scope.t_end_abs is None or s.t_end_abs <= scope.t_end_abs)
-        ]
-        items = [
-            EvidenceItem(
-                **_span(s),
-                video_id=s.video_id,
-                index_revision_id=s.index_revision_id,
-                clip=ClipReference(
-                    producer_version=PRODUCER_VERSION,
-                    camera_id=s.camera_id,
-                    t_start_abs=s.t_start_abs,
-                    t_end_abs=s.t_end_abs,
-                    chunk_ids=s.child_chunk_ids,
-                ),
-                caption=s.text,
-            )
-            for s in sorted(inside, key=lambda s: s.t_start_abs)
-        ]
-        items = self._visible(items, plan)
+        items = self._summary_items(arguments.level, self._narrow(arguments))
         if not items:
             # Missing summaries say nothing about the footage.
             raise ToolError(
@@ -361,6 +361,35 @@ class Toolkit:
                 timezone=planned.timezone if planned else self.default_timezone,
             )
         return self.plan.model_copy(update=changes)
+
+    def _summary_items(self, level: SummaryLevel, plan: QueryPlan) -> list[EvidenceItem]:
+        scope = self._scope(plan)
+        found = self.summaries.find(level, scope)
+        # A summary reaching outside the period would describe events the user excluded.
+        inside = [
+            s
+            for s in found
+            if s.level == level
+            and (scope.t_start_abs is None or s.t_start_abs >= scope.t_start_abs)
+            and (scope.t_end_abs is None or s.t_end_abs <= scope.t_end_abs)
+        ]
+        items = [
+            EvidenceItem(
+                **_span(s),
+                video_id=s.video_id,
+                index_revision_id=s.index_revision_id,
+                clip=ClipReference(
+                    producer_version=PRODUCER_VERSION,
+                    camera_id=s.camera_id,
+                    t_start_abs=s.t_start_abs,
+                    t_end_abs=s.t_end_abs,
+                    chunk_ids=s.child_chunk_ids,
+                ),
+                caption=s.text,
+            )
+            for s in sorted(inside, key=lambda s: s.t_start_abs)
+        ]
+        return self._visible(items, plan)
 
     def _scope(self, plan: QueryPlan) -> SearchScope:
         return build_scope(self.caller, plan, self.catalogue())
@@ -466,6 +495,28 @@ class Toolkit:
         # A clipped candidate no longer covers everything the summary describes.
         same = summary is not None and _span(summary) == _span(candidate)
         return summary.text if same else None
+
+
+def _overlap(one: EvidenceItem, other: EvidenceItem) -> bool:
+    return (
+        one.video_id == other.video_id
+        and one.t_start_abs < other.t_end_abs
+        and other.t_start_abs < one.t_end_abs
+    )
+
+
+def _gaps(
+    items: list[EvidenceItem], period: QueryTimeRange
+) -> tuple[tuple[datetime, datetime], ...]:
+    """Parts of the period that no item covers, whatever the camera. `items` is sorted."""
+    gaps, covered = [], period.t_start_abs
+    for item in items:
+        if item.t_start_abs - covered >= MIN_GAP:
+            gaps.append((covered, item.t_start_abs))
+        covered = max(covered, item.t_end_abs)
+    if period.t_end_abs - covered >= MIN_GAP:
+        gaps.append((covered, period.t_end_abs))
+    return tuple(gaps)
 
 
 def _span(record: TimeRange) -> dict:
