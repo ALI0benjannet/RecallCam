@@ -14,9 +14,8 @@ from recallcam_backend.query.agent import (
     MESSAGES,
     AgentLimits,
     AnswerAgent,
-    evidence_from_ranked,
 )
-from recallcam_backend.query.tools import ToolError, ToolResult
+from recallcam_backend.query.tools import ToolError, ToolResult, evidence_from_ranked
 from recallcam_shared.contracts.answer import Answer, AnswerFailure, AnswerStatus, ToolOutcome
 from recallcam_shared.contracts.query import RankedResults
 from recallcam_shared.inference.llm import LLMError, LLMErrorCode, LLMReply, ToolCall
@@ -43,7 +42,7 @@ class FixtureSearch:
         self.on_run = on_run
         self.calls = []
 
-    def run(self, arguments, *, timeout):
+    def run(self, arguments, *, evidence, timeout):
         self.calls.append((arguments.text, timeout))
         if self.on_run:
             self.on_run()

@@ -9,7 +9,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -18,7 +18,13 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from recallcam_backend.query.tools import Tool, ToolError, ToolResult
+from recallcam_backend.query.tools.base import (
+    Tool,
+    ToolError,
+    ToolResult,
+    evidence_from_ranked,
+    evidence_key,
+)
 from recallcam_shared.contracts.answer import (
     CITATION_MARKER,
     Answer,
@@ -118,7 +124,7 @@ class _Run:
         """Number new clips; a clip seen again keeps its id and gains later verification."""
         added: dict[str, Citation] = {}
         for item in items:
-            key = (item.video_id, item.index_revision_id, item.t_start, item.t_end)
+            key = evidence_key(item)
             known = self.evidence.get(key)
             if known is None:
                 known = Citation.model_validate(
@@ -142,24 +148,6 @@ def system_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
 
 
-def evidence_from_ranked(results: RankedResults) -> list[EvidenceItem]:
-    return [
-        EvidenceItem(
-            t_start=c.t_start,
-            t_end=c.t_end,
-            t_start_abs=c.t_start_abs,
-            t_end_abs=c.t_end_abs,
-            video_id=c.video_id,
-            index_revision_id=c.index_revision_id,
-            clip=c.clip,
-            score=c.score,
-            found_by=[hit.retriever for hit in c.found_by],
-            verified=c.verified,
-        )
-        for c in results.candidates
-    ]
-
-
 class AnswerAgent:
     def __init__(
         self,
@@ -178,8 +166,11 @@ class AnswerAgent:
         plan: QueryPlan,
         tools: Sequence[Tool] = (),
         ranked: RankedResults | None = None,
+        captions: Mapping[UUID, str] | None = None,
     ) -> Answer:
         """Answer from `ranked` (R05) and any extra evidence the model fetches with `tools`.
+
+        `captions` maps candidate ids to text; `Toolkit.seed` supplies it.
 
         With no tools this is the specification's single-call baseline.
         """
@@ -192,7 +183,7 @@ class AnswerAgent:
             if ranked.query_id != query_id or ranked.plan != plan:
                 raise ValueError("Ranked results must belong to this query and plan.")
             run.searched = True
-            run.add(evidence_from_ranked(ranked))
+            run.add(evidence_from_ranked(ranked, captions))
 
         failure = None
         try:
@@ -282,7 +273,7 @@ class AnswerAgent:
         elif (remaining := run.deadline - started) <= 0:
             raise _Failure(AnswerFailure.DEADLINE_EXCEEDED)
         else:
-            outcome, error, result = self._execute(call, tools, remaining)
+            outcome, error, result = self._execute(call, tools, run, remaining)
             if result is not None:
                 run.searched = True
                 citations = run.add(result.evidence)
@@ -302,7 +293,7 @@ class AnswerAgent:
 
     @staticmethod
     def _execute(
-        call: ToolCall, tools: dict[str, Tool], remaining: float
+        call: ToolCall, tools: dict[str, Tool], run: _Run, remaining: float
     ) -> tuple[ToolOutcome, str, ToolResult | None]:
         tool = tools.get(call.name)
         if tool is None:
@@ -316,7 +307,8 @@ class AnswerAgent:
             ]
             return ToolOutcome.INVALID_ARGUMENTS, f"Invalid arguments: {details}", None
         try:
-            return ToolOutcome.OK, "", tool.run(arguments, timeout=remaining)
+            known = {c.id: c for c in run.evidence.values()}
+            return ToolOutcome.OK, "", tool.run(arguments, evidence=known, timeout=remaining)
         except ToolError as error:
             return ToolOutcome.FAILED, str(error), None
         except Exception:
@@ -335,7 +327,7 @@ def _evidence_view(citation: Citation) -> dict:
         "video_id": str(citation.video_id),
         "t_start_abs": citation.t_start_abs.isoformat(),
         "t_end_abs": citation.t_end_abs.isoformat(),
-        "score": round(citation.score, 4),
+        "score": None if citation.score is None else round(citation.score, 4),
         "caption": citation.caption,
         "verified": citation.verified,
     }
