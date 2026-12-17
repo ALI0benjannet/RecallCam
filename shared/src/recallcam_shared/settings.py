@@ -51,7 +51,11 @@ class Settings(BaseSettings):
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
     llm_model_id: str = ""
     llm_api_key: SecretStr = SecretStr("")
-    llm_timeout_seconds: float = Field(default=120, gt=0)
+    llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_max_output_tokens: int = Field(default=2048, ge=64, le=32768)
+    query_max_tool_calls: int = Field(default=6, ge=0, le=20)
+    query_deadline_seconds: float = Field(default=60, gt=0, le=600)
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
