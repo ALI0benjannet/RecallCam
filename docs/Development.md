@@ -83,3 +83,7 @@ The later UI redesign follows the web-semantique visual reference, updates the s
 The recording-library/status slice was source-edited/formatted and its dependency lock regenerated; no tests, lint/type checks, builds or live application requests were run. The user attempted startup; migrate logs exposed an ORM argument error, which was corrected in source. No successful migration or functional verification is claimed. User-run migration 0002 and stack rebuild are required before trying the new pages.
 
 The later explicit playback-preparation slice adds the RQ/JSON consumer and PostgreSQL media-job outbox/recovery, migration 0003, shared media helpers and the complete player request/status/retry UI. See [Playback preparation](Playback_Preparation.md). Dependency resolution/upstream API inspection and source formatting were performed; no tests, lint/type checks, image build, migration, FFmpeg execution or live checks were run. This does not implement AI indexing.
+
+## Automated verification
+
+[P04 CI](CI_and_Deployment.md) runs whole-project formatting, contract, database integration, frontend build and full Compose deployment checks. Existing long messages were wrapped and three files reformatted to enable the whole-project quality checks without suppressions.

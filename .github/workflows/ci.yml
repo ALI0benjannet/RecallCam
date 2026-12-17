@@ -1,0 +1,94 @@
+name: RecallCam CI
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    name: Python and database integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_USER: recallcam
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: recallcam_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U recallcam -d recallcam_test'
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8.10.2-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd 'redis-cli ping'
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://recallcam:test-only-password@127.0.0.1:5432/recallcam_test
+      RECALLCAM_TEST_DATABASE_URL: postgresql+psycopg://recallcam:test-only-password@127.0.0.1:5432/recallcam_test
+      RECALLCAM_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: python -m pip install -r requirements-dev.lock
+      - run: python -m pip install --no-deps -e .
+      - run: python -m ruff check backend worker shared tests
+      - run: python -m black --check backend worker shared tests
+      - run: python -m recallcam_shared.contracts.export --check
+      - run: python -m alembic upgrade head
+      - run: python -m alembic check
+      - run: python -m pytest -q
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: front
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build -- --webpack
+  deployment:
+    name: Compose deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: recallcam-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_IMAGE: recallcam-app:ci
+      FRONT_IMAGE: recallcam-front:ci
+      JWT_SIGNING_KEY: ci-only-signing-key-never-use-outside-disposable-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Build and start isolated stack
+        run: docker compose --env-file .env.example up --build --wait --wait-timeout 240
+      - name: Verify deployment services and storage round trip
+        run: docker compose --env-file .env.example exec -T backend python -m recallcam_shared.deployment_check --storage-roundtrip
+      - name: Show service state on failure
+        if: failure()
+        run: docker compose --env-file .env.example ps --all
+      - name: Remove disposable CI stack
+        if: always()
+        run: docker compose --env-file .env.example down --volumes --remove-orphans

@@ -102,6 +102,8 @@ Use a disposable frontend container for production-build checks to avoid conflic
 
 At the user's request, this containerization change was not built, started or tested. Earlier scaffold/authentication setup results do not validate these container images. No real indexing/model-quality result is claimed.
 
+See [CI and deployment verification](docs/CI_and_Deployment.md) for automated checks and the service verification command.
+
 ## Read before implementation
 
 - [Agent instructions](AGENTS.md)

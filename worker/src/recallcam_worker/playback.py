@@ -75,9 +75,15 @@ def _conversion_diagnostic(stderr: bytes, source: Path, output: Path) -> str:
 def _conversion_failure_message(code: int, diagnostic: str) -> str:
     text = diagnostic.lower()
     if "unknown encoder" in text or "encoder not found" in text:
-        return "The worker FFmpeg build is missing a required encoder. Rebuild/check its FFmpeg installation."
+        return (
+            "The worker FFmpeg build is missing a required encoder. Rebuild/check its "
+            "FFmpeg installation."
+        )
     if "unrecognized option" in text or "option not found" in text:
-        return "The worker FFmpeg version does not support a conversion option. Check worker diagnostics."
+        return (
+            "The worker FFmpeg version does not support a conversion option. Check "
+            "worker diagnostics."
+        )
     if "no space left" in text or "disk quota exceeded" in text:
         return "The worker ran out of scratch storage while preparing playback."
     if "permission denied" in text:
@@ -85,8 +91,14 @@ def _conversion_failure_message(code: int, diagnostic: str) -> str:
     if "not on whitelist" in text:
         return "This input requires a format or protocol outside the permitted local-media policy."
     if "non-monotonous dts" in text or "non-monotonic dts" in text:
-        return "The playback encoder encountered conflicting video timestamps. Check the worker diagnostics and preparation recipe."
-    return f"FFmpeg conversion failed (exit code {code}). Check the worker's FFmpeg diagnostics for the cause."
+        return (
+            "The playback encoder encountered conflicting video timestamps. Check the "
+            "worker diagnostics and preparation recipe."
+        )
+    return (
+        f"FFmpeg conversion failed (exit code {code}). Check the worker's FFmpeg "
+        f"diagnostics for the cause."
+    )
 
 
 def convert_playback(source: Path, output: Path, settings: Settings, recipe: dict) -> dict:
@@ -174,7 +186,10 @@ def convert_playback(source: Path, output: Path, settings: Settings, recipe: dic
         raise InvalidMedia(
             _conversion_failure_message(code, diagnostic)
             if code
-            else "FFmpeg completed without producing a usable playback file. Check worker diagnostics."
+            else (
+                "FFmpeg completed without producing a usable playback file. "
+                "Check worker diagnostics."
+            )
         )
     if output.stat().st_size >= recipe["max_bytes"]:
         raise InvalidMedia("The playback copy exceeded its configured size limit.")

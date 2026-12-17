@@ -83,7 +83,10 @@ def update_policy(
     ):
         raise HTTPException(
             status_code=409,
-            detail="Confirm automatic deletion before enabling retention or shortening an active period.",
+            detail=(
+                "Confirm automatic deletion before enabling retention or shortening an "
+                "active period."
+            ),
         )
     if (policy.enabled, policy.retention_days) == (body.enabled, body.retention_days):
         return RetentionRead.model_validate(policy)
