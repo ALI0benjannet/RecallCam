@@ -22,3 +22,12 @@ front
 
 # Public example settings are required by the local runner tests.
 !.env.example
+
+# Include only the UI sample consumed by the Python contract tests.
+!front/
+front/*
+!front/src/
+front/src/*
+!front/src/lib/
+front/src/lib/*
+!front/src/lib/sample-investigation.json

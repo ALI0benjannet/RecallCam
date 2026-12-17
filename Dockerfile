@@ -27,6 +27,8 @@ COPY worker/ ./worker/
 COPY configs/ ./configs/
 COPY migrations/ ./migrations/
 COPY tests/ ./tests/
+# Shared UI sample is validated against the Python answer contract.
+COPY front/src/lib/sample-investigation.json ./front/src/lib/sample-investigation.json
 COPY scripts/ ./scripts/
 
 RUN python -m pip install --no-cache-dir --no-deps -e . \
