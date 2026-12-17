@@ -1,1 +1,1 @@
-"""Future HTTP-only VLM/LLM interfaces and provider adapters; no model weights."""
+"""HTTP-only model adapters; no model weights. R08 text LLM in `llm.py`; VLM is P11."""
