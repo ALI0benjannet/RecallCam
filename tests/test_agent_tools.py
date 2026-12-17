@@ -326,7 +326,7 @@ def test_agent_seeds_captions_then_grounds_inspects_and_answers():
     llm = ScriptedLLM(
         ("ground_moment", {"evidence_id": "c1"}),
         ("inspect_clip", {"evidence_id": moment, "question": "Is the backpack red?"}),
-        f"Une personne est entrée à 10:00:02 [{moment}].",
+        f"A person entered at 10:00:02 [{moment}].",
     )
     answer = AnswerAgent(llm).answer(QUERY, kit.plan, kit.tools(), ranked, kit.seed(ranked))
     assert json.loads(llm.seen[0][1].content)["evidence"][0]["caption"] == TEXTS[0]

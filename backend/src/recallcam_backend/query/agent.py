@@ -1,24 +1,28 @@
 """R08 bounded tool-calling loop: plan and evidence -> normalized Answer.
 
 The model proposes tool calls and text. This module decides what runs, numbers the
-evidence, enforces the limits and turns every failure into an explicit status. Sentence
-level citation checks, count checks and calibrated confidence belong to R11.
+evidence, enforces the limits and turns every failure into an explicit status. R11 checks
+the text (`faithfulness`) and scores the cited evidence (`calibration`).
 """
 
 import json
 import logging
-import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, tzinfo
 from functools import cache
 from pathlib import Path
 from typing import Protocol, Self
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
+from recallcam_backend.query.calibration import Calibration, Signals
+from recallcam_backend.query.faithfulness import CountFact, Facts, review, tidy
 from recallcam_backend.query.tools.base import (
+    Overview,
     Tool,
     ToolError,
     ToolResult,
@@ -35,7 +39,7 @@ from recallcam_shared.contracts.answer import (
     ToolOutcome,
     ToolTrace,
 )
-from recallcam_shared.contracts.query import QueryPlan, RankedResults
+from recallcam_shared.contracts.query import QueryPlan, QuestionType, RankedResults
 from recallcam_shared.inference.llm import (
     ChatMessage,
     LLMError,
@@ -48,12 +52,12 @@ from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "answer_agent.v0.1"
-PRODUCER_VERSION = "r08-agent/0.1"
+PROMPT_VERSION = "answer_agent.v0.2"
+PRODUCER_VERSION = "r11-agent/0.2"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
 MAX_TOOL_RESULT_CHARS = 12_000
-_MARKER_GROUP = re.compile(r"\[\s*(c\d+(?:\s*[,;]\s*c\d+)+)\s*\]")
+MAX_GAPS_SHOWN = 3
 
 MESSAGES = {
     AnswerStatus.NOT_FOUND: {
@@ -73,6 +77,12 @@ MESSAGES = {
         "passé. Veuillez réessayer.",
         "ar": "تعذّرت معالجة السؤال. هذا لا يعني أنه لم يحدث شيء. يرجى المحاولة مرة أخرى.",
     },
+}
+
+GAP_NOTE = {
+    "en": "No summary is available for: {}.",
+    "fr": "Aucun résumé n'est disponible pour : {}.",
+    "ar": "لا يوجد ملخص متاح للفترات التالية: {}.",
 }
 
 
@@ -115,6 +125,13 @@ class _Run:
     """State of one question."""
 
     deadline: float
+    plan: QueryPlan
+    plan_count: int | None = None
+    cameras: Mapping[UUID, str] = field(default_factory=dict)
+    zone: tzinfo | None = None
+    counts: list[CountFact] = field(default_factory=list)
+    notes: dict[str, list[str]] = field(default_factory=dict)  # inspection results by clip id
+    fallback: str | None = None  # supported part of a rejected text
     evidence: dict[tuple, Citation] = field(default_factory=dict)
     trace: list[ToolTrace] = field(default_factory=list)
     searched: bool = False  # something was really looked up, so abstaining is meaningful
@@ -142,6 +159,17 @@ class _Run:
             added[known.id] = known
         return list(added.values())
 
+    def facts(self) -> Facts:
+        return Facts(
+            plan=self.plan,
+            evidence={c.id: c for c in self.evidence.values()},
+            counts=self.counts,
+            plan_count=self.plan_count,
+            notes=self.notes,
+            cameras=self.cameras,
+            zone=self.zone,
+        )
+
 
 @cache
 def system_prompt() -> str:
@@ -154,10 +182,12 @@ class AnswerAgent:
         llm: ChatLLM,
         *,
         limits: AgentLimits | None = None,
+        calibration: Calibration | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.llm = llm
         self.limits = limits or AgentLimits()
+        self.calibration = calibration
         self.clock = clock
 
     def answer(
@@ -167,10 +197,16 @@ class AnswerAgent:
         tools: Sequence[Tool] = (),
         ranked: RankedResults | None = None,
         captions: Mapping[UUID, str] | None = None,
+        *,
+        overview: Overview | None = None,
+        cameras: Mapping[UUID, str] | None = None,
+        timezone: str | None = None,
     ) -> Answer:
         """Answer from `ranked` (R05) and any extra evidence the model fetches with `tools`.
 
         `captions` maps candidate ids to text; `Toolkit.seed` supplies it.
+        `overview` is `Toolkit.overview()`, for long periods. `cameras` maps ids to names.
+        `timezone` is the clock shown to the user when the plan has no period.
 
         With no tools this is the specification's single-call baseline.
         """
@@ -178,23 +214,49 @@ class AnswerAgent:
         if len(by_name) != len(tools):
             raise ValueError("Tool names must be unique.")
         started = self.clock()
-        run = _Run(deadline=started + self.limits.deadline_seconds)
+        zone = plan.time_range.timezone if plan.time_range else timezone
+        run = _Run(
+            deadline=started + self.limits.deadline_seconds,
+            plan=plan,
+            cameras=cameras or {},
+            zone=ZoneInfo(zone) if zone else None,
+        )
+        if overview is not None and overview.items:
+            run.searched = True
+            run.add(overview.items)
         if ranked is not None:
             if ranked.query_id != query_id or ranked.plan != plan:
                 raise ValueError("Ranked results must belong to this query and plan.")
             run.searched = True
-            run.add(evidence_from_ranked(ranked, captions))
+            found = run.add(evidence_from_ranked(ranked, captions))
+            if ranked.count is not None:
+                run.plan_count = ranked.count
+                run.counts.append(CountFact(ranked.count, frozenset(c.id for c in found)))
 
         failure = None
         try:
-            status, text = self._loop(plan, by_name, ranked, run)
+            if run.plan_count == 0:  # SQL already answered; a model could only add doubt
+                status, text = AnswerStatus.NOT_FOUND, ""
+            else:
+                status, text = self._loop(plan, by_name, ranked, run)
         except _Failure as error:
-            failure = error.code
-            status = AnswerStatus.EVIDENCE_ONLY if run.evidence else AnswerStatus.FAILED
-            text = MESSAGES[status][plan.language]
+            if run.fallback is not None:
+                status, text = AnswerStatus.ANSWERED, run.fallback
+            else:
+                failure = error.code
+                status = AnswerStatus.EVIDENCE_ONLY if run.evidence else AnswerStatus.FAILED
 
-        cited = set(CITATION_MARKER.findall(text))
         evidence = list(run.evidence.values())
+        confidence = None
+        if status == AnswerStatus.ANSWERED:
+            confidence = self._confidence(plan, text, evidence)
+            if confidence is not None and confidence < self.calibration.abstain_below:
+                status, confidence = AnswerStatus.NOT_FOUND, None
+        if status != AnswerStatus.ANSWERED:
+            text = MESSAGES[status][plan.language]
+        elif overview is not None and overview.gaps:
+            text += "\n" + _gap_note(plan, overview.gaps, run.zone)
+        cited = set(CITATION_MARKER.findall(text))
         return Answer(
             producer_version=PRODUCER_VERSION,
             query_id=query_id,
@@ -203,6 +265,7 @@ class AnswerAgent:
             text=text,
             citations=[c for c in evidence if c.id in cited],
             other_evidence=[c for c in evidence if c.id not in cited],
+            confidence=confidence,
             failure=failure,
             tool_calls=run.trace,
             model=run.model,
@@ -210,12 +273,20 @@ class AnswerAgent:
             latency_ms=self._elapsed_ms(started),
         )
 
+    def _confidence(self, plan: QueryPlan, text: str, evidence: Sequence[Citation]) -> float | None:
+        # Counts come from SQL: retrieval scores say nothing about them.
+        if self.calibration is None or plan.question_type == QuestionType.COUNTING:
+            return None
+        ids = set(CITATION_MARKER.findall(text))
+        signals = Signals.of([c for c in evidence if c.id in ids])
+        return None if signals is None else self.calibration.confidence(signals)
+
     def _loop(
         self, plan: QueryPlan, tools: dict[str, Tool], ranked: RankedResults | None, run: _Run
     ) -> tuple[AnswerStatus, str]:
         messages = [
             ChatMessage("system", system_prompt()),
-            ChatMessage("user", _question_message(plan, ranked, list(run.evidence.values()))),
+            ChatMessage("user", _question_message(plan, ranked, run)),
         ]
         specs = [
             ToolSpec(tool.name, tool.description, tool.arguments.model_json_schema())
@@ -233,17 +304,22 @@ class AnswerAgent:
                     messages.append(ChatMessage("tool", content, tool_call_id=call.call_id))
                 continue
 
-            text = _normalize_markers(reply.text)
-            problem = _problem(text, run)
-            if problem is None:
-                if _abstains(text):
-                    return AnswerStatus.NOT_FOUND, MESSAGES[AnswerStatus.NOT_FOUND][plan.language]
-                return AnswerStatus.ANSWERED, text
+            text = tidy(reply.text)
+            if _abstains(text):
+                problems = _abstention_problems(run)
+                if not problems:
+                    return AnswerStatus.NOT_FOUND, ""
+            else:
+                checked = review(text, run.facts())
+                if not checked.problems:
+                    return AnswerStatus.ANSWERED, text
+                problems = checked.problems
+                run.fallback = checked.supported or run.fallback
             if corrections >= self.limits.max_corrections:
                 raise _Failure(AnswerFailure.INVALID_ANSWER)
             corrections += 1
             messages.append(ChatMessage("assistant", reply.text))
-            messages.append(ChatMessage("user", problem))
+            messages.append(ChatMessage("user", _correction(problems)))
 
     def _ask(
         self, messages: list[ChatMessage], specs: list[ToolSpec] | None, run: _Run
@@ -277,6 +353,11 @@ class AnswerAgent:
             if result is not None:
                 run.searched = True
                 citations = run.add(result.evidence)
+                if result.count is not None:
+                    run.counts.append(CountFact(result.count, frozenset(c.id for c in citations)))
+                if observation := result.content.get("observation"):
+                    for citation in citations:
+                        run.notes.setdefault(citation.id, []).append(str(observation))
         run.trace.append(
             ToolTrace(
                 name=call.name.strip() or "unnamed",
@@ -289,7 +370,7 @@ class AnswerAgent:
         )
         if result is None:
             return json.dumps({"error": error}, ensure_ascii=False)
-        return _tool_message(result, citations)
+        return _tool_message(result, citations, run)
 
     @staticmethod
     def _execute(
@@ -320,13 +401,18 @@ class AnswerAgent:
         return max(0, round((self.clock() - started) * 1000))
 
 
-def _evidence_view(citation: Citation) -> dict:
+def _evidence_view(citation: Citation, run: _Run) -> dict:
+    def local(moment: datetime) -> str:
+        # The database returns UTC; people and captions use the camera's clock.
+        return (moment.astimezone(run.zone) if run.zone else moment).isoformat(timespec="seconds")
+
     view = {
         "id": citation.id,
+        "camera": run.cameras.get(citation.clip.camera_id),
         "camera_id": str(citation.clip.camera_id),
         "video_id": str(citation.video_id),
-        "t_start_abs": citation.t_start_abs.isoformat(),
-        "t_end_abs": citation.t_end_abs.isoformat(),
+        "t_start_abs": local(citation.t_start_abs),
+        "t_end_abs": local(citation.t_end_abs),
         "score": None if citation.score is None else round(citation.score, 4),
         "caption": citation.caption,
         "verified": citation.verified,
@@ -334,9 +420,7 @@ def _evidence_view(citation: Citation) -> dict:
     return {key: value for key, value in view.items() if value is not None}
 
 
-def _question_message(
-    plan: QueryPlan, ranked: RankedResults | None, evidence: list[Citation]
-) -> str:
+def _question_message(plan: QueryPlan, ranked: RankedResults | None, run: _Run) -> str:
     message: dict = {
         "question": plan.question,
         "language": plan.language,
@@ -345,15 +429,15 @@ def _question_message(
             exclude_none=True,
             exclude={"question", "language", "schema_version", "producer_version"},
         ),
-        "evidence": [_evidence_view(c) for c in evidence],
+        "evidence": [_evidence_view(c, run) for c in run.evidence.values()],
     }
     if ranked is not None and ranked.count is not None:
         message["sql_count"] = ranked.count
     return json.dumps(message, ensure_ascii=False)
 
 
-def _tool_message(result: ToolResult, citations: list[Citation]) -> str:
-    message: dict = {"evidence": [_evidence_view(c) for c in citations]}
+def _tool_message(result: ToolResult, citations: list[Citation], run: _Run) -> str:
+    message: dict = {"evidence": [_evidence_view(c, run) for c in citations]}
     if result.content:
         message["result"] = result.content
     if result.count is not None:
@@ -371,27 +455,37 @@ def _tool_message(result: ToolResult, citations: list[Citation]) -> str:
     return text
 
 
-def _normalize_markers(text: str) -> str:
-    """Turn "[c1, c2]" into "[c1][c2]"."""
-    return _MARKER_GROUP.sub(
-        lambda match: "".join(f"[{cid}]" for cid in re.findall(r"c\d+", match.group(1))), text
-    ).strip()
-
-
 def _abstains(text: str) -> bool:
     return text.strip(" .`\"'*") == ABSTAIN
 
 
-def _problem(text: str, run: _Run) -> str | None:
-    """Explain to the model why its final text cannot be shown, or return None."""
-    if _abstains(text):
-        if run.searched:
-            return None
-        return f"No search has succeeded yet, so {ABSTAIN} is not justified. Search first."
-    cited = set(CITATION_MARKER.findall(text))
-    unknown = sorted(cited - {c.id for c in run.evidence.values()})
-    if unknown:
-        return f"These evidence ids do not exist: {unknown}. Cite only ids you were given."
-    if not cited:
-        return f"The answer cites no evidence. Cite ids such as [c1], or reply {ABSTAIN}."
-    return None
+def _abstention_problems(run: _Run) -> list[str]:
+    if not run.searched:
+        return [f"No search has succeeded yet, so {ABSTAIN} is not justified. Search first."]
+    if run.plan_count:
+        return [f"The event count is {run.plan_count}. State it and cite the clips."]
+    return []
+
+
+def _correction(problems: list[str]) -> str:
+    return (
+        "Your answer cannot be shown:\n- "
+        + "\n- ".join(problems[:8])
+        + f"\nWrite the whole answer again, or reply {ABSTAIN}."
+    )
+
+
+def _gap_note(
+    plan: QueryPlan, gaps: Sequence[tuple[datetime, datetime]], zone: tzinfo | None
+) -> str:
+    """Written by code, so the reader knows which part of the period was not summarized."""
+    period = plan.time_range
+    days = (period.t_end_abs - period.t_start_abs).total_seconds() > 86_400
+    form = "%d/%m %H:%M" if days else "%H:%M"
+    shown = [
+        " – ".join(moment.astimezone(zone).strftime(form) for moment in gap)
+        for gap in gaps[:MAX_GAPS_SHOWN]
+    ]
+    if len(gaps) > MAX_GAPS_SHOWN:
+        shown.append("…")
+    return GAP_NOTE[plan.language].format(", ".join(shown))

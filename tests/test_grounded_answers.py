@@ -1,0 +1,454 @@
+"""R11 checks: citations, values, language, abstention, confidence and long periods.
+
+Synthetic evidence and a scripted LLM. These tests measure the checker, not a model.
+"""
+
+import json
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+import pytest
+from test_agent_tools import ScriptedLLM, Summaries, ranged, summary, toolkit
+from test_answer_agent import FixtureSearch
+from test_hybrid_retrieval import CAM, REV, T0, VIDEO
+from test_indexing_outbox import make_job
+
+from recallcam_backend.query.agent import MESSAGES, AgentLimits, AnswerAgent
+from recallcam_backend.query.calibration import (
+    Calibration,
+    LabelledAnswer,
+    Signals,
+    calibration_error,
+    fit,
+)
+from recallcam_backend.query.faithfulness import CountFact, Facts, is_sensitive, review, tidy
+from recallcam_backend.query.retrieval import SearchScope
+from recallcam_backend.query.tools import PostgresSummaries, ToolResult
+from recallcam_shared.contracts.answer import AnswerFailure, AnswerStatus, Citation
+from recallcam_shared.contracts.enums import SummaryLevel
+from recallcam_shared.contracts.query import QueryPlan, RankedResults
+from recallcam_shared.database.models import Video
+from recallcam_shared.database.summaries import save_summary
+from recallcam_shared.inference.llm import LLMError, LLMErrorCode
+
+TUNIS = ZoneInfo("Africa/Tunis")
+QUERY = UUID(int=7)
+START = datetime(2026, 12, 17, 13, 23, 15, tzinfo=UTC)  # 14:23:15 in Tunis
+
+
+def clip(number=1, offset=0, caption="Two people talk near the desk.", **changes):
+    start = START + timedelta(seconds=offset)
+    end = start + timedelta(seconds=10)
+    data = dict(
+        id=f"c{number}",
+        video_id=VIDEO,
+        index_revision_id=REV,
+        t_start=100 + offset,
+        t_end=110 + offset,
+        t_start_abs=start,
+        t_end_abs=end,
+        clip=dict(
+            producer_version="test/1.0",
+            camera_id=CAM,
+            t_start_abs=start,
+            t_end_abs=end,
+            chunk_ids=[f"{VIDEO}-000001"],
+        ),
+        score=0.03,
+        found_by=["bm25"],
+        caption=caption,
+    )
+    return Citation.model_validate(data | changes)
+
+
+def make_plan(language="en", kind="Q1", **changes):
+    extra = {
+        "Q2": dict(aggregation="count", event_types=["ENTRY"]),
+        "Q3": dict(aggregation="summary"),
+        "Q6": dict(aggregation="exists"),
+    }.get(kind, {})
+    data = dict(
+        producer_version="test/0.1",
+        question="q",
+        language=language,
+        question_type=kind,
+        search_text="person",
+        time_range=dict(
+            t_start_abs="2026-12-17T14:00:00+01:00",
+            t_end_abs="2026-12-17T16:00:00+01:00",
+            timezone="Africa/Tunis",
+        ),
+    )
+    return QueryPlan.model_validate(data | extra | changes)
+
+
+def facts(plan=None, clips=None, **changes):
+    clips = clips or [clip(), clip(2, 60, "A person leaves at the gate.")]
+    data = dict(plan=plan or make_plan(), evidence={c.id: c for c in clips}, zone=TUNIS)
+    return Facts(**(data | changes))
+
+
+def problems(text, known=None):
+    return review(tidy(text), known or facts()).problems
+
+
+# --- accepted and rejected sentences ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("en", "Two people talk at 14:23:15 [c1]."),
+        ("en", "Two people talk at 2:23 p.m. [c1]. One leaves at 14:24 [c2]."),
+        ("en", "Two people talk. [c1] A person leaves. [c2]"),
+        ("en", "Yes. A person is at the gate [c2]."),
+        ("en", "- Two people talk [c1].\n- A person leaves [c2]."),
+        ("en", "1. Two people talk [c1].\n2. A person leaves [c2]."),
+        ("en", "Between 14:00 and 16:00, two people talk [c1, c2]."),
+        ("en", "After 14:00, a person leaves the gate [c2]."),
+        ("en", "On 17 December 2026 at 14:23, two people talk [c1]."),
+        ("en", "On December 17, two people talk [c1]."),
+        ("en", "Two people talk at 2026-12-17T14:23:15+01:00 [c1]."),
+        ("fr", "Deux personnes discutent à 14h23 [c1]."),
+        ("fr", "Oui. Le 17 décembre à 14 h 23, 2 personnes discutent [c1]."),
+        ("fr", "Une personne sort à 14:24:15 [c2]."),
+        ("fr", "Une personne sort à 2 h 24 de l'après-midi, en face de l'accueil [c2]."),
+        ("ar", "شخص يغادر في الساعة 2:24 مساءً [c2]."),
+        ("ar", "شخصان يتحدثان عند الساعة 14:23 [c1]."),
+        ("ar", "نعم. شخص متوجه نحو البوابة عند الساعة ١٤:٢٤ [c2]."),
+        ("ar", "شخص حامل حقيبة في 17 ديسمبر [c2]."),
+    ],
+)
+def test_supported_sentences_pass(language, text):
+    assert problems(text, facts(make_plan(language))) == []
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "reason"),
+    [
+        ("en", "Two people talk [c1]. One of them looks angry.", "No citation"),
+        ("en", "Two people talk [c9].", "Unknown evidence"),
+        ("en", "Two people talk [c1].Then another enters.", "No citation"),
+        ("en", "Two people talk yesterday [c1].", "yesterday"),
+        ("en", "The face of a person is visible [c1].", "Protected"),
+        ("fr", "Cinq personnes discutent à 14 h 23 de l'après-midi [c1].", "5"),
+        ("en", "Two people talk at 14:40 [c1].", "14:40"),
+        ("en", "Two people talk at 14:23:16 [c1].", "14:23:16"),
+        ("en", "Two people talk at 13:23 [c1].", "13:23"),
+        ("en", "Two people talk at 14:24 [c1].", "14:24"),  # true for c2, not for c1
+        ("en", "A person leaves at 14:00 [c2].", "14:00"),  # the period is not an observation
+        ("en", "A person leaves at 2 pm [c2].", "14:00"),
+        ("en", "Five people talk [c1].", "5"),
+        ("en", "Two people talk for 12 minutes [c1].", "12"),
+        ("en", "On 18 December two people talk [c1].", "18 december"),
+        ("en", "Nobody entered the room [c1].", "did not happen"),
+        ("en", "An Asian man talks [c1].", "Protected"),
+        ("en", f"Camera {CAM} shows two people [c1].", "identifiers"),
+        ("en", "Deux personnes sont dans la salle et discutent [c1].", "language 'en'"),
+        ("en", "شخصان يتحدثان [c1].", "language 'en'"),
+        ("fr", "Two people are at the desk with a bag [c1].", "language 'fr'"),
+        ("fr", "Trois personnes discutent [c1].", "3"),
+        ("fr", "Personne n'est entré [c1].", "did not happen"),
+        ("ar", "Two people talk [c1].", "language 'ar'"),
+        ("ar", "ثلاثة أشخاص يتحدثون [c1].", "3"),
+        ("ar", "لم يدخل أحد [c1].", "did not happen"),
+        ("ar", "امرأة محجبة تتحدث [c1].", "Protected"),
+    ],
+)
+def test_unsupported_sentences_are_reported(language, text, reason):
+    assert reason in " ".join(problems(text, facts(make_plan(language))))
+
+
+def test_inspection_result_can_support_or_contradict():
+    known = facts(notes={"c2": ["The person carries 3 boxes."]})
+    assert problems("A person leaves with 3 boxes [c2].", known) == []
+    rejected = facts(clips=[clip(verified=False)])
+    assert "Inspection" in problems("Two people talk [c1].", rejected)[0]
+
+
+def test_numbers_in_camera_names_are_labels():
+    known = facts(cameras={CAM: "Entrance 12"})
+    assert problems("Two people talk on Entrance 12 [c1].", known) == []
+    assert "12" in " ".join(problems("Two people talk with 12 bags [c1].", known))
+
+
+@pytest.mark.parametrize(
+    ("text", "sensitive"),
+    [
+        ("شخص متوجه إلى المدخل", False),
+        ("أشخاص مرتدين معاطف سوداء", False),
+        ("شخص يحمل حقيبة بيديه", False),
+        ("وجه الشخص واضح", True),
+        ("رجل مسلم", True),
+        ("A man in a black coat", False),
+        ("A black man", True),
+        ("Une femme voilée", True),
+    ],
+)
+def test_sensitive_filter_for_generated_text(text, sensitive):
+    assert is_sensitive(text) == sensitive
+
+
+# --- counts ----------------------------------------------------------------
+
+
+def counting(language="en", value=4, **changes):
+    counts = [CountFact(value, frozenset({"c1", "c2"}))]
+    return facts(make_plan(language, "Q2"), counts=counts, plan_count=value, **changes)
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("en", "There were 4 entries [c1][c2]."),
+        ("en", "Four entries were recorded [c1]."),
+        ("fr", "Il y a eu quatre entrées [c1]."),
+        ("ar", "تم تسجيل أربعة دخول [c1]."),
+        ("ar", "تم تسجيل ٤ حالات دخول [c1]."),
+    ],
+)
+def test_sql_count_is_accepted_in_three_languages(language, text):
+    assert problems(text, counting(language)) == []
+
+
+@pytest.mark.parametrize("text", ["There were 5 entries [c1].", "Two people entered [c1]."])
+def test_count_must_be_the_sql_one(text):
+    # "Two people" is in the caption of c1, but SQL counted four entries.
+    assert "State the event count: 4." in problems(text, counting())
+
+
+def test_count_belongs_to_its_own_clips():
+    known = facts(counts=[CountFact(7, frozenset({"c1"}))])
+    assert problems("There were 7 entries [c1].", known) == []
+    assert "7" in " ".join(problems("There were 7 entries [c2].", known))
+
+
+# --- agent -----------------------------------------------------------------
+
+
+def ranked(plan, count=None, score=0.03):
+    candidate = dict(
+        producer_version="test/0.1",
+        candidate_id=uuid4(),
+        rank=1,
+        **clip(score=score).model_dump(exclude={"id", "found_by", "caption"}),
+        found_by=[dict(retriever="bm25", rank=1, score=1.0)],
+    )
+    return RankedResults.model_validate(
+        dict(
+            producer_version="test/0.1",
+            query_id=QUERY,
+            plan=plan,
+            candidates=[candidate],
+            count=count,
+        )
+    )
+
+
+def ask(llm, plan=None, count=None, calibration=None, score=0.03, **options):
+    plan = plan or make_plan()
+    results = ranked(plan, count, score)
+    captions = {results.candidates[0].candidate_id: "Two people talk."}
+    agent = AnswerAgent(llm, calibration=calibration, limits=AgentLimits())
+    return agent.answer(QUERY, plan, (), results, captions, **options)
+
+
+def test_model_sees_the_camera_clock_and_name():
+    llm = ScriptedLLM("Two people talk at 14:23:15 [c1].")
+    assert ask(llm, cameras={CAM: "Entrance"}).status == AnswerStatus.ANSWERED
+    shown = json.loads(llm.seen[0][1].content)["evidence"][0]
+    assert shown["t_start_abs"] == "2026-12-17T14:23:15+01:00" and shown["camera"] == "Entrance"
+
+    llm = ScriptedLLM("Two people talk at 14:23 [c1].")
+    answer = ask(llm, make_plan(time_range=None), timezone="Africa/Tunis")
+    assert answer.status == AnswerStatus.ANSWERED
+
+
+def test_correction_lists_the_problems_and_is_used():
+    llm = ScriptedLLM("Two people talk at 15:59 [c1].", "Two people talk at 14:23 [c1].")
+    assert ask(llm).text == "Two people talk at 14:23 [c1]."
+    assert "15:59" in llm.seen[1][-1].content
+
+
+def test_uncited_sentence_is_removed_after_the_correction():
+    text = "Two people talk [c1]. They seem to be friends."
+    answer = ask(ScriptedLLM(text, text))
+    assert answer.status == AnswerStatus.ANSWERED and answer.text == "Two people talk [c1]."
+
+
+def test_false_value_is_never_published():
+    answer = ask(ScriptedLLM("They talk at 15:59 [c1].", "They talk at 15:58 [c1]."))
+    assert answer.status == AnswerStatus.EVIDENCE_ONLY
+    assert answer.failure == AnswerFailure.INVALID_ANSWER and len(answer.other_evidence) == 1
+
+
+def test_supported_part_survives_a_failed_correction():
+    class Failing(ScriptedLLM):
+        def chat(self, messages, **options):
+            if self.seen:
+                raise LLMError(LLMErrorCode.UNAVAILABLE, "down")
+            return super().chat(messages, **options)
+
+    answer = ask(Failing("Two people talk [c1]. They are friends."))
+    assert answer.status == AnswerStatus.ANSWERED and answer.text == "Two people talk [c1]."
+
+
+def test_zero_count_abstains_without_a_model_call():
+    llm = ScriptedLLM()
+    answer = ask(llm, make_plan("fr", "Q2"), count=0)
+    assert answer.status == AnswerStatus.NOT_FOUND and llm.seen == []
+    assert answer.text == MESSAGES[AnswerStatus.NOT_FOUND]["fr"]
+
+
+def test_known_count_cannot_be_answered_not_found():
+    llm = ScriptedLLM("NOT_FOUND", "There were 4 entries [c1].")
+    assert ask(llm, make_plan(kind="Q2"), count=4).status == AnswerStatus.ANSWERED
+    assert "count is 4" in llm.seen[1][-1].content
+
+
+def test_empty_reply_is_not_an_answer():
+    assert ask(ScriptedLLM("", " ")).status == AnswerStatus.EVIDENCE_ONLY
+
+
+# --- confidence ------------------------------------------------------------
+
+
+def labelled(n=60):
+    """Right answers come with higher scores; a few are deliberately mislabelled."""
+    return [
+        LabelledAnswer(
+            Signals(0.01 + 0.0005 * i, 1 + i % 3, i % 5 == 0), (i >= n // 2) ^ (i % 13 == 0)
+        )
+        for i in range(n)
+    ]
+
+
+def test_calibration_orders_answers_and_abstains_below_the_threshold(tmp_path):
+    samples = labelled()
+    model = fit(samples, version="t1", dataset="synthetic", ranker="rrf")
+    scores = [model.confidence(s.signals) for s in samples]
+    labels = [s.correct for s in samples]
+    assert scores[-1] > 0.6 > 0.4 > scores[0]
+    assert calibration_error(scores, labels) < 0.15
+    path = tmp_path / "calibration.json"
+    path.write_text(model.model_dump_json(), encoding="utf-8")
+    assert Calibration.load(path) == model
+
+    text = "Two people talk [c1]."
+    sure = ask(ScriptedLLM(text), calibration=model, score=0.04)
+    assert sure.status == AnswerStatus.ANSWERED and sure.confidence > model.abstain_below
+    unsure = ask(ScriptedLLM(text), calibration=model, score=0.005)
+    assert unsure.status == AnswerStatus.NOT_FOUND and unsure.confidence is None
+    assert len(unsure.other_evidence) == 1
+
+
+def test_confidence_stays_empty_without_calibration_or_for_counts():
+    assert ask(ScriptedLLM("Two people talk [c1].")).confidence is None
+    model = fit(labelled(), version="t1", dataset="synthetic", ranker="rrf")
+    answer = ask(
+        ScriptedLLM("There were 4 entries [c1]."),
+        make_plan(kind="Q2"),
+        count=4,
+        calibration=model,
+        score=0.001,
+    )
+    assert answer.status == AnswerStatus.ANSWERED and answer.confidence is None
+
+
+@pytest.mark.parametrize("samples", [labelled(10), [s for s in labelled(200) if s.correct]])
+def test_calibration_refuses_insufficient_data(samples):
+    with pytest.raises(ValueError, match="Calibration needs"):
+        fit(samples, version="t1", dataset="synthetic", ranker="rrf")
+
+
+# --- long periods ----------------------------------------------------------
+
+
+def hours(*starts, level="HOUR", length=3600):
+    return [summary(s, s + length, level, summary_id=UUID(int=1000 + s + length)) for s in starts]
+
+
+def long_plan(end, language="en"):
+    return ranged(0, end, question_type="Q3", aggregation="summary", language=language)
+
+
+def test_overview_starts_coarse_fills_finer_and_reports_gaps():
+    tens = hours(0, 3600, 7200, 7800, level="TEN_MINUTES", length=600)
+    kit = toolkit(long_plan(5 * 3600), summaries=Summaries(*hours(0, 3600), *tens))
+    overview = kit.overview()
+    assert [i.t_start for i in overview.items] == [0, 3600, 7200, 7800]
+    assert overview.gaps == ((T0 + timedelta(seconds=8400), T0 + timedelta(hours=5)),)
+
+
+def test_overview_goes_coarser_when_there_are_too_many_summaries():
+    tens = hours(*range(0, 7200, 240), level="TEN_MINUTES", length=240)
+    kit = toolkit(long_plan(7200), summaries=Summaries(*tens, *hours(0, 3600)))
+    assert [i.t_end - i.t_start for i in kit.overview().items] == [3600, 3600]
+
+
+def test_overview_is_only_for_period_summaries():
+    assert toolkit(summaries=Summaries(*hours(0))).overview() is None
+    assert toolkit(long_plan(7200)).overview() is None
+
+
+def test_agent_reads_the_overview_then_looks_closer():
+    tens = hours(3600, level="TEN_MINUTES", length=600)
+    kit = toolkit(long_plan(4 * 3600, "fr"), summaries=Summaries(*hours(0, 3600), *tens))
+    closer = {
+        "level": "TEN_MINUTES",
+        "t_start_abs": (T0 + timedelta(hours=1)).isoformat(),
+        "t_end_abs": (T0 + timedelta(hours=2)).isoformat(),
+    }
+    llm = ScriptedLLM(
+        ("get_summary", closer),
+        "Une personne est entrée vers 10:00 [c1].\nUne autre est sortie entre 11:00 et 11:10 [c3].",
+    )
+    answer = AnswerAgent(llm).answer(QUERY, kit.plan, kit.tools(), overview=kit.overview())
+    assert answer.status == AnswerStatus.ANSWERED
+    assert [c.id for c in answer.citations] == ["c1", "c3"]
+    assert answer.text.endswith("Aucun résumé n'est disponible pour : 12:00 – 14:00.")
+
+
+def test_without_any_summary_nothing_is_concluded():
+    kit = toolkit(long_plan(7200), summaries=Summaries())
+    llm = ScriptedLLM("NOT_FOUND", "NOT_FOUND")
+    answer = AnswerAgent(llm).answer(QUERY, kit.plan, (), overview=kit.overview())
+    assert answer.status == AnswerStatus.FAILED
+
+
+def test_observation_from_a_tool_supports_the_text():
+    tool = FixtureSearch(ToolResult({"observation": "3 boxes are visible."}, (clip(),)))
+    llm = ScriptedLLM(("search_chunks", {"text": "boxes"}), "Two people carry 3 boxes [c1].")
+    answer = AnswerAgent(llm).answer(QUERY, make_plan(), [tool])
+    assert answer.status == AnswerStatus.ANSWERED
+
+
+# --- PostgreSQL ------------------------------------------------------------
+
+
+def test_postgres_summaries_respect_the_scope(database):
+    _, video_id = make_job(database)
+    with database.begin() as session:
+        camera_id = session.get(Video, video_id).camera_id
+        stored = [
+            summary(start, start + 3600, level, summary_id=uuid4()).model_copy(
+                update=dict(
+                    video_id=video_id,
+                    camera_id=camera_id,
+                    child_chunk_ids=[f"{video_id}-000001"],
+                )
+            )
+            for start, level in ((3600, "HOUR"), (0, "HOUR"), (0, "DAY"))
+        ]
+        for item in stored:
+            save_summary(session, item)
+    store = PostgresSummaries(database)
+    scope = SearchScope(frozenset({camera_id}), frozenset({REV}))
+    assert [s.t_start for s in store.find(SummaryLevel.HOUR, scope)] == [0, 3600]
+    late = SearchScope(scope.camera_ids, scope.revision_ids, T0 + timedelta(hours=1), None)
+    assert [s.t_start for s in store.find(SummaryLevel.HOUR, late)] == [3600]
+    assert store.find(SummaryLevel.HOUR, SearchScope(frozenset(), scope.revision_ids)) == []
+    assert store.find(SummaryLevel.HOUR, SearchScope(scope.camera_ids, frozenset())) == []
+    assert store.get(REV, stored[0].summary_id) == stored[0]
+    assert store.get(uuid4(), stored[0].summary_id) is None

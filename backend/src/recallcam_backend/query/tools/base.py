@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -23,6 +24,14 @@ class ToolResult:
     content: dict[str, Any] = field(default_factory=dict)  # JSON-serializable
     evidence: tuple[EvidenceItem, ...] = ()  # best first
     count: int | None = None  # SQL-derived counts only
+
+
+@dataclass(frozen=True)
+class Overview:
+    """Summaries covering a long period, coarse first choice, in time order."""
+
+    items: tuple[EvidenceItem, ...]
+    gaps: tuple[tuple[datetime, datetime], ...] = ()  # parts of the period without a summary
 
 
 class Tool(Protocol):
