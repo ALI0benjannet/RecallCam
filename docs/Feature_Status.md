@@ -48,7 +48,7 @@ The [database models](../shared/src/recallcam_shared/database/models.py) and [mi
 
 ## Retrieval
 
-The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HTTP 501. The [agent loop and LLM client](Answer_Agent.md) exist but are not connected to it. The [tools](../backend/src/recallcam_backend/query/tools/) and [index adapters](../shared/src/recallcam_shared/indexes/) are placeholders. Live archive searches require P15 publication and R04 access checks.
+The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HTTP 501. The [agent loop and LLM client](Answer_Agent.md) exist but are not connected to it. The [agent tools](Agent_Tools.md) run on fixtures only. The [index adapters](../shared/src/recallcam_shared/indexes/) are placeholders. Live archive searches require P15 publication and R04 access checks.
 
 | ID | Owner | Feature and state | Can start | Live integration needs |
 | --- | --- | --- | --- | --- |
@@ -59,8 +59,8 @@ The [query route](../backend/src/recallcam_backend/routes/queries.py) returns HT
 | R05 | Boutheina | **Partial** · [routing, expansion, RRF, rerank hook and R01 output](Fusion_Ranking.md) | Tune weights in R16 ablations; plug a reranker | Real R03 retrievers (P09/P10/P13). Cross-camera extension needs P08 tracks (Ali). [17 Dec 2026 · synthetic tests passed](Fusion_Ranking.md#status) |
 | R06 | Gheith Mahmoud | **Planned** · baseline grounding | Smooth sample similarity scores | R01 moments, P06 timestamps, P10 embeddings and candidate windows from R05 |
 | R07 | Boutheina | **Partial** · [metrics, adapter and protocol](Trained_Grounding.md) | Train QD-DETR on QVHighlights/Charades-STA (Colab/Kaggle) with the [protocol](Trained_Grounding.md#protocol) | UCA data, R06 baseline on the same windows (Gheith Mahmoud), P06 chunk lookup for citations, hosting decision (Mohamed Elgheith). No benchmark result yet |
-| R08 | Ons | **Partial** · [LLM HTTP client, bounded tool loop and draft answer contract](Answer_Agent.md) | Streaming for R12; try a served model | Agree the [answer contract](Answer_Agent.md#to-agree-with-boutheina-r01) with Boutheina (R01), configured `LLM_MODEL_ID` and R09 tools. [17 Dec 2026 · mocked HTTP and fake-LLM tests passed](Answer_Agent.md#status) |
-| R09 | Ons | **Planned** · typed tools | Implement the [R08 tool port](../backend/src/recallcam_backend/query/tools/base.py) over the R03–R05 fixtures | R03–R05 authorized search, R06 moments, P12 summaries and R10 inspection for respective tools |
+| R08 | Ons | **Partial** · [LLM HTTP client, bounded tool loop and draft answer contract](Answer_Agent.md) | Streaming for R12; try a served model | Agree the [answer contract](Answer_Agent.md#to-agree-with-boutheina-r01) with Boutheina (R01), configured `LLM_MODEL_ID` and live data behind the [R09 tools](Agent_Tools.md). [17 Dec 2026 · mocked HTTP and fake-LLM tests passed](Answer_Agent.md#status) |
+| R09 | Ons | **Partial** · [five typed tools bound to the question and R04 access](Agent_Tools.md) | PostgreSQL caption and summary stores | Live R03–R05 search (P09/P10/P13), R06 or R07 moments, P11 captions, P12 summaries, R10 inspection and the P15 catalogue. [17 Dec 2026 · synthetic tests passed](Agent_Tools.md#status) |
 | R10 | Mohamed Elgheith | **Planned** · clip verification | Draft structured observations | P11 shared HTTP adapter and R03–R05 authorized candidate evidence |
 | R11 | Ons | **Planned** · answers and citations | Draft multilingual evidence and abstention cases | R08/R09 grounded results and counts, P12 for long-range answers |
 | R12 | Ons | **Planned** · [chat placeholder](../front/src/app/chat/page.tsx) | Prototype evidence cards and playback jumps with sample data | R01 evidence format, R08 stream and R11 cited answers |

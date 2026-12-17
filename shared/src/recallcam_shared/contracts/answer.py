@@ -52,7 +52,7 @@ class EvidenceItem(TimeRange):
     video_id: UUID
     index_revision_id: UUID
     clip: ClipReference
-    score: float = Field(ge=0)
+    score: float | None = Field(default=None, ge=0)  # None for direct lookups, not ranked
     found_by: list[Retriever] = Field(default_factory=list)
     verified: bool | None = None  # None until R10 inspection runs
     caption: NonEmptyStr | None = None

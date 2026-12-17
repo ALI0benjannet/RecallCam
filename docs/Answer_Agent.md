@@ -44,10 +44,10 @@ The deadline is checked between steps. A running tool is not interrupted, so eac
 ## To agree with Boutheina (R01)
 
 - The `Answer` / `Citation` shape, then freeze it with the query contracts.
-- `RankedCandidate` carries no caption. Without one, the model only sees times and scores for ranked results. Either R05 adds the caption or an R09 tool supplies it.
+- `RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) now adds it through `CaptionStore`, so R05 needs no change.
 
 ## Status
 
 - 17 December 2026 · [client](../tests/test_llm_client.py) and [loop](../tests/test_answer_agent.py) tests passed (51 tests, Python 3.12, outside Docker) with mocked HTTP responses, a scripted LLM and a fixture tool. Ruff and Black passed for the new files.
 - No real model has been called. Answer quality, tool-calling ability and latency are unknown.
-- Not yet: the R09 tools, the query route (still HTTP 501), streaming for R12, and the R11 checks for each sentence, counts and confidence (`confidence` stays empty).
+- The [R09 tools](Agent_Tools.md) exist with fixture dependencies. Not yet: the query route (still HTTP 501), streaming for R12, and the R11 checks for each sentence, counts and confidence (`confidence` stays empty).

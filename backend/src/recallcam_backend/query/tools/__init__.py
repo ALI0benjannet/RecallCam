@@ -1,8 +1,31 @@
-"""R09 tools: search_chunks, query_events, get_summary, ground_moment, inspect_clip.
+"""R09 tools: search_chunks, query_events, get_summary, ground_moment, inspect_clip."""
 
-Only the port used by the R08 loop exists; the tools themselves are not implemented.
-"""
+from recallcam_backend.query.tools.base import (
+    Tool,
+    ToolError,
+    ToolResult,
+    evidence_from_ranked,
+    evidence_key,
+)
+from recallcam_backend.query.tools.ports import (
+    CaptionStore,
+    ClipInspector,
+    Grounder,
+    Observation,
+    SummaryStore,
+)
+from recallcam_backend.query.tools.toolkit import Toolkit
 
-from recallcam_backend.query.tools.base import Tool, ToolError, ToolResult
-
-__all__ = ["Tool", "ToolError", "ToolResult"]
+__all__ = [
+    "CaptionStore",
+    "ClipInspector",
+    "Grounder",
+    "Observation",
+    "SummaryStore",
+    "Tool",
+    "ToolError",
+    "ToolResult",
+    "Toolkit",
+    "evidence_from_ranked",
+    "evidence_key",
+]
