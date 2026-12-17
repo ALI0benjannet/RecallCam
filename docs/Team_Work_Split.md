@@ -155,9 +155,9 @@ R14 can be developed against newly indexed uploaded recordings. It does not need
 4. Connect retrieval/grounding and the answer UI. Review evidence jumps, counts and unanswerable questions before reporting results.
 5. Expand to required camera-days, benchmarks and Stage 2 features. Measure quality, runtime and scaling.
 
-#<!-- pdf-page-break -->
+<!-- pdf-page-break -->
 
-## Collaboration and upkeep
+### Collaboration and upkeep
 
 Use feature branches and small reviews. Owners propose migrations and interface changes; Mohamed Elgheith coordinates shared files, migration order and integration. Ownership guides coordination without adding approval requirements for ordinary authorized work.
 
