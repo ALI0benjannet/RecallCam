@@ -1,6 +1,6 @@
 # Perception: detection, tracking and attributes (P08)
 
-Owner: Ali. Status: implemented and tested with an oracle detector and real FFmpeg decoding (see [Verification](#verification)). The YOLO adapter is written but has not run against real weights in this repository. The stage is not registered in `STAGES`; P09 events and activity selection consume its outputs next.
+Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). The stage is not registered in `STAGES`; P09 events and activity selection consume its outputs next.
 
 P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
 
@@ -21,7 +21,7 @@ Any object implementing `Detector.detect(frames) -> list[list[RawDetection]]` ca
 
 `YoloDetector` maps COCO classes to P01: person, bicycle, car, motorcycle, backpack, handbag and suitcase. Buses and trucks become `car`, because P01 has a single four-wheeled vehicle class. It runs with a low confidence threshold (0.1) so ByteTrack can use weak detections. It needs `bgr24` frames, the optional `perception` extra and a local weights file. `CV_DEVICE` selects `auto`, `cpu`, `cuda` or `mps`.
 
-**Licence decision pending.** Ultralytics is AGPL-3.0. The extra is declared in `pyproject.toml` but is not in `requirements-worker.lock` or the worker image. Adding it is a team decision (licence) and a P04 packaging change. A permissively licensed detector can replace the adapter without other changes.
+**Licence.** Ultralytics is AGPL-3.0; Mohamed Elgheith approved its use for this project on 18 December 2026. The extra is declared in `pyproject.toml` but is not yet in `requirements-worker.lock` or the worker image: packaging is a P04 change. Install it with the CPU PyTorch build pinned (`torch==2.16.0+cpu` as a constraint) or pip may replace it with a CUDA build, and swap `opencv-python` for `opencv-python-headless` in slim images. Disable Ultralytics usage analytics with `yolo settings sync=False`. A permissively licensed detector can still replace the adapter without other changes.
 
 ## Tracking
 
@@ -72,4 +72,9 @@ On resume, the stage reloads `state` from the last committed manifest and replay
 - Full local gate (`python scripts/check.py`): PASS, 834 passed and one pre-existing opt-in skip, with Ruff, Black, the 37-contract schema check, service checks and the production frontend build.
 - Engine throughput without the detector: 1,500 frames with 12 objects each in 7.2 s (208 frames/s, 42× real time at 5 FPS), in the backend container.
 
-Not yet verified: YOLO detection quality on real footage, CPU/GPU detector speed, colour accuracy under real lighting and the M2 acceptance targets (entry/exit count error ≤ 10 %, colour accuracy per colour and lighting). These need real weights and P05 annotated camera-days.
+- Real YOLO11n (`yolo11n.pt` v8.3.0 release, 5,613,764 bytes, SHA-256 `0ebbc80d…644ee1`; Ultralytics 8.4.248, torch 2.16.0+cpu) through the full stage, in a throwaway worker-image container. Clips were made from the two photos bundled with Ultralytics, with an 8-second pan so objects move:
+  - `bus.jpg`: two people tracked on all 40 frames without identity changes, the bus tracked as `car` for 8 s, one person leaving at 3 s and another entering at 5 s as the pan moves.
+  - `zidane.jpg`: two people on all 40 frames without identity changes, black trousers recognised (0.81, 0.68). Mixed shirt/jacket regions were correctly left unset.
+  - CPU speed including decoding: 4.5–8.1 frames/s, about real time at 5 FPS. A camera-day therefore needs a GPU or a smaller delivered resolution to finish well within its duration.
+
+Not yet verified: YOLO detection quality on real surveillance footage, CPU/GPU detector speed, colour accuracy under real lighting and the M2 acceptance targets (entry/exit count error ≤ 10 %, colour accuracy per colour and lighting). These need real weights and P05 annotated camera-days.
