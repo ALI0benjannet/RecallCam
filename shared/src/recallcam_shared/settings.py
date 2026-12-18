@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     vlm_max_output_tokens: int = Field(default=512, ge=64, le=4096)
     vlm_max_frames: int = Field(default=8, ge=1, le=64)
     vlm_max_image_bytes: int = Field(default=2_097_152, ge=1024, le=16_777_216)
+    inspection_max_original_bytes: int = Field(default=512 * 1024**2, ge=1024, le=100 * 1024**3)
+    inspection_max_edge: int = Field(default=480, ge=64, le=1920)
 
     llm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")

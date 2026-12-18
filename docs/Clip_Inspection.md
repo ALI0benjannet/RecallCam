@@ -1,8 +1,8 @@
 # R10 clip inspection
 
 Owner: Mohamed Elgheith. Status: partial. The standalone inspector and its R09
-compatibility are implemented. Live retrieval, private-storage frame loading and
-model-quality verification remain pending. No public inspection endpoint or live
+compatibility are implemented, with a [private-original frame source](Private_Frame_Loading.md).
+Live retrieval and model-quality verification remain pending. No public inspection endpoint or live
 tool registration is added by this feature.
 
 ## Purpose and boundary
@@ -70,7 +70,8 @@ decision or an empty successful search. There is no cache or repeated-frame benc
 
 The caller owns and closes a reusable `HttpVLMClient`. Existing `VLM_*` configuration
 controls protocol, URL, model, key, image limits, output tokens and retries. The current
-model ID remains `qwen/qwen3-vl-4b`. No new environment variables are required.
+model ID remains `qwen/qwen3-vl-4b`. Frame staging and resolution are configurable
+through the [private loader settings](Private_Frame_Loading.md#bounded-decoding).
 
 Frame loading receives the remaining budget. R10 subtracts time spent loading and
 validating frames before calling the VLM. The adapter accepts optional per-call
@@ -85,8 +86,9 @@ worker captioning need separate integration measurements.
 
 ## Handoff to Ons and Boutheina
 
-After R03–R05 supply real authorized candidates and a trusted private-storage frame
-adapter is available, Ons can provide an instance through the existing R09 dependency:
+After R03–R05 supply real authorized candidates, Ons can bind the
+[private frame adapter](Private_Frame_Loading.md#wiring-and-authorization) to the caller
+and plan, and provide an inspector through the existing R09 dependency:
 
 ```python
 inspector = VLMClipInspector(http_vlm_client, frame_source)
@@ -103,8 +105,9 @@ Missing live handoffs:
 
 - Boutheina, R03–R05: real retrieval adapters and authorized candidate evidence, backed
   by Gheith Mahmoud's P10/P13 indexes and P14 validation plus P15 activation.
-- Application integration: a trusted bounded frame source over the candidate's private
-  original or validated retained frames, preserving the revision and source timeline.
+- Application integration: the private-original frame source is implemented; bind it
+  to actual per-question callers/plans when registering live tools. Retained-frame
+  optimization is separate future work.
 - A reachable, permitted VLM service and actual inference/evaluation results.
 
 Until these exist, the query route remains unavailable and no fixture replaces live
@@ -116,7 +119,8 @@ Focused synthetic evidence and mocked HTTP tests cover both protocols, original-
 preservation, chronology and provenance, invalid output types/references, frame limits,
 foreign revisions, timestamp mismatches, invalid images, sensitive text, deadlines,
 provider failures and R09 revocation before/during inference. P11 regression checks
-also run. No real footage, model inference, live search or model benchmark was used.
+also run. No real footage, model inference, live search or model benchmark was used
+in those inspector checks; the real-footage loader follow-up is recorded separately.
 
 18 December 2026, on `feat/r10-clip-inspector` based on main `a93e860`:
 
@@ -129,6 +133,7 @@ also run. No real footage, model inference, live search or model benchmark was u
 - Changed documentation links resolve and `git diff --check` passes. No schema bundle,
   dependency, environment variable or migration changes were needed.
 
-These results validate component integration with fixtures. Live retrieval registration,
-private-storage frame loading, real inference, semantic accuracy and performance remain
-pending. The development database and loaded model were not used by these checks.
+These earlier results validate the inspector with fixtures. Private-original loading
+is covered by the [follow-up guide](Private_Frame_Loading.md). Live retrieval registration,
+real inference, semantic accuracy and performance remain pending. The development
+database and loaded model were not used by those checks.

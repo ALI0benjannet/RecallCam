@@ -8,7 +8,7 @@ Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_back
 | `query_events` | Event types or subjects the question left open, narrower cameras or period | R03 event store over P09 events (Ali) |
 | `get_summary` | Level, narrower cameras or period | P12 summaries (Ons) through `SummaryStore` |
 | `ground_moment` | A clip already found, text to locate | R06 (Gheith Mahmoud) or [R07](Trained_Grounding.md) (Boutheina) through `Grounder` |
-| `inspect_clip` | A clip already found, detail to check | [R10 inspector](Clip_Inspection.md) (Mohamed Elgheith) through `ClipInspector`; live frame source and retrieval pending |
+| `inspect_clip` | A clip already found, detail to check | [R10 inspector](Clip_Inspection.md) and [private frame source](Private_Frame_Loading.md) (Mohamed Elgheith); live retrieval/wiring pending |
 
 The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/query/tools/ports.py). `CaptionStore` adds P11 captions to the clips.
 
@@ -40,6 +40,7 @@ The [PostgreSQL catalogue callable](Index_Publication.md#catalogue-handoff-to-bo
 [R10](Clip_Inspection.md) provides an HTTP-backed implementation of the existing
 `ClipInspector` port over supplied candidate frames. R09 compatibility is checked
 with synthetic evidence and mocked HTTP. It is not registered in the live query route;
-real retrieval, a trusted private-storage frame adapter and model verification remain
-pending. Detailed inspection provenance is returned to the direct caller; R13 audit
+real retrieval, per-question wiring and model verification remain pending. The
+[private frame source](Private_Frame_Loading.md) rechecks publication/access, verifies
+the original and returns decoded timestamps. Detailed inspection provenance is returned to the direct caller; R13 audit
 persistence remains separate work.
