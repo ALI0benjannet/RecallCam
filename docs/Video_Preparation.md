@@ -2,7 +2,7 @@
 
 Owner: Gheith Mahmoud (P06). Code: [`preparation.py`](../worker/src/recallcam_worker/preparation.py) and the [prepare stage](../worker/src/recallcam_worker/stages/prepare.py). Contracts: P01 v1.0 [`VideoSource`, `Chunk` and `FrameReference`](../shared/src/recallcam_shared/contracts/preparation.py). No contract change.
 
-The stage reads the original recording, never the browser playback copy. It produces the recording timeline, **provisional** chunks and candidate frames in bounded batches. P09 (Ali) supplies the activity selection that finalizes chunk boundaries before dependent indexing.
+The stage reads the original recording, never the browser playback copy. It produces the recording timeline, **provisional** chunks and candidate frames in bounded batches, and streams frames at the CV sampling rate for perception (P08). P09 (Ali) supplies the activity selection that finalizes chunk boundaries before dependent indexing.
 
 ## What it produces
 
@@ -12,7 +12,7 @@ The stage reads the original recording, never the browser playback copy. It prod
 | Timeline | `t` is seconds from the container start. `t_abs = recording_start + t`. Intervals are half-open. |
 | Chunks | Fixed-length baseline from the job's `ProcessingConfig`: `chunk_duration_seconds` with `chunk_overlap_seconds`, so 10 s chunks start every 8 s. The last chunk is truncated to the recording. `chunk_id` is `{video_id}-{index:06d}`, `boundary_status` is `provisional`. |
 | Candidate frames | One per `candidate_keyframe_interval_seconds` on a grid from 0 s. Each frame is the **first decoded frame at or after** its grid time. A grid time without a decodable frame before the end is not planned. Targets before a late video-stream start are skipped. |
-| Frame IDs | UUIDv5 of revision, video, interval and grid index. A resumed or repeated job recomputes the same IDs. Overlapping chunks share their common frames, which are decoded once. |
+| Frame IDs | UUIDv5 of revision, video and the target instant in microseconds: the ID of "the first decoded frame at or after this time". A resumed or repeated job recomputes the same IDs. Overlapping chunks share their common frames, which are decoded once. A CV frame and a candidate frame at the same instant share one ID. |
 | Frame images | JPEG at `videos/{video_id}/indexes/{revision}/frames/{frame_id}.jpg`. |
 | Batch manifests | JSON at `videos/{video_id}/indexes/{revision}/prepare/{batch:06d}.json`, with the source, the batch's frames and the chunks whose last candidate frame is in this batch. Use `load_manifest` to read them back as validated P01 records. |
 
@@ -26,6 +26,27 @@ Each batch is one FFmpeg run. It seeks accurately to the batch, decodes the span
 
 `source_frame_index` is nominal (`round(t × average rate)`): exact for constant-rate originals. Variable-rate originals with gaps longer than one frame period fail explicitly instead of receiving shifted timestamps.
 
+## CV frame stream for perception (P08)
+
+`plan_cv_batches` and `iter_cv_frames` give Ali's perception stage the frames at `ProcessingConfig.cv_fps` (5 FPS initially) **without storing them**. At 5 FPS an eight-hour camera-day is 144,000 frames.
+
+```python
+batches = plan_cv_batches(source, video_start=info.relative_video_start,
+                          cv_fps=config.cv_fps, frames_per_batch=150)
+for batch in batches[resume_from:]:
+    for frame in iter_cv_frames(original, source, batch, settings, cv_fps=config.cv_fps,
+                                timeout_seconds=600, scale_width=None, pixel_format="bgr24"):
+        frame.reference   # P01 FrameReference: frame_id, t, t_abs, original width/height
+        frame.image       # packed bytes, frame.width x frame.height, rgb24 / bgr24 / gray
+    writer.save(batch.index, ...)   # P08 owns its checkpoint and outputs
+```
+
+- **Slots.** Slot `k` covers `[k / cv_fps, (k + 1) / cv_fps)`. Each slot yields the first decoded frame in it, with ID `frame_id(source, k / cv_fps)`. Batches are slot-aligned, so a resumed batch reproduces the same frames and IDs.
+- **Shared IDs.** With the default settings and a source at or above the CV rate, every candidate keyframe (2 s grid) is also a CV frame, with the same `frame_id`. Detections and tracks can cite the stored JPEG of those frames directly.
+- **Viewpoint.** `scale_width` reduces the delivered image (even dimensions, aspect kept). `FrameReference.width/height` stay those of the original, because P01 boxes are normalized to the original viewpoint.
+- **Checks.** Timestamps come from FFmpeg `showinfo`. For a source at or above the CV rate each frame must start its slot within one source frame period, and every expected slot must be present. A source slower than the CV rate yields each of its frames once and leaves empty slots. Failures, timeouts and early consumer exits stop and reap the FFmpeg process.
+- **Indicative speed.** On a 2-minute 1280×720 H.264 test pattern (16 CPU threads in the container), the stream ran at 27× real time at full size and 30× at 640 px wide; candidate JPEG extraction ran at 101×. These are not measurements on real footage or the reference machine.
+
 ## Checkpoints
 
 The stage follows the [P03 rules](Worker_Orchestration.md#connecting-a-stage). For each batch it uploads the images, then the manifest, then calls `writer.save` with cumulative frames, the known total and unit `frames`. On resume it recomputes the plan, skips committed batches and rewrites only the remaining ones under the same keys.
@@ -38,6 +59,7 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 - **Proposal: PostgreSQL tables for chunks and frames.** Today the durable P06 outputs are the object-storage manifests referenced by P03 checkpoints. The specification keeps pipeline records in PostgreSQL. I propose `chunks` and `frames` tables keyed by revision and ID, written through the checkpoint `persist` callback, in a migration ordered by Mohamed Elgheith.
 - **Proposal: `frames_per_batch` in `ProcessingConfig`.** Today it is a stage parameter. Adding it to the effective settings changes the P01 contract, so it needs Mohamed Elgheith's approval and a schema bump.
 - **Final boundaries.** Adaptive chunking and static-period merging wait for P09 activity selection (Ali).
+- **CV stream integration.** P08 (Ali) decides the batch size, resolution and pixel format, and owns the perception checkpoints that use the stream.
 - **Frame rate for R06.** The baseline grounding in the specification uses per-second frame embeddings. The default 2 s candidate grid is coarser; the R06 sampling choice must be agreed with Boutheina (R07 shares the contract).
 
 ## Status

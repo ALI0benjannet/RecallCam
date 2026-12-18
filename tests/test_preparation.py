@@ -27,7 +27,10 @@ from recallcam_worker.preparation import (
     Recording,
     describe_source,
     extract_frames,
+    frame_id,
     frame_reference,
+    iter_cv_frames,
+    plan_cv_batches,
     plan_preparation,
 )
 from recallcam_worker.stages.prepare import PrepareStage, StoredRecording, load_manifest
@@ -247,6 +250,16 @@ def test_missing_frames_fail_explicitly(tmp_path):
 
 
 @needs_ffmpeg
+def test_reused_output_folder_is_rejected(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=4)
+    frame = [PlannedFrame(0, 0.0, UUID(int=1))]
+    out = tmp_path / "out"
+    extract_frames(clip, frame, 25, out, settings(tmp_path), timeout_seconds=60)
+    with pytest.raises(PreparationError, match="empty output folder"):
+        extract_frames(clip, frame, 25, out, settings(tmp_path), timeout_seconds=60)
+
+
+@needs_ffmpeg
 def test_undecodable_original_fails_safely(tmp_path):
     broken = tmp_path / "broken.mp4"
     broken.write_bytes(b"\x00" * 4096)
@@ -357,3 +370,142 @@ def test_stage_checkpoints_frames_and_manifests_then_resumes(tmp_path):
     # Stable identifiers: the replayed batch rewrites the same keys, nothing new appears.
     assert storage.objects.keys() == before.keys()
     assert storage.objects[writer.saved[1][1]] == before[writer.saved[1][1]]
+
+
+# --- CV sampling stream for P08 ----------------------------------------------------
+
+
+def test_cv_batches_are_slot_aligned_and_bounded():
+    batches = plan_cv_batches(source(duration=12), video_start=0, cv_fps=5, frames_per_batch=25)
+    assert [(b.first_slot, b.t_start, b.t_end, b.expected) for b in batches] == [
+        (0, 0, 5, 25),
+        (25, 5, 10, 25),
+        (50, 10, 12, 10),
+    ]
+    late = plan_cv_batches(source(duration=12), video_start=0.3, cv_fps=5, frames_per_batch=25)
+    assert late[0].first_slot == 2 and late[0].t_start == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"cv_fps": 0}, "must be positive"),
+        ({"frames_per_batch": 0}, "at least one frame"),
+        ({"video_start": 30}, "outside the recording duration"),
+    ],
+)
+def test_invalid_cv_settings_are_rejected(options, message):
+    arguments = {"video_start": 0, "cv_fps": 5, "frames_per_batch": 10} | options
+    with pytest.raises(PreparationError, match=message):
+        plan_cv_batches(source(), **arguments)
+
+
+def test_cv_and_candidate_frames_share_ids_at_common_instants():
+    candidates = {f.target: f.frame_id for f in plan().frames}
+    assert all(frame_id(source(), slot / 5) == candidates[slot / 5] for slot in range(0, 95, 10))
+
+
+def reference_raw(clip: Path, index: int, size: str | None = None) -> bytes:
+    scale = f",scale={size}" if size else ""
+    return subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-i", str(clip), "-vf", f"select=eq(n\\,{index}){scale}",
+            "-frames:v", "1", "-fps_mode", "passthrough", "-f", "rawvideo",
+            "-pix_fmt", "rgb24", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout  # fmt: skip
+
+
+def clip_source(clip: Path, tmp_path) -> VideoSource:
+    info = probe_video(clip, settings(tmp_path))
+    return describe_source(Recording(VIDEO, CAMERA, REVISION, START, SOURCE_REF), info)
+
+
+def stream(clip, src, tmp_path, *, cv_fps=5, batch=7, **options):
+    frames = []
+    for item in plan_cv_batches(src, video_start=0, cv_fps=cv_fps, frames_per_batch=batch):
+        frames += iter_cv_frames(
+            clip, src, item, settings(tmp_path), cv_fps=cv_fps, timeout_seconds=60, **options
+        )
+    return frames
+
+
+@needs_ffmpeg
+def test_cv_stream_covers_every_slot_once_and_matches_a_full_decode(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=12)
+    src = clip_source(clip, tmp_path)
+    frames = stream(clip, src, tmp_path)  # 7-frame batches cross keyframes and chunk edges
+    assert [f.reference.t for f in frames] == [pytest.approx(k / 5, abs=1e-3) for k in range(60)]
+    assert len({f.reference.frame_id for f in frames}) == 60
+    candidates = {f.frame_id for f in plan(src).frames}
+    assert candidates <= {f.reference.frame_id for f in frames}
+    for item in frames[::11]:
+        index = round(item.reference.t * 25)
+        assert item.reference.source_frame_index == index
+        assert (item.width, item.height, len(item.image)) == (160, 90, 160 * 90 * 3)
+        assert item.image == reference_raw(clip, index)
+        assert FrameReference.model_validate_json(item.reference.model_dump_json())
+
+
+@needs_ffmpeg
+def test_cv_stream_on_a_non_integer_rate_takes_the_first_frame_of_each_slot(tmp_path):
+    clip = make_clip(tmp_path / "ntsc.avi", rate="30000/1001", seconds=5, codec="mpeg4")
+    src = clip_source(clip, tmp_path)
+    frames = stream(clip, src, tmp_path, batch=10)
+    period = 1001 / 30000
+    assert len(frames) == sum(b.expected for b in plan_cv_batches(
+        src, video_start=0, cv_fps=5, frames_per_batch=10))  # fmt: skip
+    for k, item in enumerate(frames):
+        assert k / 5 - 1e-3 <= item.reference.t < k / 5 + period
+
+
+@needs_ffmpeg
+def test_cv_stream_on_a_slower_source_yields_each_frame_once(tmp_path):
+    clip = make_clip(tmp_path / "slow.mp4", rate="4", seconds=5)
+    src = clip_source(clip, tmp_path)
+    frames = stream(clip, src, tmp_path, batch=8)
+    assert [f.reference.t for f in frames] == [pytest.approx(i / 4, abs=1e-3) for i in range(20)]
+    assert len({f.reference.frame_id for f in frames}) == 20
+
+
+@needs_ffmpeg
+def test_cv_stream_can_downscale_and_keeps_the_original_viewpoint(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=2)
+    src = clip_source(clip, tmp_path)
+    frames = stream(clip, src, tmp_path, batch=10, scale_width=80)
+    assert {(f.width, f.height) for f in frames} == {(80, 46)}
+    assert {(f.reference.width, f.reference.height) for f in frames} == {(160, 90)}
+    assert frames[3].image == reference_raw(clip, 15, "80:46")
+    gray = stream(clip, src, tmp_path, batch=10, pixel_format="gray")
+    assert len(gray[0].image) == 160 * 90
+
+
+@needs_ffmpeg
+def test_cv_stream_reports_missing_and_undecodable_frames(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=4)
+    longer = clip_source(clip, tmp_path).model_copy(update={"duration_seconds": 8.0})
+    batch = plan_cv_batches(longer, video_start=0, cv_fps=5, frames_per_batch=40)[0]
+    with pytest.raises(PreparationError, match="Decoded 20 of 40 CV frames"):
+        list(iter_cv_frames(clip, longer, batch, settings(tmp_path), cv_fps=5,
+                            timeout_seconds=60))  # fmt: skip
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"\x00" * 4096)
+    with pytest.raises(PreparationError, match="could not decode") as error:
+        list(iter_cv_frames(broken, longer, batch, settings(tmp_path), cv_fps=5,
+                            timeout_seconds=60))  # fmt: skip
+    assert str(tmp_path) not in str(error.value)
+    with pytest.raises(PreparationError, match="pixel format"):
+        next(iter_cv_frames(clip, longer, batch, settings(tmp_path), cv_fps=5,
+                            timeout_seconds=60, pixel_format="yuv420p"))  # fmt: skip
+
+
+@needs_ffmpeg
+def test_cv_stream_stops_ffmpeg_when_the_consumer_stops_early(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=12)
+    src = clip_source(clip, tmp_path)
+    batch = plan_cv_batches(src, video_start=0, cv_fps=5, frames_per_batch=60)[0]
+    frames = iter_cv_frames(clip, src, batch, settings(tmp_path), cv_fps=5, timeout_seconds=60)
+    assert next(frames).reference.t == 0
+    frames.close()  # runs the generator cleanup: FFmpeg is killed and reaped

@@ -7,9 +7,11 @@ Final chunk boundaries are agreed later with P09 activity selection.
 """
 
 import math
+import queue
 import re
 import subprocess
-from collections.abc import Sequence
+import threading
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,7 +23,7 @@ from recallcam_shared.media import MEDIA_DEMUXERS, MediaInfo
 from recallcam_shared.settings import Settings
 
 PRODUCER = "p06-prepare/0.1"
-FRAME_NAMESPACE = uuid5(NAMESPACE_URL, "recallcam:p06:candidate-frame")
+FRAME_NAMESPACE = uuid5(NAMESPACE_URL, "recallcam:p06:frame")
 # Float tolerance for grid arithmetic; far below one frame period at any real rate.
 EPSILON = 1e-6
 MAX_DIAGNOSTIC_BYTES = 4 * 1024**2
@@ -81,8 +83,13 @@ def describe_source(recording: Recording, info: MediaInfo) -> VideoSource:
     )
 
 
-def frame_id(source: VideoSource, grid_index: int, interval: float) -> UUID:
-    key = f"{source.index_revision_id}/{source.video_id}/{interval:.6f}/{grid_index}"
+def frame_id(source: VideoSource, target: float) -> UUID:
+    """Identity of "the first decoded frame at or after `target`" in this revision.
+
+    Keyed by the target instant, so the candidate-frame grid and the CV sampling grid
+    give the same ID to the same source frame whenever their targets coincide.
+    """
+    key = f"{source.index_revision_id}/{source.video_id}/{round(target * 1_000_000)}"
     return uuid5(FRAME_NAMESPACE, key)
 
 
@@ -129,9 +136,7 @@ def plan_preparation(
     frames: list[PlannedFrame] = []
     grid_index = math.ceil(video_start / keyframe_interval - EPSILON)
     while (target := grid_index * keyframe_interval) + period <= duration + EPSILON:
-        frames.append(
-            PlannedFrame(grid_index, target, frame_id(source, grid_index, keyframe_interval))
-        )
+        frames.append(PlannedFrame(grid_index, target, frame_id(source, target)))
         grid_index += 1
     if not frames:
         raise PreparationError("The recording is too short to sample a candidate frame.")
@@ -213,6 +218,8 @@ def extract_frames(
         for f in frames
     )
     destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.glob("frame_*")):
+        raise PreparationError("Each frame batch needs an empty output folder.")
     pattern = destination / f"frame_%06d.{image_format}"
     command = [
         settings.ffmpeg_binary,
@@ -307,3 +314,215 @@ def frame_reference(source: VideoSource, decoded: DecodedFrame) -> FrameReferenc
         # Nominal index from the average rate; exact for constant-rate originals.
         source_frame_index=round(decoded.t * source.frame_rate),
     )
+
+
+# --- CV sampling stream (P08 input) ---------------------------------------------------
+#
+# Perception reads frames at `cv_fps` (5 FPS initially) without storing them. Slot k
+# covers [k / cv_fps, (k + 1) / cv_fps); each slot yields the first decoded frame in it,
+# identified with `frame_id(source, k / cv_fps)`. When the source rate is at least the
+# CV rate this is the first frame at or after the slot start, so a CV frame and a
+# candidate keyframe at the same instant share one ID.
+
+PIXEL_BYTES = {"rgb24": 3, "bgr24": 3, "gray": 1}
+
+
+@dataclass(frozen=True)
+class CVBatch:
+    index: int
+    first_slot: int
+    t_start: float  # slot-aligned seek position
+    t_end: float  # exclusive
+    expected: int  # slots with a decodable frame for a source at or above the CV rate
+
+
+@dataclass(frozen=True)
+class CVFrame:
+    reference: FrameReference  # original viewpoint dimensions; not stored
+    image: bytes  # packed rows, `pixel_format`, `width` x `height`
+    width: int
+    height: int
+    pixel_format: str
+
+
+def plan_cv_batches(
+    source: VideoSource, *, video_start: float, cv_fps: float, frames_per_batch: int
+) -> tuple[CVBatch, ...]:
+    if cv_fps <= 0:
+        raise PreparationError("The CV sampling rate must be positive.")
+    if frames_per_batch < 1:
+        raise PreparationError("A CV batch needs at least one frame.")
+    duration, period = source.duration_seconds, 1 / source.frame_rate
+    if not 0 <= video_start < duration:
+        raise PreparationError("The video stream starts outside the recording duration.")
+    batches, slot = [], math.ceil(video_start * cv_fps - EPSILON)
+    while (start := slot / cv_fps) + period <= duration + EPSILON:
+        end = min((slot + frames_per_batch) / cv_fps, duration)
+        expected = sum(
+            1
+            for k in range(slot, slot + frames_per_batch)
+            if k / cv_fps < end - EPSILON and k / cv_fps + period <= duration + EPSILON
+        )
+        batches.append(CVBatch(len(batches), slot, start, end, expected))
+        slot += frames_per_batch
+    if not batches:
+        raise PreparationError("The recording is too short to sample a CV frame.")
+    return tuple(batches)
+
+
+def _output_size(source: VideoSource, scale_width: int | None) -> tuple[int, int]:
+    if scale_width is None or scale_width >= source.width:
+        return source.width, source.height
+    if scale_width < 2:
+        raise PreparationError("The CV frame width must be at least 2 pixels.")
+    width = scale_width - scale_width % 2
+    height = max(2, int(source.height * width / source.width / 2 + 0.5) * 2)
+    return width, height
+
+
+def iter_cv_frames(
+    original: Path,
+    source: VideoSource,
+    batch: CVBatch,
+    settings: Settings,
+    *,
+    cv_fps: float,
+    timeout_seconds: float,
+    scale_width: int | None = None,
+    pixel_format: str = "rgb24",
+) -> Iterator[CVFrame]:
+    """Stream one batch of CV frames from a single FFmpeg process, in time order."""
+    if pixel_format not in PIXEL_BYTES:
+        raise PreparationError(f"Unsupported CV pixel format: {pixel_format}.")
+    width, height = _output_size(source, scale_width)
+    frame_bytes = width * height * PIXEL_BYTES[pixel_format]
+    source_period, slot_eps = 1 / source.frame_rate, 1e-4
+    span = batch.t_end - batch.t_start
+    chooser = (
+        f"lt(t,{span - slot_eps:.6f})*(isnan(prev_selected_t)+"
+        f"gt(floor(t*{cv_fps}+{slot_eps}),floor(prev_selected_t*{cv_fps}+{slot_eps})))"
+    )
+    filters = f"select='{chooser}',showinfo"
+    if (width, height) != (source.width, source.height):
+        filters += f",scale={width}:{height}"
+    command = [
+        settings.ffmpeg_binary,
+        "-nostdin",
+        "-hide_banner",
+        "-nostats",
+        "-v",
+        "info",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        MEDIA_DEMUXERS,
+        "-ss",
+        f"{batch.t_start:.6f}",
+        "-i",
+        str(original),
+        "-t",
+        f"{span + 2 * source_period:.6f}",
+        "-map",
+        "0:v:0",
+        "-an",
+        "-vf",
+        filters,
+        "-fps_mode",
+        "passthrough",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        pixel_format,
+        "pipe:1",
+    ]
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError as error:
+        raise PreparationError("FFmpeg is unavailable. Rebuild the Python image.") from error
+    times: queue.Queue[float | None] = queue.Queue()
+    timed_out = threading.Event()
+
+    def read_times() -> None:
+        assert process.stderr is not None
+        try:
+            for line in process.stderr:
+                match = _SHOWINFO.search(line)
+                if match:
+                    times.put(float(match.group(2)))
+        except (OSError, ValueError):
+            pass
+        finally:
+            times.put(None)
+
+    def expire() -> None:
+        timed_out.set()
+        process.kill()
+
+    reader = threading.Thread(target=read_times, name="ffmpeg-showinfo", daemon=True)
+    watchdog = threading.Timer(timeout_seconds, expire)
+    reader.start()
+    watchdog.start()
+    delivered, last_slot = 0, batch.first_slot - 1
+    try:
+        assert process.stdout is not None
+        while image := process.stdout.read(frame_bytes):
+            if len(image) != frame_bytes:
+                raise PreparationError("FFmpeg ended inside a CV frame.")
+            relative = times.get(timeout=max(1.0, timeout_seconds))
+            if relative is None:
+                raise PreparationError("CV frame timing is unavailable from FFmpeg.")
+            t = round(batch.t_start + relative, 6)
+            slot = batch.first_slot + math.floor(relative * cv_fps + slot_eps)
+            target = slot / cv_fps
+            regular = regular_source(source, cv_fps)
+            if (
+                slot <= last_slot
+                or t < target - 1e-3
+                or (regular and t >= target + source_period - 1e-4)
+            ):
+                raise PreparationError(
+                    f"CV frame for {target:.3f}s decoded at {t:.3f}s; frame timing is irregular."
+                )
+            last_slot = slot
+            delivered += 1
+            yield CVFrame(
+                FrameReference(
+                    producer_version=PRODUCER,
+                    video_id=source.video_id,
+                    camera_id=source.camera_id,
+                    index_revision_id=source.index_revision_id,
+                    frame_id=frame_id(source, target),
+                    t=t,
+                    t_abs=_absolute(source, t),
+                    width=source.width,
+                    height=source.height,
+                    source_frame_index=round(t * source.frame_rate),
+                ),
+                image,
+                width,
+                height,
+                pixel_format,
+            )
+        code = process.wait()
+        if timed_out.is_set():
+            raise PreparationError("CV frame extraction exceeded its time limit.")
+        if code != 0:
+            raise PreparationError("FFmpeg could not decode the CV frames of the original.")
+        if delivered == 0 or (regular_source(source, cv_fps) and delivered != batch.expected):
+            raise PreparationError(
+                f"Decoded {delivered} of {batch.expected} CV frames; "
+                "the original is damaged or its frame timing is irregular."
+            )
+    finally:
+        watchdog.cancel()
+        if process.poll() is None:
+            process.kill()  # also when the consumer stops iterating early
+        process.wait()
+        for stream in (process.stdout, process.stderr):
+            if stream:
+                stream.close()
+        reader.join()
+
+
+def regular_source(source: VideoSource, cv_fps: float) -> bool:
+    return source.frame_rate >= cv_fps - EPSILON
