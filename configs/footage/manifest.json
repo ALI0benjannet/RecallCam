@@ -1,0 +1,33 @@
+{
+  "manifest_version": "1.0",
+  "datasets": [
+    {
+      "dataset": "ucf-crime",
+      "name": "UCF-Crime videos",
+      "url": "https://www.crcv.ucf.edu/projects/real-world/",
+      "licence": "None stated on the project page",
+      "terms": "Research use. Ask the authors or the supervisor before any use beyond research. Never redistribute the videos or camera-days built from them.",
+      "redistribution_allowed": false,
+      "checked_on": "2026-12-17 (docs/SurvQA.md on feat/r15-survqa)"
+    },
+    {
+      "dataset": "uca",
+      "name": "UCA: UCF-Crime Annotation (Yuan et al.)",
+      "url": "https://github.com/Xuange923/Surveillance-Video-Understanding",
+      "licence": "Apache-2.0 (stated in the README; no LICENSE file in the repository)",
+      "terms": "Exclusively for academic and research purposes. Keep the notices. Timestamps in seconds, keyed by UCF-Crime clip name.",
+      "redistribution_allowed": false,
+      "checked_on": "2026-12-18"
+    },
+    {
+      "dataset": "citic-mtmc",
+      "name": "CITIC-MTMC",
+      "url": "https://doi.org/10.5281/zenodo.17512043",
+      "licence": "CC BY-NC-SA 4.0",
+      "terms": "Non-commercial, with attribution. Shared adaptations keep the same licence.",
+      "redistribution_allowed": true,
+      "checked_on": "2026-12-17 (docs/SurvQA.md on feat/r15-survqa)"
+    }
+  ],
+  "sources": []
+}
