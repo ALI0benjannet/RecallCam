@@ -50,4 +50,6 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 - missing and undecodable frames;
 - the stage over the P03 writer interface with fake storage, including resume after a checkpoint.
 
+The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 578 tests, 37 contracts, migrations, service checks and cleanup.
+
 The clips are FFmpeg test patterns. No real footage, object storage, PostgreSQL job, ingestion throughput (≥ 10× real time in M1) or camera-day was tested.
