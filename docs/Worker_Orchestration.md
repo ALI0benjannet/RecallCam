@@ -28,3 +28,7 @@ The page polls `GET /api/jobs` every five seconds. Its `consumer` field reads a 
 On 17 December 2026 the [integration suite](../tests/test_indexing_worker.py) ran against disposable PostgreSQL and Redis. It covers lock contention, FIFO repair, lease expiry, resume, stale writes, atomic rollback, deletion, mismatched camera and checkpoint revisions, validation and publication gates. Stage handlers and publication are synthetic. Use the [test database instructions](Indexing_Queue.md#verification) with an empty database separate from any manual or browser tests.
 
 A headless Chrome check exercised the production Next.js build, real FastAPI routes, the worker dispatch and consumer loops, PostgreSQL and Redis. It used a test administrator, two synthetic ready recordings and a simulated object storage check. Both jobs reached **Waiting** in order. Clearing the stopped consumer's heartbeat changed the banner on the next poll. The full Compose stack, real uploads, model inference and index publication were outside this check.
+
+## P15 foundation
+
+[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback once live P14 validation and external index cleanup are implemented. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.

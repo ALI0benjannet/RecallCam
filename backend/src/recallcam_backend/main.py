@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from recallcam_backend.middleware import AuthenticationMiddleware, RoleMiddleware
+from recallcam_backend.query.catalogue import PostgresCatalogue
 from recallcam_backend.routes import (
     audit,
     auth,
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         engine = create_database_engine(settings)
         app.state.session_factory = create_session_factory(engine)
+        app.state.catalogue = PostgresCatalogue(app.state.session_factory)
         app.state.tokens = TokenService(settings)
         app.state.dummy_password_hash = await run_in_threadpool(hash_password, token_urlsafe(32))
         try:

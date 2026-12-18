@@ -115,3 +115,7 @@ Migration `0004_recording_retention` adds the global opt-in policy and durable r
 PostgreSQL stores application records and required pipeline metadata/text. Object storage holds original videos and derived files. Qdrant and the lexical index hold retrieval representations; Redis holds queue transport state. Store stable object keys and identifiers, not local machine paths, large binary payloads or expiring signed URLs in durable references.
 
 Video deletion must coordinate PostgreSQL records, object artifacts, vector/lexical representations and in-flight jobs. Retention and deletion requirements remain those of P6 and Section 10. Database cascades alone cannot delete external artifacts; audit retention must avoid retaining deleted footage or derived sensitive content in audit payloads.
+
+## P15 implementation
+
+[Migration 0008](Index_Publication.md) adds `index_revisions` and `published_indexes`, with a frozen source/configuration/timeline snapshot and database-enforced revision ownership. Process stages metadata only. Publication stays unregistered pending real P14 validation; a succeeded legacy job is not automatically searchable.

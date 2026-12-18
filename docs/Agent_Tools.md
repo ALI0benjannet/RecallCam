@@ -30,3 +30,7 @@ The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/que
 - No real index, model or footage was used. Search accuracy is not measured.
 - Not yet: a PostgreSQL caption store (summaries are read by [`PostgresSummaries`](Grounded_Answers.md)), the live catalogue (P15, Mohamed Elgheith) and the query route.
 - The R05 ranker and the grounders take no timeout, so a slow search can exceed the query deadline before the loop regains control.
+
+## P15 catalogue handoff
+
+The [PostgreSQL catalogue callable](Index_Publication.md#catalogue-handoff-to-boutheina-and-ons) is available for the existing R04/R09 dependency. It is exposed by FastAPI as `app.state.catalogue`. This does not enable real tool results or the query route. Live publication is pending P14, and no sample index is substituted for missing records.

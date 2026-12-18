@@ -25,6 +25,7 @@ from recallcam_shared.database.models import (
     OutboxEvent,
     Video,
 )
+from recallcam_shared.database.publication import stage_revision
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage
 
@@ -110,6 +111,7 @@ def request_processing(
     )
     session.add(job)
     session.flush()
+    stage_revision(session, job, video)
     for position, stage in enumerate(StageName):
         session.add(JobStage(job_id=job.job_id, stage=stage.value, position=position))
     session.add(

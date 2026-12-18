@@ -87,3 +87,7 @@ The later explicit playback-preparation slice adds the RQ/JSON consumer and Post
 ## Automated verification
 
 [P04 local validation](CI_and_Deployment.md) runs whole-project formatting, contract, database integration, frontend build and full Compose checks through `python scripts/check.py`. Agents run it before completing a code feature and after integrating new main changes. Hosted Actions is manual-only and deferred. Existing long messages were wrapped and three files reformatted to enable the whole-project quality checks without suppressions.
+
+## Publication catalogue migration
+
+[P15](Index_Publication.md) introduces migration 0008 for staged revision records and publication pointers. Coordinate subsequent migrations after this head. The PostgreSQL catalogue loader is available to R04/R09, with live publication and actual search still pending validation and index handoffs.
