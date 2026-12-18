@@ -26,7 +26,7 @@ Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_ret
 ## Seed case files (v0.1)
 
 - [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 87 questions (57 block, 30 allow) in English, French and Arabic, including 22 adversarial questions (`adv-*`) and the R10 live-verification cases.
-- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 18 questions (Q1–Q4, Q6 and three refusals) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
+- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 19 questions (Q1–Q4, Q6 and three refusals; "last week" became answerable with the v0.2 time expressions and "last month" is the unresolved case) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
 
 Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
 

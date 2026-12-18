@@ -69,7 +69,7 @@ def test_resolves_expression(expression, start, end):
 
 @pytest.mark.parametrize(
     "expression",
-    ["la semaine dernière", "sometime", "after 25h", "between 16h and 14h", "last 0 hours"],
+    ["le mois dernier", "sometime", "after 25h", "between 16h and 14h", "last 0 hours", "31/02"],
 )
 def test_unresolvable_expression(expression):
     assert resolve_time_expression(expression, CTX) is None
@@ -232,7 +232,7 @@ def test_unknown_camera_rejected():
 
 
 def test_unresolved_time_asks_to_rephrase():
-    result = QueryPlanner(ScriptedLLM(draft(time_expression="la semaine dernière"))).plan(
+    result = QueryPlanner(ScriptedLLM(draft(time_expression="le mois dernier"))).plan(
         QUESTION, CONTEXT
     )
     assert result.code == QueryErrorCode.UNRESOLVED_TIME and result.retryable
@@ -266,3 +266,140 @@ def test_camera_timezone_used_for_resolution():
     )
     plan = QueryPlanner(ScriptedLLM(draft(camera_ids=[str(paris)]))).plan(QUESTION, context)
     assert plan.time_range.timezone == "Europe/Paris"
+
+
+# --- extended time expressions (v0.2) ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expression", "start", "end"),
+    [
+        ("entre hier 22h et ce matin 6h", local(16, 22), local(17, 6)),
+        ("entre 22h et 6h", local(17, 22), local(18, 6)),
+        ("hier entre 22h et 23h", local(16, 22), local(16, 23)),
+        ("between monday 8am and tuesday 6pm", local(14, 8), local(15, 18)),
+        ("last night", local(16, 22), local(17, 6)),
+        ("la nuit dernière", local(16, 22), local(17, 6)),
+        ("avant-hier", local(15, 0), local(16, 0)),
+        ("أول أمس", local(15, 0), local(16, 0)),
+        ("lundi", local(14, 0), local(15, 0)),
+        ("يوم الاثنين", local(14, 0), local(15, 0)),
+        ("lundi après-midi", local(14, 12), local(14, 18)),
+        ("15/12", local(15, 0), local(16, 0)),
+        ("le 15 décembre", local(15, 0), local(16, 0)),
+        ("December 15", local(15, 0), local(16, 0)),
+        ("15 ديسمبر", local(15, 0), local(16, 0)),
+        ("la semaine dernière", local(7, 0), local(14, 0)),
+        ("الأسبوع الماضي", local(7, 0), local(14, 0)),
+        ("hier matin à 9h30", local(16, 9, 15), local(16, 9, 45)),
+        ("vers 15h", local(17, 14, 45), local(17, 15, 15)),
+        ("الساعة 15", local(17, 14, 45), local(17, 15, 15)),
+        ("بعد الساعة 18", local(17, 18), local(18, 0)),
+    ],
+)
+def test_resolves_extended_expression(expression, start, end):
+    result = resolve_time_expression(expression, CTX)
+    assert result is not None, expression
+    assert (result.t_start_abs, result.t_end_abs) == (start, end)
+
+
+def test_future_date_without_year_means_last_year():
+    result = resolve_time_expression("20 décembre", CTX)
+    assert result.t_start_abs.year == 2025
+
+
+def test_bare_arabic_one_is_not_sunday():
+    # "أحد" alone means "anyone": only the time words count.
+    result = resolve_time_expression("هل دخل أحد بعد الساعة 18", CTX)
+    assert (result.t_start_abs, result.t_end_abs) == (local(17, 18), local(18, 0))
+
+
+def test_reference_day_used_without_explicit_day():
+    context = TimeContext(now=NOW, timezone=TUNIS, reference_day=local(16, 0).date())
+    assert resolve_time_expression("l'après-midi", context).t_start_abs == local(16, 12)
+    assert resolve_time_expression("cet après-midi", context).t_start_abs == local(17, 12)
+
+
+# --- follow-up questions -----------------------------------------------------
+
+PARKING = UUID("23232323-2323-4232-8232-232323232323")
+TWO_CAMERAS = PlanningContext(
+    now=NOW,
+    default_timezone=TUNIS,
+    cameras={
+        CAM: CameraInfo(name="Entrance", timezone=TUNIS),
+        PARKING: CameraInfo(name="Parking", timezone=TUNIS),
+    },
+)
+
+
+def first_plan() -> QueryPlan:
+    llm = ScriptedLLM(draft(time_expression="hier matin"))
+    return QueryPlanner(llm).plan(
+        "Quand une personne avec un sac rouge est entrée hier matin ?", TWO_CAMERAS
+    )
+
+
+def with_previous(previous: QueryPlan) -> PlanningContext:
+    return PlanningContext(
+        now=NOW,
+        default_timezone=TUNIS,
+        cameras=TWO_CAMERAS.cameras,
+        previous_plan=previous,
+    )
+
+
+def follow_up(**fields) -> str:
+    return json.dumps(
+        {"question_type": "Q1", "aggregation": "none", "follows_previous": True} | fields
+    )
+
+
+def test_follow_up_keeps_subject_and_camera_and_day():
+    previous = first_plan()
+    llm = ScriptedLLM(follow_up(time_expression="l'après-midi"))
+    plan = QueryPlanner(llm).plan("Et l'après-midi ?", with_previous(previous))
+    assert plan.subjects == previous.subjects and plan.event_types == previous.event_types
+    assert plan.camera_ids == [CAM]
+    assert (plan.time_range.t_start_abs, plan.time_range.t_end_abs) == (
+        local(16, 12),
+        local(16, 18),
+    )
+    assert llm.calls[0]["previous_question"] == previous.question
+    assert llm.calls[0]["previous_plan"]["time"] == "hier matin"
+
+
+def test_follow_up_changes_camera_only():
+    previous = first_plan()
+    llm = ScriptedLLM(follow_up(camera_ids=[str(PARKING)]))
+    plan = QueryPlanner(llm).plan("Et sur la caméra parking ?", with_previous(previous))
+    assert plan.camera_ids == [PARKING]
+    assert plan.time_range == previous.time_range and plan.subjects == previous.subjects
+
+
+def test_follow_up_can_change_question_type():
+    previous = first_plan()
+    llm = ScriptedLLM(follow_up(question_type="Q2", aggregation="count"))
+    plan = QueryPlanner(llm).plan("Combien en tout ?", with_previous(previous))
+    assert plan.aggregation == "count" and plan.subjects == previous.subjects
+
+
+def test_new_question_ignores_previous_plan():
+    previous = first_plan()
+    llm = ScriptedLLM(
+        draft(
+            follows_previous=False,
+            time_expression=None,
+            subjects=[{"class": "car", "colour": "white"}],
+            event_types=[],
+            search_text="white car",
+        )
+    )
+    plan = QueryPlanner(llm).plan("Show me white cars", with_previous(previous))
+    assert plan.time_range is None and plan.subjects[0].object_class == "car"
+
+
+def test_follow_up_flag_without_previous_plan_is_ignored():
+    llm = ScriptedLLM(follow_up(time_expression="ce matin", search_text="person entering"))
+    plan = QueryPlanner(llm).plan("Et ce matin ?", TWO_CAMERAS)
+    assert plan.subjects == [] and plan.time_range.t_start_abs == local(17, 6)
