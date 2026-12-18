@@ -1,0 +1,75 @@
+# Perception: detection, tracking and attributes (P08)
+
+Owner: Ali. Status: implemented and tested with an oracle detector and real FFmpeg decoding (see [Verification](#verification)). The YOLO adapter is written but has not run against real weights in this repository. The stage is not registered in `STAGES`; P09 events and activity selection consume its outputs next.
+
+P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
+
+## Components
+
+| Module | Role |
+| --- | --- |
+| [`perception.py`](../worker/src/recallcam_worker/perception.py) | `Detector` interface, `PerceptionEngine` (detections → tracks → P01 records) and its checkpoint state. |
+| [`tracking.py`](../worker/src/recallcam_worker/tracking.py) | ByteTrack: Kalman filter, two-pass association with low-score recovery, Hungarian assignment, JSON state. |
+| [`colours.py`](../worker/src/recallcam_worker/colours.py) | HSV naming of the eleven P01 colours, region sampling and per-track votes. |
+| [`yolo_detector.py`](../worker/src/recallcam_worker/yolo_detector.py) | YOLO adapter (Ultralytics) implementing `Detector`. |
+| [`stages/perception.py`](../worker/src/recallcam_worker/stages/perception.py) | `PerceptionStage`: P03 batches, manifests, resume. |
+| [`contracts/track_observations.py`](../shared/src/recallcam_shared/contracts/track_observations.py) | `TrackObservation`: the trajectory handoff to P09. |
+
+## Detection
+
+Any object implementing `Detector.detect(frames) -> list[list[RawDetection]]` can be used. Boxes are normalized `(x1, y1, x2, y2)` in the original viewpoint, so a downscaled stream (`scale_width`) gives the same coordinates.
+
+`YoloDetector` maps COCO classes to P01: person, bicycle, car, motorcycle, backpack, handbag and suitcase. Buses and trucks become `car`, because P01 has a single four-wheeled vehicle class. It runs with a low confidence threshold (0.1) so ByteTrack can use weak detections. It needs `bgr24` frames, the optional `perception` extra and a local weights file. `CV_DEVICE` selects `auto`, `cpu`, `cuda` or `mps`.
+
+**Licence decision pending.** Ultralytics is AGPL-3.0. The extra is declared in `pyproject.toml` but is not in `requirements-worker.lock` or the worker image. Adding it is a team decision (licence) and a P04 packaging change. A permissively licensed detector can replace the adapter without other changes.
+
+## Tracking
+
+ByteTrack (Zhang et al., ECCV 2022) with its default thresholds:
+
+- High-score detections (≥ 0.5) associate first with tracked and recently lost tracks, by IoU fused with the score.
+- Low-score detections (0.1–0.5) then recover tracks that were visible on the previous frame, for example during partial occlusion.
+- A new track starts from a detection ≥ 0.6 and is confirmed by a second detection. On the first frame of a recording, tracks are confirmed immediately.
+- A lost track is kept for `lost_seconds` (3 s, 15 frames at 5 FPS) and then ends.
+- Tracks only associate with detections of their own class.
+
+The whole recording is one continuous stream, so overlapping P06 chunks cannot duplicate observations. Track IDs are integers from 0, unique per video and index revision.
+
+## Attributes and association
+
+- **Colours.** Person: upper body (25–75 % width, 18–48 % height of the box) and lower body (28–72 %, 55–85 %). Vehicles and bags: the central 60 % of the box. Pixels are sampled on a 16 × 16 grid and named in HSV. A region needs 35 % agreement; a track needs at least three samples and 50 % agreement. Otherwise the colour stays unset, as P01 requires. Samples are taken every fifth frame of a track when the box is at least 40 px tall in the delivered frame.
+- **Carried objects.** On each frame, a bag is counted with the person whose box, widened by 15 % on each side, contains at least half of the bag. A person carries a bag that spent at least half of its frames, and at least three frames, with them. The `CarriedObject` carries the bag's track ID, class, colour and that share as confidence.
+
+## Outputs and checkpoints
+
+One manifest per batch (default 150 frames) at `videos/{video_id}/indexes/{revision}/perception/{batch:06d}.json`. Recording deletion and retention already remove that prefix.
+
+| Key | Content |
+| --- | --- |
+| `detections` | P01 `Detection` records: tracked detections, and untracked ones scoring at least 0.3. |
+| `observations` | `TrackObservation`: frame, time, detection and box of each confirmed track on each frame. A track's first frame is emitted when the track is confirmed. |
+| `tracks` | P01 `Track` records that **ended** in this batch; the last batch contains the rest. `t_end` is the last observation plus one CV frame period. `observation_frame_ids` lists the CV frames on the candidate-keyframe grid (one every 2 s), which share P06's stored JPEG frame IDs. |
+| `state` | Tracker, pending observations and per-track summaries. |
+
+Ending a track as soon as the tracker drops it keeps the state small on camera-day recordings. A closed bag is kept until every person it was seen with has been emitted, so the person's `carried` list can include it.
+
+On resume, the stage reloads `state` from the last committed manifest and replays the remaining batches. Detection IDs are UUIDv5 of the revision, frame, model and rank, so a replay rewrites the same records. A checkpoint made with other perception settings, CV rate or CV model is refused.
+
+## Handoffs
+
+- **P09 (Ali).** Read the manifests with `load_manifest`. Use `observations` for trajectories with the P07 helpers (`crossing`, `point_in_zone`), and `tracks` for classes, durations and attributes. PostgreSQL tables for tracks and events, needed for SQL counts, belong to P09.
+- **P01 (Mohamed Elgheith).** `TrackObservation` is additive and outside the v1 schema bundle. P01 `Detection` has no track reference, so P09 needs this record. It is proposed for adoption.
+- **R05 cross-camera (Boutheina).** Track classes, time ranges, colours and carried bags are the appearance inputs. No face data is produced.
+
+## Verification
+
+18 December 2026, on `feat/p08-detection-tracking` based on `origin/main` at `1b14c5d`:
+
+- `tests/test_tracking.py` (32): assignment optimality against brute force, gating, Kalman velocity, tentative and first-frame confirmation, crossing identities, occlusion recovery with low scores, buffer expiry, class separation, JSON state round trip equal to an uninterrupted run.
+- `tests/test_colours.py` (17): the eleven colours including navy and brown, RGB/BGR order, uncertain regions and votes.
+- `tests/test_perception.py` (13): a rendered scene with an oracle detector (red top, blue trousers, green backpack, parked white car, a missed frame and a false positive). Checks colours, carried bag, durations, keyframe IDs, deterministic IDs and resume equality at three different cut sets.
+- `tests/test_perception_stage.py` (2): real FFmpeg decoding through the P06 stream; a crash after batch 1 and a resume produce byte-identical manifests and decode only the remaining 16 frames.
+- Full local gate (`python scripts/check.py`): PASS, 834 passed and one pre-existing opt-in skip, with Ruff, Black, the 37-contract schema check, service checks and the production frontend build.
+- Engine throughput without the detector: 1,500 frames with 12 objects each in 7.2 s (208 frames/s, 42× real time at 5 FPS), in the backend container.
+
+Not yet verified: YOLO detection quality on real footage, CPU/GPU detector speed, colour accuracy under real lighting and the M2 acceptance targets (entry/exit count error ≤ 10 %, colour accuracy per colour and lighting). These need real weights and P05 annotated camera-days.

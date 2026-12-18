@@ -1,0 +1,204 @@
+"""P08 stage end to end: real FFmpeg decoding through the P06 CV stream, then resume."""
+
+import json
+import shutil
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+
+from recallcam_shared.contracts.common import StorageReference
+from recallcam_shared.contracts.enums import Colour, ObjectClass
+from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName
+from recallcam_shared.contracts.processing_config import ProcessingConfig
+from recallcam_shared.settings import Settings
+from recallcam_worker.perception import RawDetection
+from recallcam_worker.pipeline import STAGES
+from recallcam_worker.stages.perception import PerceptionStage, load_manifest
+from recallcam_worker.stages.prepare import StoredRecording
+
+FIXTURES = Path(__file__).parent / "contracts" / "fixtures"
+VIDEO = UUID("11111111-1111-4111-8111-111111111111")
+CAMERA = UUID("22222222-2222-4222-8222-222222222222")
+REVISION = UUID("33333333-3333-4333-8333-333333333333")
+START = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+SOURCE = StorageReference(bucket="recallcam", key=f"videos/{VIDEO}/a/original.mp4")
+HAS_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+needs_ffmpeg = pytest.mark.skipif(not HAS_FFMPEG, reason="FFmpeg/FFprobe not installed")
+
+
+def make_clip(path: Path) -> Path:
+    """Eight seconds at 25 FPS: a red figure walks right over a grey background."""
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=0x5a5a5a:size=320x240:rate=25",
+            "-f", "lavfi", "-i", "color=c=0xC81419:size=40x120:rate=25",
+            "-filter_complex", "[0][1]overlay=x='20+t*30':y=60:eval=frame",
+            "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "25", "-y", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+class RedFigureDetector:
+    """Finds the red pixels' bounding box; a stand-in for YOLO that needs no weights."""
+
+    def __init__(self):
+        self.frames = 0
+
+    def detect(self, frames):
+        results = []
+        for frame in frames:
+            assert frame.pixel_format == "bgr24"
+            self.frames += 1
+            xs, ys = [], []
+            data, width = frame.image, frame.width
+            for y in range(0, frame.height, 2):
+                for x in range(0, width, 2):
+                    b, g, r = data[(y * width + x) * 3 : (y * width + x) * 3 + 3]
+                    if r > 150 and g < 80 and b < 80:
+                        xs.append(x)
+                        ys.append(y)
+            if xs:
+                box = (
+                    min(xs) / width,
+                    min(ys) / frame.height,
+                    (max(xs) + 2) / width,
+                    (max(ys) + 2) / frame.height,
+                )
+                results.append([RawDetection(ObjectClass.PERSON, 0.9, box)])
+            else:
+                results.append([])
+        return results
+
+
+class FakeStorage:
+    def __init__(self, original: Path):
+        self.original = original
+        self.objects: dict[str, bytes] = {}
+
+    def download(self, bucket, key, destination, max_bytes):
+        if key == SOURCE.key:
+            shutil.copyfile(self.original, destination)
+        else:
+            Path(destination).write_bytes(self.objects[key])
+
+    def upload(self, path, bucket, key, content_type):
+        assert content_type == "application/json"
+        self.objects[key] = Path(path).read_bytes()
+
+
+class Interrupted(Exception):
+    pass
+
+
+class FakeWriter:
+    def __init__(self, config, checkpoint=None, stop_after=None):
+        self.checkpoint = checkpoint
+        self._config = config
+        self.stop_after = stop_after
+        self.saved = []
+
+    @property
+    def settings(self):
+        return self._config
+
+    @property
+    def camera(self):
+        raise AssertionError("P08 does not read the camera configuration")
+
+    def save(self, batch_index, manifest, *, processed, total, unit, persist=None):
+        assert persist is None
+        self.saved.append((batch_index, manifest.key, processed, total, unit))
+        if self.stop_after is not None and batch_index == self.stop_after:
+            raise Interrupted
+
+
+def context() -> JobContext:
+    return JobContext(
+        producer_version="fixture/1.0",
+        video_id=VIDEO,
+        camera_id=CAMERA,
+        index_revision_id=REVISION,
+        job_id=UUID("55555555-5555-4555-8555-555555555555"),
+        source=SOURCE,
+        config_revision="fixture-pipeline-v1",
+        camera_config_revision=UUID("66666666-6666-4666-8666-666666666666"),
+    )
+
+
+def config() -> ProcessingConfig:
+    return ProcessingConfig.model_validate(json.loads((FIXTURES / "config.json").read_text()))
+
+
+def stage(tmp_path, clip, storage):
+    return PerceptionStage(
+        storage,
+        lambda _: StoredRecording(START, clip.stat().st_size),
+        Settings(_env_file=None, data_dir=tmp_path / "data"),
+        RedFigureDetector(),
+        frames_per_batch=12,
+    )
+
+
+def manifests(storage, writer, tmp_path):
+    loaded = []
+    for _, key, *_ in writer.saved:
+        path = tmp_path / Path(key).name
+        path.write_bytes(storage.objects[key])
+        loaded.append(load_manifest(path))
+    return loaded
+
+
+def test_stage_is_not_registered_until_the_pipeline_is_complete():
+    assert next(s for s in STAGES if s.name == StageName.PERCEPTION).run is None
+
+
+@needs_ffmpeg
+def test_stage_tracks_a_figure_through_real_decoding_and_resumes_identically(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4")
+    storage = FakeStorage(clip)
+    writer = FakeWriter(config())
+    stage(tmp_path, clip, storage)(context(), writer)
+
+    prefix = f"videos/{VIDEO}/indexes/{REVISION}/perception"
+    assert [s[0] for s in writer.saved] == [0, 1, 2, 3]
+    assert [s[1] for s in writer.saved] == [f"{prefix}/{i:06d}.json" for i in range(4)]
+    assert writer.saved[-1][2:] == (40, 40, "frames")  # 8 s at 5 FPS
+    loaded = manifests(storage, writer, tmp_path)
+    tracks = [t for m in loaded for t in m["tracks"]]
+    observations = [o for m in loaded for o in m["observations"]]
+    assert len(tracks) == 1
+    track = tracks[0]
+    assert track.object_class == ObjectClass.PERSON and track.t_start == 0
+    assert track.t_end == pytest.approx(8.0)
+    assert track.attributes.upper_colour == Colour.RED
+    assert len(observations) == 40
+    xs = [o.bbox.x for o in sorted(observations, key=lambda o: o.t)]
+    assert xs == sorted(xs) and xs[-1] > xs[0] + 0.6  # walks right, in the original viewpoint
+
+    # Crash after batch 1 was committed, then resume from its checkpoint.
+    crashed = FakeStorage(clip)
+    first = FakeWriter(config(), stop_after=1)
+    with pytest.raises(Interrupted):
+        stage(tmp_path, clip, crashed)(context(), first)
+    checkpoint = Checkpoint(
+        producer_version="p03/1.0",
+        job_id=context().job_id,
+        index_revision_id=REVISION,
+        config_revision="fixture-pipeline-v1",
+        stage=StageName.PERCEPTION,
+        batch_index=1,
+        output_manifest=StorageReference(bucket="recallcam", key=first.saved[1][1]),
+        claim_token=UUID("77777777-7777-4777-8777-777777777777"),
+    )
+    resumed_stage = stage(tmp_path, clip, crashed)
+    resumed = FakeWriter(config(), checkpoint)
+    resumed_stage(context(), resumed)
+    assert resumed.saved == writer.saved[2:]
+    assert resumed_stage.detector.frames == 16  # only batches 2 and 3 (12 + 4 frames) ran
+    assert crashed.objects == storage.objects  # byte-identical manifests
