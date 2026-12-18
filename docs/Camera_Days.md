@@ -92,3 +92,5 @@ The UCF-Crime and CITIC rows repeat Ons's reading of 17 December 2026 in the Sur
 The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 585 tests, 37 contracts, migrations, service checks and cleanup.
 
 No real UCF-Crime clip, UCA file or 2–8 hour camera-day was built.
+
+18 December 2026 integration check: P06 was merged first, then the updated main was merged into P05. The sole conflict was in adjacent Feature_Status rows and was resolved preserving both feature updates and the P08 handoff. The combined `python scripts/check.py` run passed on macOS ARM64 with 616 tests, all 37 contracts, migration/schema checks, frontend production build, service checks and disposable cleanup. The real-footage and live-stage limitations above remain.
