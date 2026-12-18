@@ -4,7 +4,7 @@ Coordinator: Ons Alouini. All five members write and review questions. SurvQA ch
 
 Target (specification 9.1): 400 to 600 questions over 5 to 8 camera-days of 2 to 8 hours, at least 20 hours in total and at least 15 % unanswerable. That is about 80 to 120 questions and as many reviews per person.
 
-**Current state: no question yet.** The files and tools are ready. The camera-days come from P05 (Gheith Mahmoud).
+**Current state: no question yet.** The files and tools are ready. The camera-days come from P05 (Gheith Mahmoud): each [built camera-day](Camera_Days.md) writes a `survqa.json` in the format below, to copy into `manifest.json` as it is. A test checks that this file loads without edits.
 
 ## Files
 
@@ -12,7 +12,7 @@ Everything is in [`configs/evaluation/survqa/`](../configs/evaluation/survqa/).
 
 | File | Who edits it |
 | --- | --- |
-| `manifest.json` | Gheith Mahmoud adds the camera-days. Ons keeps the datasets and splits |
+| `manifest.json` | Gheith Mahmoud adds the camera-days, from the `survqa.json` written by [P05](Camera_Days.md). Ons keeps the datasets and splits |
 | `questions/<name>.csv` | Only you: the questions you write |
 | `reviews/<name>.csv` | Only you: the questions you check |
 | `resolutions.csv` | Two people together, after a disagreement |
@@ -120,15 +120,21 @@ Read at the source on 17 December 2026. `approved_by` is empty in the manifest u
 | [UCA annotations](https://openaccess.thecvf.com/content/CVPR2024/supplemental/Yuan_Towards_Surveillance_Video-and-Language_CVPR_2024_supplemental.pdf) | Apache 2.0, "solely for academic and research purposes" | Keep the notices. Research use only |
 | [UCF-Crime videos](https://www.crcv.ucf.edu/projects/real-world/) | None stated on the project page | Ask the authors or the supervisor. Do not redistribute |
 
-Only text is committed: questions, answers and times, never footage.
+Only text is committed: questions, answers and times, never footage. The same terms are recorded for P05 in [`configs/footage/manifest.json`](../configs/footage/manifest.json); keep the two lists in step.
 
 ## Choices to confirm with the team
 
 - The author counts as the first of the "two students" who verify a question, so each one is watched by two people. Two reviewers besides the author would double the work.
 - 60 % of the questions go to test. The specification gives no share.
 
+## Streamed answers
+
+SurvQA labels do not depend on how an answer is shown. With the [agreed SDK and streaming direction](Agent_Runtime_and_Streaming.md), R17 scores the **final checked outcome** stored by R13, never the text shown while it streams. A reset or an interrupted answer is a case for R17, not a new label.
+
 ## Status
 
 **Partial**, 17 December 2026. The format, checks, review assignment, agreement, split, freeze and export pass `tests/test_survqa.py` with invented questions. No real question, camera-day or agreement figure exists.
+
+18 December 2026. Merged with `main`: a camera-day written by the P05 tools loads in the SurvQA format (`tests/test_survqa.py`).
 
 Next: the first camera-day from P05 (Gheith Mahmoud), then a pilot of about ten questions per person to test this guide. Scoring the system's answers belongs to R17. For R16, retrieval cases must also compare the camera: `RetrievalCase.relevant_windows` holds only times, so a clip from another camera at the same time would count as right (Boutheina).

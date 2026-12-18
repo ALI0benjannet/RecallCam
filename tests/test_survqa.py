@@ -1,7 +1,7 @@
 """R15 SurvQA files, reviews, split and freeze. Every question and time here is invented."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -12,10 +12,13 @@ from recallcam_backend.query.evaluation.survqa.records import (
     QUESTION_COLUMNS,
     RESOLUTION_COLUMNS,
     REVIEW_COLUMNS,
+    CameraDay,
     load,
     read_rows,
     write_rows,
 )
+from recallcam_shared.camera_days.models import CameraDaySpec, FootageManifest, FootageSource
+from recallcam_shared.camera_days.timeline import plan_camera_day, survqa_entry
 
 GOOD = {
     "id": "ons-001",
@@ -297,3 +300,39 @@ def test_status_lists_what_is_missing(files, capsys):
     assert report["states"]["unassigned"] == 1
     assert "400 more verified questions" in report["missing"]
     assert "less than 20 hours of footage" in report["missing"]
+
+
+def test_a_p05_camera_day_is_accepted_as_written():
+    """P05 writes survqa.json for each built camera-day; it must load without edits."""
+    terms = {
+        "dataset": "ucf-crime",
+        "name": "UCF-Crime videos",
+        "url": "https://example.invalid/ucf",
+        "licence": "fixture",
+        "terms": "fixture terms",
+        "checked_on": "2026-12-18",
+    }
+    sources = [
+        FootageSource(source_id=n, dataset="ucf-crime", path=f"clips/{n}.mp4") for n in ("A", "B")
+    ]
+    plan = plan_camera_day(
+        CameraDaySpec(
+            camera_day_id="entrance-01",
+            camera="entrance",
+            viewpoint="Fixed camera facing a shop entrance",
+            dataset="ucf-crime",
+            timezone="Africa/Tunis",
+            start="2026-03-02T08:00:00",
+            clips=[{"source_id": "A"}, {"source_id": "B"}],
+            output={"frame_rate": 10},
+        ),
+        FootageManifest(datasets=[terms], sources=sources),
+        {"A": 3600, "B": 7200},
+    )
+    camera_day = CameraDay.model_validate(json.loads(json.dumps(survqa_entry(plan))))
+    assert (camera_day.id, camera_day.sources, camera_day.split) == (
+        "entrance-01",
+        ["A", "B"],
+        None,
+    )
+    assert camera_day.end - camera_day.start == timedelta(hours=3)

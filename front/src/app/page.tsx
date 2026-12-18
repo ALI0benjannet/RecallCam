@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { EvidenceGraphic } from "@/components/evidence-graphic";
+import { HealthSummary } from "@/components/health-summary";
 import {
   EmptyState,
   LoadError,
@@ -95,6 +96,7 @@ export default function HomePage() {
           </Badge>
         }
       />
+      <HealthSummary />
       <section
         className="mb-7 grid overflow-hidden rounded-2xl bg-sage md:grid-cols-[1.15fr_0.85fr]"
         aria-labelledby="workspace-start"

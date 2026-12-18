@@ -45,6 +45,7 @@ class Batches:
     claim: Claim
     stage: StageName
     checkpoint: Checkpoint | None
+    processed_units: int = 0
 
     @property
     def settings(self):
@@ -101,6 +102,7 @@ class Batches:
                 ):
                     raise ValueError("Conflicting replay.")
                 self.checkpoint = last
+                self.processed_units = row.processed_units
                 return
             if (
                 batch_index != (last.batch_index + 1 if last else 0)
@@ -119,6 +121,7 @@ class Batches:
             )
             job.updated_at = func.now()
         self.checkpoint = checkpoint
+        self.processed_units = processed
 
 
 @dataclass
@@ -147,7 +150,8 @@ class DurableCheckpoints:
             checkpoint = load_checkpoint(session, row, self.claim)
             job.current_stage = stage
             row.status, row.started_at = "running", func.now()
-        return Batches(self.factory, self.claim, stage, checkpoint)
+            processed = row.processed_units
+        return Batches(self.factory, self.claim, stage, checkpoint, processed)
 
     def completed(
         self, context: JobContext, stage: StageName, result: IndexValidationResult | None

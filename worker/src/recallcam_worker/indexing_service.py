@@ -12,6 +12,7 @@ from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY, WORKER_HEARTBEAT
 from recallcam_worker.checkpoints import DurableCheckpoints, Publisher
 from recallcam_worker.claims import LEASE, Claim, LostClaim, claim_next, renew
 from recallcam_worker.indexing_outbox import INDEXING_QUEUE
+from recallcam_worker.metrics import MeasuredCheckpoints, ProcessingMetrics
 from recallcam_worker.pipeline import STAGES, run_pipeline
 
 # Register P15 here only when it can switch a validated revision in the same transaction.
@@ -56,15 +57,22 @@ def consume_once(
         target=keep_lease, args=(factory, claim, client, done), name="indexing-lease", daemon=True
     )
     heartbeat.start()
+    metrics = ProcessingMetrics(claim.context, claim.attempt, claim.settings)
+    state = "interrupted"
     try:
         try:
             client.zrem(INDEXING_QUEUE, claim.member)
         except RedisError:
             logging.warning("Indexing queue cleanup deferred.")
         report(client, "running")
-        run_pipeline(claim.context, DurableCheckpoints(factory, claim, publish), stages)
+        run_pipeline(
+            claim.context,
+            MeasuredCheckpoints(DurableCheckpoints(factory, claim, publish), metrics),
+            stages,
+        )
         state = "idle"
     except LostClaim:
+        state = "lost_claim"
         return "lost_claim"
     except Exception as error:
         logging.error(
@@ -72,6 +80,7 @@ def consume_once(
         )
         state = "interrupted"
     finally:
+        metrics.emit("succeeded" if state == "idle" else state)
         done.set()
         heartbeat.join(timeout=2)
     report(client, state)

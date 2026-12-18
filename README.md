@@ -15,7 +15,7 @@ configs/     Versioned processing policy and prompt location
 migrations/  Alembic application database migrations
 tests/       Existing scaffold checks
 docs/        Requirements, architecture and development guides
-Dockerfile   Shared Python image for backend, worker and migrations
+Dockerfile   Python app and worker targets, with shared application layers
 compose.yaml Full development stack; native LLM/VLM remain outside Docker
 ```
 
@@ -94,13 +94,15 @@ docker compose exec backend python -m pytest
 docker compose exec backend python -m ruff check backend worker shared tests
 docker compose exec backend python -m black --check backend worker shared tests
 docker compose exec front npm run typecheck
-docker compose run --rm --no-deps front npm run build
+docker compose run --rm --no-deps -e NODE_ENV=production front npm run build
 docker compose config --quiet
 ```
 
 Use a disposable frontend container for production-build checks to avoid conflicting with the running development server. Formatting commands are `docker compose exec front npm run format` and `docker compose exec backend python -m black backend worker shared tests`. Bind-mounted files edited from Linux containers must be writable by the container user; the team can format with its host editor instead.
 
 At the user's request, this containerization change was not built, started or tested. Earlier scaffold/authentication setup results do not validate these container images. No real indexing/model-quality result is claimed.
+
+Before completing a code feature, run `python scripts/check.py` from the repository root with Docker running. It builds and tests an isolated stack, then removes its temporary data. See [local validation](docs/CI_and_Deployment.md) for platform commands and scope. GitHub Actions is deferred.
 
 ## Read before implementation
 
@@ -122,8 +124,27 @@ At the user's request, this containerization change was not built, started or te
 
 The supplemental documents and container packaging do not reduce the specification's required features, evaluation or privacy/data-handling requirements.
 
+The existing worker uses its own `worker` Docker target and `WORKER_IMAGE`, with locked
+CPU embedding dependencies for P10. Backend and migrations use the lighter `app` target.
+The worker retains the same service name, media mode and persistent cache; no indexing
+stage is enabled by this packaging. See [runtime setup and checks](docs/Containers.md#source-dependencies-and-data).
+
 The recording-library/status change adds migration 0002 and locked boto3/Redis dependencies. FFmpeg/FFprobe are provided by the Python image. The header shows live API/worker presence; a connected standby worker does not process videos. [Library implementation and limitations](docs/Recording_Library.md). This slice was not built or functionally tested; the user performs verification.
 
 The later [explicit playback preparation](docs/Playback_Preparation.md) adds migration 0003 and the locked RQ dependency. A decoding error offers administrators Prepare playback; the worker creates a private H.264 MP4 viewing artifact while retaining the original. Uploads never enqueue conversion or indexing automatically. Rebuild the shared Python image when adding these dependencies.
 
 [Recording retention](docs/Recording_Retention.md) adds migration 0004, a read-only expiry preview and worker-only automatic deletion. The policy is off by default. Apply with `docker compose run --rm migrate`, then recreate with `docker compose up -d --force-recreate backend worker`. AI indexing remains unavailable.
+
+[P11 standalone captioning](docs/VLM_Captions.md) now provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. It defaults to `qwen/qwen3-vl-4b`; live stage registration awaits the frame and perception handoffs.
+
+[P15 publication foundation](docs/Index_Publication.md) adds migration 0008 and a PostgreSQL catalogue for retrieval. Process creates staged metadata. Live publication remains disabled pending P14 validation of actual indexes.
+
+[R10 clip inspection](docs/Clip_Inspection.md) reuses the HTTP VLM adapter for bounded
+query-time observations, with a [private-original frame source](docs/Private_Frame_Loading.md)
+that checks publication/access, integrity and timestamps. Live retrieval/wiring remains
+pending; this does not enable the investigation route.
+
+[P17 processing measurements](docs/Processing_Metrics.md) log attempt/stage timing,
+resume-aware committed throughput and sampled worker RSS for admitted indexing jobs.
+The [System Health dashboard](docs/System_Health.md) adds administrator Overview shortcuts,
+worker-collected container resources and service checks, and durable queue/stage views.

@@ -188,3 +188,7 @@ The backend remains available for application requests while the worker processe
 | Model selection, evaluation, and advanced work             | Continue to follow the specification; current Qwen choice is documented and benchmarked.                        |
 | Resolution, selection thresholds, and VLM frames per chunk | Not fixed here; configure and evaluate them.                                                                    |
 | Indexing performance                                       | Preserve the specification's targets and reference-machine context; no Mac- or Windows-specific timing promise. |
+
+## P11 implementation boundary
+
+The [captioning component](VLM_Captions.md) accepts supplied final chunks, selections, frames and CV context. It sends one HTTP request at a time, validates caption provenance and can cache exact retries. Live registration and persistence remain pending the actual P06 and P08/P09 outputs. Activity/redundancy selection stays with P09.

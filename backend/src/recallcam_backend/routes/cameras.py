@@ -57,9 +57,7 @@ def list_cameras(
 
 @router.post("", response_model=CameraRead, status_code=201)
 @require_permission(Permission.CAMERAS_MANAGE)
-def create_camera(
-    body: CameraCreate, current: CurrentUser, session: DatabaseSession
-) -> CameraRead:
+def create_camera(body: CameraCreate, current: CurrentUser, session: DatabaseSession) -> CameraRead:
     camera = Camera(**body.model_dump(), created_by=current.user_id)
     session.add(camera)
     session.flush()
@@ -96,7 +94,9 @@ def update_camera(
     if not changes:
         raise HTTPException(status_code=400, detail="Provide at least one camera change.")
     if any(changes.get(field, "present") is None for field in ("name", "timezone", "is_active")):
-        raise HTTPException(status_code=400, detail="Name, timezone and active status cannot be null.")
+        raise HTTPException(
+            status_code=400, detail="Name, timezone and active status cannot be null."
+        )
     for field, value in changes.items():
         setattr(camera, field, value)
     record_audit(

@@ -73,7 +73,9 @@ class TokenService:
         if len(key.encode("utf-8")) < 32:
             raise HTTPException(
                 status_code=503,
-                detail="Authentication is not configured. Set JWT_SIGNING_KEY to at least 32 bytes.",
+                detail=(
+                    "Authentication is not configured. Set JWT_SIGNING_KEY to at least 32 " "bytes."
+                ),
             )
         return key
 

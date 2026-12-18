@@ -1,5 +1,7 @@
 """Private S3-compatible storage; browser URLs use a separately configured endpoint."""
 
+import math
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -35,6 +37,8 @@ class S3Storage:
         if not arguments["aws_access_key_id"] or not arguments["aws_secret_access_key"]:
             raise StorageUnavailable("Configure the private object-storage credentials.")
         self.client = boto3.client("s3", endpoint_url=str(settings.s3_endpoint_url), **arguments)
+        self._arguments = arguments
+        self._endpoint = str(settings.s3_endpoint_url)
         self.signer = boto3.client(
             "s3", endpoint_url=str(settings.s3_public_endpoint_url), **arguments
         )
@@ -129,3 +133,70 @@ class S3Storage:
             )
         except (BotoCoreError, ClientError) as error:
             raise StorageUnavailable("A private playback link could not be created.") from error
+
+    def download_bounded(
+        self,
+        bucket: str,
+        key: str,
+        destination: Path,
+        max_bytes: int,
+        *,
+        expected_bytes: int,
+        timeout_seconds: float,
+    ) -> None:
+        """Query-time original read with its own deadline/client; no shared SDK mutation."""
+        if (
+            not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0
+            or not 0 < expected_bytes <= max_bytes
+        ):
+            raise StorageUnavailable("The inspection source exceeds its byte or time budget.")
+        deadline = time.monotonic() + timeout_seconds
+
+        def remaining():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise StorageUnavailable("The inspection download time budget expired.")
+            return min(5.0, left)
+
+        client = boto3.client(
+            "s3",
+            endpoint_url=self._endpoint,
+            **(
+                self._arguments
+                | {
+                    "config": Config(
+                        signature_version="s3v4",
+                        connect_timeout=remaining(),
+                        read_timeout=remaining(),
+                        retries={"total_max_attempts": 1},
+                        s3={"addressing_style": "path"},
+                    )
+                }
+            ),
+        )
+        try:
+            response = client.get_object(Bucket=bucket, Key=key)
+            with closing(response["Body"]) as source:
+                if response.get("ContentLength") != expected_bytes:
+                    raise StorageUnavailable("The inspection original size has changed.")
+                size = 0
+                with destination.open("wb") as target:
+                    while size < expected_bytes:
+                        source.set_socket_timeout(remaining())
+                        chunk = source.read(min(1024**2, expected_bytes - size + 1))
+                        remaining()
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        if size > expected_bytes:
+                            raise StorageUnavailable("The inspection original size has changed.")
+                        target.write(chunk)
+                if size != expected_bytes:
+                    raise StorageUnavailable("The inspection original is incomplete.")
+        except (BotoCoreError, ClientError, OSError, KeyError, AttributeError) as error:
+            raise StorageUnavailable(
+                "Object storage could not read the inspection original."
+            ) from error
+        finally:
+            client.close()

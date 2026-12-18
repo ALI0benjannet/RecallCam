@@ -26,3 +26,7 @@ docker compose up -d --force-recreate backend worker
 ```
 
 To verify manually, use disposable recordings: preview with the policy off and confirm nothing is deleted, then enable it and verify only expired ready recordings disappear and that System audit entries appear. Check that a supervisor cannot open the settings or call its API. Turn retention off after verification if the library should not auto-expire. No tests, migrations, service restarts or deletions were run by the agent.
+
+## Publication catalogue
+
+[P15 migration 0008](Index_Publication.md) adds revision metadata and the active publication pointer. The shared manual/retention deletion path revokes that pointer with deletion intent, and purge cascades the new metadata. Physical deletion of future vector and lexical entries remains pending before live publication.

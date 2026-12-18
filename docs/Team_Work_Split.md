@@ -1,6 +1,6 @@
 # RecallCam team work split
 
-Version 1.1 | 15 December 2026 | Team coordination
+Version 1.3 | 18 December 2026 | Team coordination
 
 This is the team's working allocation of the remaining processing and retrieval work. It supplements the cahier des charges. Owners carry their features from contracts and persistence through integration, user interface where applicable, evaluation and documentation. Mohamed Elgheith coordinates architecture and integration.
 
@@ -14,7 +14,7 @@ This is the team's working allocation of the remaining processing and retrieval 
 | Boutheina | Query planning, hybrid retrieval, ranking, trained temporal grounding and retrieval evaluation. |
 | Ons | Summaries, answering agent, evidence experience, query application features and SurvQA coordination. |
 
-As of this allocation, the repository contains authentication, roles, administration, camera metadata, uploads/library/playback, explicit playback preparation and opt-in retention. The AI stages, production indexing-job orchestration and online retrieval remain unimplemented. This is a planning snapshot; agents must inspect the current checkout before reporting readiness.
+Initial allocation snapshot from 15 December 2026: the repository contained authentication, roles, administration, camera metadata, uploads/library/playback, explicit playback preparation and opt-in retention. At that initial snapshot, AI stages, production indexing-job orchestration and online retrieval were unimplemented. Later implementations are recorded in [Feature status](Feature_Status.md); use that tracker and the current checkout for readiness.
 
 Use the same CITIC-MTMC release for shared development. Each fixed viewpoint has one camera record, reused across recording sessions. CITIC supports initial development and demos. The specified UCA/UCF-Crime camera-days, QVHighlights/Charades-STA evaluation and SurvQA requirements still apply.
 
@@ -66,7 +66,7 @@ The processing models run one stage at a time across the current video. CV start
 | P13 | Gheith Mahmoud | Embed captions/summaries and write visual, caption and summary collections to Qdrant plus the lexical/BM25 index. Preserve filters and provenance. Supply compatible query encoders and retrieval-facing index interfaces. |
 | P14 | Gheith Mahmoud | Validate complete metadata, vectors, lexical entries, evidence references and required summaries for an index revision. Return a validation result that P15 uses for atomic publication. |
 | P15 | Mohamed Elgheith | Publish only validated revisions and complete their jobs. Integrate reprocessing and existing deletion/retention with every new artifact/index. Keep a valid prior revision usable during replacement. |
-| P16 | Mohamed Elgheith | Implement Stage 2 simulated RTSP ingestion and worker scheduling with bounded indexing delay and stable timelines. Reuse the agreed indexing concurrency/recovery policy. |
+| P16 | Mohamed Elgheith | Last implementation feature for Mohamed Elgheith, after the other selected assignments. Implement Stage 2 simulated RTSP ingestion and worker scheduling with bounded indexing delay and stable timelines. Reuse the agreed indexing concurrency/recovery policy. |
 | P17 | Mohamed Elgheith | Coordinate processing performance and reliability measurements. Each owner measures their stage's throughput, memory, costs and recovery; Ali owns perception/count/attribute accuracy. Record actual model/hardware settings. |
 
 ### Worker sequence and ownership
@@ -98,10 +98,12 @@ Retrieval covers a question through a grounded answer with evidence. The interac
 | R05 | Boutheina | Fuse results, expand queries, rerank and select candidate windows. Route counting to event queries and range summaries to summary retrieval. Own later cross-camera appearance/time queries with Ali's track outputs, subject to the specification's privacy rules. |
 | R06 | Gheith Mahmoud | Implement baseline temporal grounding using query/frame embedding similarity, smoothing and thresholds. Return scored start/end moments in absolute and relative time using the original timeline. |
 | R07 | Boutheina | Implement and evaluate the trained grounding model on QVHighlights/Charades-STA, adapt to UCA and compare with the baseline. Match the R06 application contract. |
-| R08 | Ons | Implement online LLM HTTP integration, normalized answer output and a bounded tool-calling loop. Apply provider timeouts, retries, tool budgets and explicit failure handling. |
-| R09 | Ons | Connect typed search, event, summary, grounding and clip-inspection tools. Preserve original user intent, access restrictions and evidence provenance when the LLM rewrites a search query. |
+| R08 | Ons | Migrate the existing answer loop to the OpenAI Agents SDK for Python (`openai-agents`), retaining configured HTTP inference, normalized answers, bounded tool calls and R11 checks. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); migration is pending. |
+| R09 | Ons | Adapt typed search, event, summary, grounding and inspection tools to R08 SDK orchestration; emit sanitized lifecycle events for chat cards. Preserve original intent, access, budgets and evidence provenance. |
 
 Online LLM planning and tool calls can be developed with fixtures while the real index is being built. Report fixture integration separately from retrieval accuracy and model performance.
+
+18 December agreement: use the OpenAI Agents SDK for Python in R08 and the [streaming chat contract](Agent_Runtime_and_Streaming.md) in R12. Existing implementations have started; migrate/extend them. Ons owns implementation and coordinates versioned stream/answer contracts with Boutheina (R01), R11 checking and R13 history. Ownership and live-data prerequisites are unchanged.
 
 <!-- pdf-page-break -->
 
@@ -111,7 +113,7 @@ Online LLM planning and tool calls can be developed with fixtures while the real
 | --- | --- | --- |
 | R10 | Mohamed Elgheith | Expose query-time VLM verification through the shared adapter from P11. Inspect authorized candidate evidence on demand and return structured observations supporting R09. Query-time verification runs through the backend. |
 | R11 | Ons | Generate English/French/Arabic answers, check citations and SQL-derived counts, calibrate confidence and implement abstention. Build coarse-to-fine long-range reasoning using P12 summaries and evidence tools. |
-| R12 | Ons | Deliver chat, streamed responses, synchronized player jumps, evidence cards/thumbnails and event timeline end to end. Reuse existing frontend components, tokens and notifications. |
+| R12 | Ons | Extend the existing chat with progressively streamed checked text, tool activity cards and working indicators; preserve player jumps, evidence, timeline, RTL, reset/correction and cancellation. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); richer streaming is pending. |
 | R13 | Ons | Implement durable query/history/tool/evidence records, user feedback, evidence export and query-purpose/returned-clip audit. Enforce existing roles and evidence-access rules in backend endpoints. |
 | R14 | Mohamed Elgheith | Implement later standing-query rule management/status UI and worker-only scheduling/evaluation over new indexed outputs. Integrate the specified alerts and role policy. |
 | R15 | Ons | Coordinate SurvQA question/label format, validation/test split, manual verification and evaluation tooling. All five members write and cross-check questions and evidence intervals. Maintain dataset/licence records. |
@@ -133,11 +135,19 @@ These recommendations reflect the inspected scaffold. Refresh them against the c
 
 | Team member | Work that can start | Prerequisite for live integration |
 | --- | --- | --- |
-| Mohamed Elgheith | Start P01 and P02-P03 persistence/orchestration. Agree producer/consumer fixtures. | P15 publication needs real stage outputs and P14 validation. |
+| Mohamed Elgheith | Continue P11 integration as inputs arrive; progress R10, P15, P17, R14 and R18 according to readiness. P16 is last. | P11 needs P06/P09 outputs; P15 needs P14 validation. Check each tracker row for the remaining handoffs. |
 | Ali | Start P07 using stored recordings; develop P08 on a known clip and draft frame contract. | Durable integration needs P01/P06 frame/timeline contracts, versioned configuration and P03. |
 | Gheith Mahmoud | Start P05 and standalone P06. Draft P10/P13 interfaces and R06 fixtures. | Agree P01/R01; P09 feeds visual indexing, P11/P12 feed caption/summary indexing. |
 | Boutheina | Start R01 and R02-R05 with fixture chunks/events/index payloads. Prepare R07 evaluation. | Live search needs P09 events, P10/P13 indexes and P15 publication. |
 | Ons | Co-design R01; start R08/R12 with fixture tools. Draft P12 prompts and R15 protocol. | P11/P09 feed summaries; R03-R06/R10 and published data feed real answers. |
+
+### Mohamed Elgheith implementation priority
+
+Decision recorded on 17 December 2026. **P16, simulated RTSP ingestion, is Mohamed Elgheith's last implementation feature.** Finish the other selected assignments before starting P16. Keep their existing technical dependencies and readiness checks. This scheduling decision does not change ownership, the source specification or the required Stage 2 choices.
+
+P11 integration, P15 publication, P17 processing evaluation, R10 verification, R14 standing queries and R18 core integration/release preparation take priority over P16 as their inputs become available. A blocked earlier task does not automatically promote P16 to the next feature.
+
+R14 can be developed against newly indexed uploaded recordings. It does not need RTSP ingestion to begin. Its simulated-stream acceptance checks can follow P16 when applicable. R18 integration and release preparation can proceed earlier, with final regression, streaming measurements and release checks repeated after the last implemented feature.
 
 ### First integration milestones
 
@@ -146,6 +156,8 @@ These recommendations reflect the inspected scaffold. Refresh them against the c
 3. Integrate camera configurations, CV, embeddings, captions, summaries and indexes in order. Validate before publication.
 4. Connect retrieval/grounding and the answer UI. Review evidence jumps, counts and unanswerable questions before reporting results.
 5. Expand to required camera-days, benchmarks and Stage 2 features. Measure quality, runtime and scaling.
+
+<!-- pdf-page-break -->
 
 ### Collaboration and upkeep
 
