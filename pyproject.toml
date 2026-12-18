@@ -26,6 +26,14 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.14,<1", "black>=25,<27"]
+# P10/P13 in-process SigLIP encoders. Not in the shared image yet (proposal).
+embeddings = [
+  "torch>=2.5,<3",
+  "transformers>=4.47,<5",
+  "pillow>=11,<13",
+  "sentencepiece>=0.2,<1",
+  "protobuf>=6,<8",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = [
