@@ -142,7 +142,16 @@ def test_publication_activates_revision_and_completes_job_in_one_transaction(dat
 
 @pytest.mark.parametrize(
     "failure",
-    ["validation", "revision", "source", "timeline", "config", "stale_lease", "incomplete"],
+    [
+        "validation",
+        "forged_receipt",
+        "revision",
+        "source",
+        "timeline",
+        "config",
+        "stale_lease",
+        "incomplete",
+    ],
 )
 def test_rejected_replacement_preserves_old_publication(database, failure):
     client = Queue()
