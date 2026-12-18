@@ -32,3 +32,10 @@ A headless Chrome check exercised the production Next.js build, real FastAPI rou
 ## P15 foundation
 
 [ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback once live P14 validation and external index cleanup are implemented. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
+
+## P17 measurement observer
+
+The consumer wraps admitted attempts with the [P17 observer](Processing_Metrics.md).
+It logs accepted-work deltas, stage timings and sampled worker RSS. Resumed baselines
+come from durable progress; replays do not inflate counts. Waiting jobs stay unmeasured.
+This does not enable indexing/publication. Persistence and the UI dashboard remain pending.

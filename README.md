@@ -143,3 +143,7 @@ The later [explicit playback preparation](docs/Playback_Preparation.md) adds mig
 query-time observations, with a [private-original frame source](docs/Private_Frame_Loading.md)
 that checks publication/access, integrity and timestamps. Live retrieval/wiring remains
 pending; this does not enable the investigation route.
+
+[P17 processing measurements](docs/Processing_Metrics.md) log attempt/stage timing,
+resume-aware committed throughput and sampled worker RSS for admitted indexing jobs.
+The requested live system-health dashboard is recorded as deferred work.

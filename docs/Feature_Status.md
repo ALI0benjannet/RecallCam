@@ -45,7 +45,7 @@ The [database models](../shared/src/recallcam_shared/database/models.py) and [mi
 | P14 | Gheith Mahmoud | **Planned** · revision validation | Draft checks for missing or mismatched outputs | P13 index entries and matching source records, summaries and evidence |
 | P15 | Mohamed Elgheith | **Partial** · [staged revision catalogue, fenced atomic publication foundation and PostgreSQL R04 loader](Index_Publication.md) | [18 Dec 2026 · 19 publication tests and full local pipeline passed, 635 total](Index_Publication.md#verification) using synthetic receipts and disposable PostgreSQL | Live publication disabled pending P14 actual index validation (Gheith Mahmoud), complete real stages and P13 external-artifact cleanup |
 | P16 | Mohamed Elgheith | **Deferred last** · Stage 2 RTSP | Start after Mohamed Elgheith's other selected features; see [priority](Team_Work_Split.md#mohamed-elgheith-implementation-priority) | P02/P03 scheduling and recovery, P06 timeline continuity |
-| P17 | Mohamed Elgheith | **Planned** · processing evaluation | Define measurements and failure scenarios | P05 representative footage and actual stage results with hardware and settings |
+| P17 | Mohamed Elgheith | **Partial** · [attempt/stage measurement foundation](Processing_Metrics.md), resume-aware committed throughput and sampled worker RSS | [18 Dec 2026 · 7 metric cases and full local gate passed, 732 total and one opt-in skip](Processing_Metrics.md#verification), with synthetic stages. [Health dashboard deferred](Processing_Metrics.md#deferred-system-health-dashboard) | P05 representative footage and actual stage/model results; durable metrics and full evaluation pending |
 
 ## Retrieval
 
