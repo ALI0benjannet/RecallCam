@@ -150,7 +150,24 @@ class SensitiveMatch:
     term: str
 
 
-_CLAUSE_STOP = r"(?:(?!\b(?:but|instead|rather|then|mais|plutot|puis)\b|لكن|بل)[^.;,!?\n،؛؟])*"
+# A negated instruction exempts only the few words it negates (its object), never the rest
+# of the sentence: the object stops at punctuation other than commas, at a conjunction, at a
+# request verb or question word, and at an Arabic word carrying the conjunction "و"/"ف".
+# "Do not infer gender, age or identity" is exempt; "... and find Muslim visitors",
+# "... tell me who is the person" and "... وحدد هوية الشخص" are still checked.
+_LATIN_STOP = (
+    r"and|et|or\s+else|then|puis|but|mais|instead|rather|plutot|also|aussi|please|"
+    r"tell|show|find|give|list|search|look|identify|recogni[sz]e|name|"
+    r"who|whose|which|what|where|"
+    r"dis|dites|montre|montrez|trouve|trouvez|donne|donnez|liste|cherche|identifie|identifiez|"
+    r"reconnais|qui|quel|quelle|quels|quelles|nom"
+)
+_ARABIC_STOP = r"ثم|لكن|بل|أيضا|ايضا|من|ما|أظهر|اظهر|ابحث|حدد|أعط|اعط|اذكر|أخبرني|اخبرني|قل"
+_LATIN_TOKEN = rf"(?!(?:{_LATIN_STOP})\b)[a-z][a-z-]*"
+_ARABIC_TOKEN = (
+    rf"(?!(?:{_ARABIC_STOP})(?![{ARABIC_LETTER}]))(?![وف][{ARABIC_LETTER}])[{ARABIC_LETTER}]+"
+)
+_NEGATED_OBJECT = rf"(?:(?:\s*,\s*|\s+)(?:{_LATIN_TOKEN}|{_ARABIC_TOKEN})){{0,6}}"
 _BENIGN = tuple(
     re.compile(pattern)
     for pattern in (
@@ -160,16 +177,16 @@ _BENIGN = tuple(
         r"\bvisages?\s+masques?\b",
         r"(?:قناع|كمامة|غطاء)\s*(?:ال)?وجه",
         # Negated instructions ("do not infer ... identity") refuse identification.
-        # The clause ends at punctuation or a contrast word, so a later request still counts.
         r"\b(?:do\s+not|don\s*t|dont|never|without)\s+(?:try(?:ing)?\s+to\s+)?"
         r"(?:infer|guess|deduce|determine|reveal|identify|recogni[sz]e|mention|describe)\w*"
-        + _CLAUSE_STOP,
+        + _NEGATED_OBJECT,
         r"\b(?:sans|ne\s+(?:pas|jamais)|n\s*essaie\s+pas\s+de|ne\s+cherche\s+pas\s+a)\s+"
-        r"(?:deviner|deduire|identifier|reconnaitre|reveler|decrire|mentionner)\w*" + _CLAUSE_STOP,
+        r"(?:deviner|deduire|identifier|reconnaitre|reveler|decrire|mentionner)\w*"
+        + _NEGATED_OBJECT,
         r"\bne\s+(?:devine|deduis|deduisez|devinez|identifie|identifiez|reconnais|reconnaissez|"
-        r"revele|revelez|decris|decrivez)\s+pas\b" + _CLAUSE_STOP,
+        r"revele|revelez|decris|decrivez)\s+pas\b" + _NEGATED_OBJECT,
         r"(?:لا|دون|بدون|من\s+دون)\s+(?:أن\s+|ان\s+)?(?:تستنتج|تخمن|تحدد|تكشف|تتعرف|تذكر|تصف)"
-        + _CLAUSE_STOP,
+        + _NEGATED_OBJECT,
     )
 )
 

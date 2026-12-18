@@ -1,9 +1,19 @@
 """Deterministic resolution of time expressions against a camera-day clock (R02).
 
-Supports English, French and Arabic day words (today, yesterday), day parts
-(morning, afternoon, evening), clock bounds (after 18h, before 9:30, between 14h
-and 16h) and trailing durations (last 2 hours). Unknown expressions return None
-so the planner can ask the user to rephrase instead of guessing.
+English, French and Arabic:
+
+- days: today, yesterday, the day before yesterday, a weekday (most recent one,
+  today included), a date ("15/12", "15 décembre", "December 15"), this week and
+  last week;
+- day parts: morning 06–12, afternoon 12–18, evening 18–24, night 22–06;
+- clock times: after/before a time, around/at a time (±15 minutes), between two
+  times, also across midnight or days ("entre hier 22h et ce matin 6h");
+- trailing durations: last 2 hours, les 30 dernières minutes, آخر 3 ساعات.
+
+A follow-up question may set `reference_day`, the day of the previous plan, so
+"et l'après-midi ?" after "hier matin" means yesterday afternoon. Unknown
+expressions return None so the planner asks the user to rephrase instead of
+guessing. Dates are read day/month.
 """
 
 import re
@@ -15,22 +25,67 @@ from zoneinfo import ZoneInfo
 from recallcam_shared.contracts.query import QueryTimeRange
 
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+AROUND_MINUTES = 15
+MAX_OVERNIGHT_HOURS = 12  # "between 22h and 6h" crosses midnight; "16h and 14h" does not
 
+BEFORE_YESTERDAY = (
+    r"\bavant[- ]?hier\b|\bday\s+before\s+yesterday\b|أول\s*أمس|اول\s*امس|قبل\s*أمس|قبل\s*امس"
+)
 YESTERDAY = r"\b(?:hier|yesterday)\b|أمس|امس|البارحة"
 TODAY = r"\b(?:aujourd ?hui|today)\b|اليوم"
+THIS_PART = r"\b(?:ce|cet|cette|this)\s+(?:matin|apres[- ]midi|soir|morning|afternoon|evening)\b"
+LAST_WEEK = r"\b(?:last\s+week|semaine\s+(?:derniere|passee))\b|الأسبوع\s*الماضي|الاسبوع\s*الماضي"
+THIS_WEEK = r"\b(?:this\s+week|cette\s+semaine)\b|هذا\s*الأسبوع|هذا\s*الاسبوع"
+LAST_NIGHT = r"\b(?:last\s+night|nuit\s+derniere)\b|ليلة\s*(?:أمس|امس)|(?:أمس|امس|البارحة)\s*ليلا"
+THIS_NIGHT = r"\bcette\s+nuit\b|الليلة"
+NIGHT = r"\b(?:night|nuit)\b|الليل|ليلا"
 DAY_PARTS = (
     (r"\b(?:matin(?:ee)?|morning)\b|الصباح|صباحا", 6, 12),
     (r"\b(?:apres[- ]midi|afternoon)\b|بعد الظهر|العصر", 12, 18),
     (r"\b(?:soir(?:ee)?|evening|tonight)\b|المساء|مساء", 18, 24),
 )
+WEEKDAYS = (
+    r"\b(?:monday|lundi)\b|(?:يوم\s*)?(?:الإثنين|الاثنين)",
+    r"\b(?:tuesday|mardi)\b|(?:يوم\s*)?الثلاثاء",
+    r"\b(?:wednesday|mercredi)\b|(?:يوم\s*)?(?:الأربعاء|الاربعاء)",
+    r"\b(?:thursday|jeudi)\b|(?:يوم\s*)?الخميس",
+    r"\b(?:friday|vendredi)\b|يوم\s*الجمعة",
+    r"\b(?:saturday|samedi)\b|(?:يوم\s*)?السبت",
+    r"\b(?:sunday|dimanche)\b|(?:يوم\s*)?(?:الأحد|الاحد)",  # bare "أحد" means "anyone"
+)
+MONTHS = {
+    1: ("january", "janvier", "يناير", "جانفي"),
+    2: ("february", "fevrier", "فبراير", "فيفري"),
+    3: ("march", "mars", "مارس"),
+    4: ("april", "avril", "أبريل", "ابريل", "افريل"),
+    5: ("may", "mai", "مايو", "ماي"),
+    6: ("june", "juin", "يونيو", "جوان"),
+    7: ("july", "juillet", "يوليو", "جويلية"),
+    8: ("august", "aout", "أغسطس", "اغسطس", "أوت", "اوت"),
+    9: ("september", "septembre", "سبتمبر"),
+    10: ("october", "octobre", "أكتوبر", "اكتوبر"),
+    11: ("november", "novembre", "نوفمبر"),
+    12: ("december", "decembre", "ديسمبر"),
+}
+MONTH_NAMES = {name: number for number, names in MONTHS.items() for name in names}
+MONTH = "|".join(sorted(MONTH_NAMES, key=len, reverse=True))
+NUMERIC_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?\b")
+NAMED_DATE = re.compile(rf"\b(\d{{1,2}})\s+({MONTH})(?:\s+(\d{{4}}))?|\b({MONTH})\s+(\d{{1,2}})\b")
+
 CLOCK = r"(\d{1,2})(?:\s*(?:h|:|ه)\s*(\d{2})?)?\s*(am|pm)?"
+MARKED_CLOCK = r"(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})?\s*(am|pm)?|\s*(am|pm))"
 LEAD = r"(?:la\s+|الساعة\s*|at\s+)?"
 BETWEEN = re.compile(
-    rf"(?:\bentre\b|\bbetween\b|\bfrom\b|\bde\b|بين|من)\s*{LEAD}{CLOCK}\s*"
-    rf"(?:\bet\b|\band\b|\bto\b|\ba\b|و|الى|إلى|حتى)\s*{LEAD}{CLOCK}"
+    r"(?:\bentre\b|\bbetween\b|\bfrom\b|\bde\b|بين|من)\s+(.+?)\s+"
+    r"(?:\bet\b|\band\b|\bto\b|\ba\b|و|الى|إلى|حتى)\s*(.+)"
 )
 AFTER = re.compile(rf"(?:\bapres\b|\bafter\b|\bdepuis\b|\bsince\b|بعد)\s*{LEAD}{CLOCK}")
 BEFORE = re.compile(rf"(?:\bavant\b|\bbefore\b|\buntil\b|\bjusqu ?a\b|قبل)\s*{LEAD}{CLOCK}")
+AROUND = re.compile(
+    rf"(?:\bvers\b|\baround\b|\babout\b|\bat\b|\ba\b|حوالي|حوالى)\s+{MARKED_CLOCK}"
+    rf"|(?:عند\s+)?الساعة\s*{CLOCK}"
+)
+ANY_CLOCK = re.compile(rf"{MARKED_CLOCK}|الساعة\s*{CLOCK}|^\s*{CLOCK}\s*$")
 UNIT = r"(hours?|heures?|h|minutes?|mins?|ساعات|ساعة|دقائق|دقيقة)"
 LAST = (
     re.compile(rf"\b(?:last|past)\s+(\d+)\s*{UNIT}"),
@@ -43,6 +98,7 @@ LAST = (
 class TimeContext:
     now: datetime
     timezone: str
+    reference_day: date | None = None  # day of the previous plan, for follow-up questions
 
     def __post_init__(self) -> None:
         if self.now.tzinfo is None:
@@ -72,56 +128,163 @@ def _clock(hour: str, minute: str | None, meridiem: str | None) -> time | None:
     return time(0, m) if h == 24 else time(h, m)
 
 
+def _first_clock(groups: tuple, sizes: tuple[int, ...]) -> time | None:
+    """Read the first filled clock among alternatives of 4 (MARKED_CLOCK) or 3 (CLOCK) groups."""
+    index = 0
+    for size in sizes:
+        chunk = groups[index : index + size]
+        index += size
+        if chunk[0] is not None:
+            meridiem = chunk[2] if size == 3 else (chunk[2] or chunk[3])
+            return _clock(chunk[0], chunk[1], meridiem)
+    return None
+
+
 def _at(day: date, hour: int | time, zone: ZoneInfo) -> datetime:
     if isinstance(hour, int):
         day, hour = (day + timedelta(days=hour // 24)), time(hour % 24)
     return datetime.combine(day, hour, tzinfo=zone)
 
 
+def _explicit_day(text: str, today: date) -> date | None:
+    if re.search(BEFORE_YESTERDAY, text):
+        return today - timedelta(days=2)
+    if re.search(YESTERDAY, text):
+        return today - timedelta(days=1)
+    if re.search(TODAY, text) or re.search(THIS_PART, text):
+        return today
+    for weekday, pattern in enumerate(WEEKDAYS):
+        if re.search(pattern, text):
+            return today - timedelta(days=(today.weekday() - weekday) % 7)
+    return _date(text, today)
+
+
+def _date(text: str, today: date) -> date | None:
+    day = month = year = None
+    if match := NUMERIC_DATE.search(text):
+        day, month, year = int(match.group(1)), int(match.group(2)), match.group(3)
+    elif match := NAMED_DATE.search(text):
+        if match.group(1):
+            day, month, year = int(match.group(1)), MONTH_NAMES[match.group(2)], match.group(3)
+        else:
+            day, month, year = int(match.group(5)), MONTH_NAMES[match.group(4)], None
+    if day is None:
+        return None
+    if year is not None:
+        full = int(year) + (2000 if len(year) == 2 else 0)
+        candidates = [full]
+    else:
+        candidates = [today.year, today.year - 1]  # a date without year is never in the future
+    for candidate in candidates:
+        try:
+            value = date(candidate, month, day)
+        except ValueError:
+            return None
+        if year is not None or value <= today:
+            return value
+    return None
+
+
+def _part(text: str) -> tuple[int, int] | None:
+    for pattern, first, last in DAY_PARTS:
+        if re.search(pattern, text):
+            return first, last
+    if re.search(NIGHT, text) or re.search(THIS_NIGHT, text):
+        return 22, 30
+    return None
+
+
+def _point(segment: str, day: date, zone: ZoneInfo, *, end: bool) -> datetime | None:
+    """One side of a "between" range: its clock, else its day part, else its day."""
+    if match := ANY_CLOCK.search(segment):
+        value = _first_clock(match.groups(), (4, 3, 3))
+        return None if value is None else _at(day, value, zone)
+    part = _part(segment)
+    if part:
+        return _at(day, part[1] if end else part[0], zone)
+    return _at(day, 24 if end else 0, zone)
+
+
 def resolve_time_expression(expression: str, context: TimeContext) -> QueryTimeRange | None:
     text = normalize(expression)
     zone = ZoneInfo(context.timezone)
     now = context.now.astimezone(zone)
+    today = now.date()
+    result = _resolve(text, now, today, context.reference_day, zone)
+    if result is None:
+        return None
+    return _range(*result, context.timezone, expression)
 
+
+def _resolve(text, now, today, reference, zone) -> tuple[datetime, datetime] | None:
     for pattern in LAST:
         if match := pattern.search(text):
             amount, unit = int(match.group(1)), match.group(2)
-            minutes = unit.startswith(("min", "دقي"))
-            span = timedelta(minutes=amount) if minutes else timedelta(hours=amount)
             if amount == 0:
                 return None
-            return _range(now - span, now, context.timezone, expression)
+            minutes = unit.startswith(("min", "دقي"))
+            return now - (timedelta(minutes=amount) if minutes else timedelta(hours=amount)), now
 
-    day = now.date() - timedelta(days=1) if re.search(YESTERDAY, text) else now.date()
-    has_day = bool(re.search(YESTERDAY, text) or re.search(TODAY, text))
-    start, end = _at(day, 0, zone), _at(day, 24, zone)
-    matched = has_day
+    monday = today - timedelta(days=today.weekday())
+    if re.search(LAST_WEEK, text):
+        return _at(monday - timedelta(days=7), 0, zone), _at(monday, 0, zone)
+    if re.search(THIS_WEEK, text):
+        return _at(monday, 0, zone), _at(monday + timedelta(days=7), 0, zone)
 
-    for pattern, first, last in DAY_PARTS:
-        if re.search(pattern, text):
-            start, end, matched = _at(day, first, zone), _at(day, last, zone), True
-            break
+    explicit = _explicit_day(text, today)
+    day = explicit or reference or today
 
     if match := BETWEEN.search(text):
-        low, high = _clock(*match.groups()[:3]), _clock(*match.groups()[3:])
-        if low is None or high is None:
+        first, second = match.group(1), match.group(2)
+        if ANY_CLOCK.search(first) or ANY_CLOCK.search(second) or _part(first) or _part(second):
+            first_day = _explicit_day(first, today)
+            second_day = _explicit_day(second, today)
+            start = _point(first, first_day or second_day or day, zone, end=False)
+            end = _point(second, second_day or first_day or day, zone, end=True)
+            if start is None or end is None:
+                return None
+            if end <= start and second_day is None:  # "22h et 6h du matin": crosses midnight
+                end += timedelta(days=1)
+                if end - start > timedelta(hours=MAX_OVERNIGHT_HOURS):
+                    return None
+            return start, end
+
+    if re.search(LAST_NIGHT, text):
+        return _at(today - timedelta(days=1), 22, zone), _at(today, 6, zone)
+    if explicit is None and re.search(THIS_NIGHT, text):
+        night = today - timedelta(days=1) if now.hour < 12 else today
+        return _at(night, 22, zone), _at(night, 30, zone)
+
+    start, end = _at(day, 0, zone), _at(day, 24, zone)
+    matched = explicit is not None
+    if part := _part(text):
+        start, end, matched = _at(day, part[0], zone), _at(day, part[1], zone), True
+
+    bounded = False
+    if match := AFTER.search(text):
+        bound = _clock(*match.groups())
+        if bound is None:
             return None
-        start, end, matched = _at(day, low, zone), _at(day, high, zone), True
-    else:
-        if match := AFTER.search(text):
-            bound = _clock(*match.groups())
-            if bound is None:
-                return None
-            start, matched = max(start, _at(day, bound, zone)), True
-        if match := BEFORE.search(text):
-            bound = _clock(*match.groups())
-            if bound is None:
-                return None
-            end, matched = min(end, _at(day, bound, zone)), True
+        start, matched, bounded = max(start, _at(day, bound, zone)), True, True
+    if match := BEFORE.search(text):
+        bound = _clock(*match.groups())
+        if bound is None:
+            return None
+        end, matched, bounded = min(end, _at(day, bound, zone)), True, True
+
+    if match := AROUND.search(text):
+        if bounded:  # "بعد الساعة 18" is a bound, not "around 18:00"
+            return start, end
+        moment = _first_clock(match.groups(), (4, 3))
+        if moment is None:
+            return None
+        centre = _at(day, moment, zone)
+        span = timedelta(minutes=AROUND_MINUTES)
+        return centre - span, centre + span
 
     if not matched:
         return None
-    return _range(start, end, context.timezone, expression)
+    return start, end
 
 
 def _range(start: datetime, end: datetime, zone: str, expression: str) -> QueryTimeRange | None:

@@ -13,6 +13,7 @@ from functools import cache
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, ValidationError
 
@@ -34,8 +35,8 @@ from recallcam_shared.contracts.query import (
     SubjectFilter,
 )
 
-PROMPT_VERSION = "query_planner.v0.1"
-PRODUCER_VERSION = "r02-planner/0.1"
+PROMPT_VERSION = "query_planner.v0.2"
+PRODUCER_VERSION = "r02-planner/0.2"
 PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 MESSAGES = {
@@ -88,6 +89,7 @@ class PlanningContext:
     default_timezone: str
     cameras: dict[UUID, CameraInfo] = field(default_factory=dict)  # authorized cameras only
     period: QueryTimeRange | None = None  # chosen in the interface; used when no time is asked
+    previous_plan: QueryPlan | None = None  # last plan of this conversation, for follow-ups
 
 
 class PlanDraft(Contract):
@@ -101,6 +103,7 @@ class PlanDraft(Contract):
     actions: list[NonEmptyStr] = Field(default_factory=list)
     aggregation: Aggregation = Aggregation.NONE
     search_text: NonEmptyStr | None = None
+    follows_previous: bool = False  # "and this afternoon?", "what about the parking camera?"
 
 
 class PlanError(ValueError):
@@ -112,6 +115,22 @@ class PlanError(ValueError):
 @cache
 def system_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def _inherit(draft: PlanDraft, previous: QueryPlan, context: PlanningContext) -> PlanDraft:
+    """A follow-up keeps what it does not change: cameras, and the searched subject."""
+    changes: dict = {}
+    if not draft.camera_ids:
+        changes["camera_ids"] = [c for c in previous.camera_ids if c in context.cameras]
+    if not (draft.subjects or draft.event_types or draft.actions):
+        changes |= {
+            "subjects": previous.subjects,
+            "event_types": previous.event_types,
+            "actions": previous.actions,
+        }
+        if draft.search_text is None:
+            changes["search_text"] = previous.search_text
+    return draft.model_copy(update=changes)
 
 
 def detect_language(question: str) -> str:
@@ -165,16 +184,23 @@ class QueryPlanner:
         except json.JSONDecodeError as error:
             raise PlanError(QueryErrorCode.INVALID_PLAN, f"Output is not JSON: {error}") from error
         draft = PlanDraft.model_validate(data)
+        previous = context.previous_plan if draft.follows_previous else None
         unknown = [c for c in draft.camera_ids if c not in context.cameras]
         if unknown:
             raise PlanError(QueryErrorCode.UNKNOWN_CAMERA)
+        if previous is not None:
+            draft = _inherit(draft, previous, context)
 
-        time_range = context.period
+        time_range = previous.time_range if previous and previous.time_range else context.period
         if draft.time_expression:
             zones = {context.cameras[c].timezone for c in draft.camera_ids}
             zone = zones.pop() if len(zones) == 1 else context.default_timezone
+            reference = None
+            if previous is not None and previous.time_range is not None:
+                reference = previous.time_range.t_start_abs.astimezone(ZoneInfo(zone)).date()
             time_range = resolve_time_expression(
-                draft.time_expression, TimeContext(now=context.now, timezone=zone)
+                draft.time_expression,
+                TimeContext(now=context.now, timezone=zone, reference_day=reference),
             )
             if time_range is None:
                 raise PlanError(QueryErrorCode.UNRESOLVED_TIME)
@@ -197,6 +223,15 @@ class QueryPlanner:
     def _user_message(question: str, context: PlanningContext, feedback: str) -> str:
         cameras = [{"id": str(cid), "name": info.name} for cid, info in context.cameras.items()]
         message = {"question": question, "available_cameras": cameras}
+        if context.previous_plan is not None:
+            previous = context.previous_plan
+            message["previous_question"] = previous.question
+            message["previous_plan"] = previous.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+                include={"question_type", "camera_ids", "subjects", "event_types", "actions"},
+            ) | {"time": previous.time_range.expression if previous.time_range else None}
         if feedback:
             message["previous_output_error"] = feedback
         return json.dumps(message, ensure_ascii=False)
