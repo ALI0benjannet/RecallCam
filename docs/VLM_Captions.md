@@ -54,6 +54,13 @@ Caption IDs are deterministic for the same effective inputs. This cache supports
 
 ## Verification
 
+The [18 December real local Qwen check](Live_VLM_Verification.md) exercised this
+captioner through the backend container and native LM Studio HTTP service. All three
+supplied caption cases were accepted: 35.04 s HTTP with the model initially unloaded,
+3.25 s for a warm distinct single frame and 4.88 s for four frames of another view.
+These are limited smoke observations with manually selected inputs, not an independent
+benchmark or live P06/P09 integration. The guide records R10 quality/filter findings.
+
 [HTTP tests](../tests/test_vlm_client.py) use `httpx.MockTransport`; [caption tests](../tests/test_captioning.py) use synthetic P01 records and image bytes. They check provider payloads, retries, deadlines, static skips, context isolation, original timestamps, event citations, cache keys and the absence of live stage registration. They perform no real inference or quality benchmarking.
 
 Run `python scripts/check.py` for the required isolated local pipeline. Results and remaining handoffs are recorded in [Feature status](Feature_Status.md). A successful mocked test does not establish LM Studio availability, caption accuracy or performance on real footage.

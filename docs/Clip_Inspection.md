@@ -2,7 +2,9 @@
 
 Owner: Mohamed Elgheith. Status: partial. The standalone inspector and its R09
 compatibility are implemented, with a [private-original frame source](Private_Frame_Loading.md).
-Live retrieval and model-quality verification remain pending. No public inspection endpoint or live
+Live retrieval and systematic model-quality evaluation remain pending. A
+[local Qwen smoke check](Live_VLM_Verification.md) verifies real inference and records
+temporal-abstention and lexical-filter issues. No public inspection endpoint or live
 tool registration is added by this feature.
 
 ## Purpose and boundary
@@ -108,7 +110,8 @@ Missing live handoffs:
 - Application integration: the private-original frame source is implemented; bind it
   to actual per-question callers/plans when registering live tools. Retained-frame
   optimization is separate future work.
-- A reachable, permitted VLM service and actual inference/evaluation results.
+- A reachable, permitted VLM service in each deployment and actual quality evaluation.
+  [Local LM Studio inference is now checked](Live_VLM_Verification.md); quality issues remain.
 
 Until these exist, the query route remains unavailable and no fixture replaces live
 retrieval. The inspector is usable independently with explicitly supplied test evidence.
@@ -135,5 +138,6 @@ in those inspector checks; the real-footage loader follow-up is recorded separat
 
 These earlier results validate the inspector with fixtures. Private-original loading
 is covered by the [follow-up guide](Private_Frame_Loading.md). Live retrieval registration,
-real inference, semantic accuracy and performance remain pending. The development
-database and loaded model were not used by those checks.
+systematic semantic accuracy and performance remain pending. Real local inference
+was subsequently checked in the [18 December smoke run](Live_VLM_Verification.md).
+Those earlier fixture checks did not use the development database or a live model.
