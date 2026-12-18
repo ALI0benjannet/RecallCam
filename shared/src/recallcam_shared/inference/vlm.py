@@ -97,6 +97,10 @@ class HttpVLMClient:
     def close(self) -> None:
         self._http.close()
 
+    @property
+    def max_frames(self) -> int:
+        return self._settings.vlm_max_frames
+
     def image_data_url(self, image: VLMImage) -> str:
         if not isinstance(image.data, bytes):
             raise VLMError(VLMErrorCode.INVALID_INPUT, "Image data must contain bytes.")
@@ -107,7 +111,24 @@ class HttpVLMClient:
             raise VLMError(VLMErrorCode.INVALID_INPUT, "Supply a bounded JPEG or PNG image.")
         return f"data:{image.media_type};base64,{base64.b64encode(image.data).decode('ascii')}"
 
-    def describe(self, *, system: str, prompt: str, images: Sequence[VLMImage]) -> VLMReply:
+    def describe(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        images: Sequence[VLMImage],
+        timeout_seconds: float | None = None,
+    ) -> VLMReply:
+        budget = self._settings.vlm_timeout_seconds
+        if timeout_seconds is not None:
+            if (
+                isinstance(timeout_seconds, bool)
+                or not isinstance(timeout_seconds, (int, float))
+                or not math.isfinite(timeout_seconds)
+                or timeout_seconds <= 0
+            ):
+                raise VLMError(VLMErrorCode.INVALID_INPUT, "Supply a positive finite time budget.")
+            budget = min(budget, timeout_seconds)
         if (
             not system.strip()
             or not prompt.strip()
@@ -140,7 +161,7 @@ class HttpVLMClient:
                 ],
             )
         start = self._clock()
-        deadline = start + self._settings.vlm_timeout_seconds
+        deadline = start + budget
         for attempt in range(self._settings.vlm_max_retries + 1):
             remaining = deadline - self._clock()
             if remaining <= 0:

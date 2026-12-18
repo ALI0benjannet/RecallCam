@@ -8,7 +8,7 @@ Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_back
 | `query_events` | Event types or subjects the question left open, narrower cameras or period | R03 event store over P09 events (Ali) |
 | `get_summary` | Level, narrower cameras or period | P12 summaries (Ons) through `SummaryStore` |
 | `ground_moment` | A clip already found, text to locate | R06 (Gheith Mahmoud) or [R07](Trained_Grounding.md) (Boutheina) through `Grounder` |
-| `inspect_clip` | A clip already found, detail to check | R10 (Mohamed Elgheith) through `ClipInspector` |
+| `inspect_clip` | A clip already found, detail to check | [R10 inspector](Clip_Inspection.md) (Mohamed Elgheith) through `ClipInspector`; live frame source and retrieval pending |
 
 The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/query/tools/ports.py). `CaptionStore` adds P11 captions to the clips.
 
@@ -20,7 +20,7 @@ The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/que
 - **Provenance.** Ranked clips keep their retrievers. Summaries carry no score, because they are read directly. Counts come only from the event store; a count is refused if the searchable revisions change while it runs.
 - **Missing data.** An unavailable index, text search or summary is a tool error, never an empty result. The loop therefore cannot turn it into `NOT_FOUND`.
 - **Period.** Only summaries lying entirely inside the period are used. Grounding windows stay inside it.
-- **Inspection.** `verified` says whether the clip supports the user's question, not the model's detailed one.
+- **Inspection.** `verified` says whether the clip supports the user's question, not the model's detailed one. Revocation during inspection withholds the observation as well as the evidence.
 
 `Toolkit.seed(results)` returns captions for first-pass R05 results and lets the model refine them. Pass its value to `AnswerAgent.answer(captions=...)`.
 
@@ -34,3 +34,12 @@ The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/que
 ## P15 catalogue handoff
 
 The [PostgreSQL catalogue callable](Index_Publication.md#catalogue-handoff-to-boutheina-and-ons) is available for the existing R04/R09 dependency. It is exposed by FastAPI as `app.state.catalogue`. This does not enable real tool results or the query route. Live publication is pending P14, and no sample index is substituted for missing records.
+
+## R10 inspector handoff
+
+[R10](Clip_Inspection.md) provides an HTTP-backed implementation of the existing
+`ClipInspector` port over supplied candidate frames. R09 compatibility is checked
+with synthetic evidence and mocked HTTP. It is not registered in the live query route;
+real retrieval, a trusted private-storage frame adapter and model verification remain
+pending. Detailed inspection provenance is returned to the direct caller; R13 audit
+persistence remains separate work.

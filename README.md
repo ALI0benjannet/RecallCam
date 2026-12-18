@@ -133,3 +133,7 @@ The later [explicit playback preparation](docs/Playback_Preparation.md) adds mig
 [P11 standalone captioning](docs/VLM_Captions.md) now provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. It defaults to `qwen/qwen3-vl-4b`; live stage registration awaits the frame and perception handoffs.
 
 [P15 publication foundation](docs/Index_Publication.md) adds migration 0008 and a PostgreSQL catalogue for retrieval. Process creates staged metadata. Live publication remains disabled pending P14 validation of actual indexes.
+
+[R10 clip inspection](docs/Clip_Inspection.md) reuses the HTTP VLM adapter for bounded
+query-time observations over supplied candidate frames. Live retrieval and private-storage
+frame loading remain pending; this does not enable the investigation route.

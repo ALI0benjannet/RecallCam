@@ -90,6 +90,38 @@ def test_openai_compatible_wire_format():
     assert body["messages"][1]["content"][1]["type"] == "image_url"
 
 
+def test_per_call_budget_is_capped_and_does_not_mutate_client_defaults():
+    model, requests = client(native(), native(), vlm_timeout_seconds=20)
+    with model:
+        model.describe(system="factual", prompt="evidence", images=[IMAGE], timeout_seconds=2)
+        describe(model)
+    assert 0 < requests[0].extensions["timeout"]["read"] <= 2
+    assert 2 < requests[1].extensions["timeout"]["read"] <= 20
+
+
+@pytest.mark.parametrize("budget", [True, 0, -1, float("nan"), float("inf"), "5"])
+def test_invalid_per_call_budget_sends_no_request(budget):
+    model, requests = client(native())
+    with model, pytest.raises(VLMError) as error:
+        model.describe(system="factual", prompt="evidence", images=[IMAGE], timeout_seconds=budget)
+    assert error.value.code == VLMErrorCode.INVALID_INPUT and requests == []
+
+
+def test_query_budget_prevents_retry_backoff_and_rejects_late_reply():
+    model, requests = client(httpx.Response(503), vlm_max_retries=2)
+    model._sleep = Mock()
+    with model, pytest.raises(VLMError):
+        model.describe(system="factual", prompt="evidence", images=[IMAGE], timeout_seconds=0.1)
+    assert len(requests) == 1
+    model._sleep.assert_not_called()
+    model, _ = client(native())
+    ticks = iter((0, 0, 2))
+    model._clock = lambda: next(ticks)
+    with model, pytest.raises(VLMError) as error:
+        model.describe(system="factual", prompt="evidence", images=[IMAGE], timeout_seconds=1)
+    assert error.value.code == VLMErrorCode.TIMEOUT
+
+
 @pytest.mark.parametrize(
     "status,code,attempts",
     [
