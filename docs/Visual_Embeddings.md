@@ -18,9 +18,27 @@ For each final chunk, the stage embeds the frames that P09 retained (`FrameSelec
 
 ### Dependencies
 
-The runtime (PyTorch, transformers, Pillow, sentencepiece) is the optional `embeddings` extra in [`pyproject.toml`](../pyproject.toml). It is **not** in the shared image: the other services do not need it, and CPU PyTorch adds about 1 GB. Install it with `pip install -e ".[embeddings]"` where embeddings run. Weights download once to the `HF_HOME` model cache.
+The runtime (PyTorch, transformers, Pillow, sentencepiece, protobuf) is the optional
+`embeddings` extra in [`pyproject.toml`](../pyproject.toml). P04 now installs its pinned
+CPU deployment in the existing worker's dedicated Docker target, using
+[`requirements-worker.lock`](../requirements-worker.lock). Backend/migrations keep
+the lightweight `app` target. See [Containers](Containers.md#source-dependencies-and-data).
+Native development can install `pip install -e ".[embeddings]"`; that broad optional
+extra does not promise the same resolved versions as the locked container.
 
-**Proposal for Mohamed Elgheith:** install the extra in the worker image only (a separate build stage or target), with pinned versions in a lock file, before the stage is registered.
+`HF_HOME` points into the persistent, writable model cache. Builds and media-worker
+startup do not load/download model weights. The offline runtime check uses a tiny
+randomly initialized SigLIP architecture and synthetic inputs, not pretrained inference
+or a performance/quality benchmark. Registration remains pending the real stage inputs.
+
+To explicitly repeat P10's pretrained-model check after rebuilding the worker:
+
+```sh
+docker compose exec -e RECALLCAM_SIGLIP_TEST=1 -e RECALLCAM_SIGLIP_REVISION=8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6 worker python -m pytest tests/test_visual_embeddings.py -q
+```
+
+This opt-in command downloads pretrained SigLIP weights into the persistent cache.
+It is separate from the offline packaging gate and does not register indexing stages.
 
 ## What it produces
 
@@ -48,7 +66,7 @@ The stage fails with an explicit error instead of writing partial evidence when:
 
 ## Pending
 
-- **Stage registration.** `sources` must load the P06 frame images and the P09 selections from storage. It is not registered in `STAGES` until every stage and P15 publication exist.
+- **Stage registration.** `sources` must load the P06 frame images and the P09 selections from storage. It is not registered in `STAGES` until every stage and P15 publication exist. Worker runtime packaging is available; real stage execution remains pending.
 - **R06 frame density.** The R06 baseline compares the query to one frame per second. P10 embeds only the retained keyframes (one per 2 s on the P06 grid, fewer after P09). Denser frame vectors for grounding are to be agreed with Boutheina (R07 must match R06).
 - **Encoder comparison.** The specification asks to compare encoders and to adapt one to UCA. That needs the P05 camera-days and the R16 evaluation set.
 

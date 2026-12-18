@@ -15,7 +15,7 @@ configs/     Versioned processing policy and prompt location
 migrations/  Alembic application database migrations
 tests/       Existing scaffold checks
 docs/        Requirements, architecture and development guides
-Dockerfile   Shared Python image for backend, worker and migrations
+Dockerfile   Python app and worker targets, with shared application layers
 compose.yaml Full development stack; native LLM/VLM remain outside Docker
 ```
 
@@ -123,6 +123,11 @@ Before completing a code feature, run `python scripts/check.py` from the reposit
 - [Development guide](docs/Development.md)
 
 The supplemental documents and container packaging do not reduce the specification's required features, evaluation or privacy/data-handling requirements.
+
+The existing worker uses its own `worker` Docker target and `WORKER_IMAGE`, with locked
+CPU embedding dependencies for P10. Backend and migrations use the lighter `app` target.
+The worker retains the same service name, media mode and persistent cache; no indexing
+stage is enabled by this packaging. See [runtime setup and checks](docs/Containers.md#source-dependencies-and-data).
 
 The recording-library/status change adds migration 0002 and locked boto3/Redis dependencies. FFmpeg/FFprobe are provided by the Python image. The header shows live API/worker presence; a connected standby worker does not process videos. [Library implementation and limitations](docs/Recording_Library.md). This slice was not built or functionally tested; the user performs verification.
 

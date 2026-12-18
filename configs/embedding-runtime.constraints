@@ -1,0 +1,7 @@
+# CPU deployment matching the runtime versions used by P10's standalone check.
+# torch's +cpu build comes from the official PyTorch CPU wheel index.
+torch==2.16.0+cpu
+transformers==4.57.6
+protobuf==7.37.0
+pillow==12.3.0
+sentencepiece==0.2.3

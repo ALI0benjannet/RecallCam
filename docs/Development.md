@@ -62,6 +62,23 @@ python -m piptools compile --extra dev --output-file requirements-dev.lock pypro
 
 Install with the lockfile, then install the repository editable with `--no-deps`. Front uses npm with `package-lock.json`; use `npm ci` for repeatable installs. Keep declarations and locks in the same change. Do not commit `.venv`, `node_modules`, generated media, local credentials, downloaded weights, or infrastructure data.
 
+The worker's additional CPU embedding runtime uses a separate supplemental lock constrained
+by the existing app lock. Resolve it with Python 3.12 in Linux, using pip-tools 7.5.3:
+
+```sh
+python -m piptools compile --allow-unsafe --output-file requirements-worker.lock requirements-worker.in
+```
+
+For a Docker-only regeneration, run that command in `python:3.12-slim-bookworm` with
+the repository mounted as its working directory after installing `pip-tools==7.5.3`.
+Regenerate the worker lock after an app lock update and verify both targets. The
+input includes the pinned runtime combination and official CPU index, constraining shared
+dependencies to `requirements-dev.lock`. Keep it aligned with the `embeddings` extra;
+the offline worker check verifies that every declared extra requirement is installed.
+`--allow-unsafe` retains the setuptools runtime dependency required by PyTorch.
+No model weights belong in the lock
+or build context. Build and start using [the container guide](Containers.md).
+
 Dockerfiles perform locked installs and editable Python installation. Rebuild images after dependency/lockfile changes with `docker compose up --build -d`. Dependency declarations are not mounted over stale image-installed packages. Source/config mounts handle ordinary code changes; restart worker after changing imported code.
 
 ## Verification

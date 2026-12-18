@@ -4,7 +4,7 @@
 
 `compose.yaml` is the full development deployment. It runs `front` (Next.js), `backend` (FastAPI), `worker`, a one-shot `migrate`, PostgreSQL, Redis, Qdrant, SILO and its one-shot `storage-init`. LLM/VLM servers stay native/outside Docker. No application image downloads their weights or launches their inference runtime.
 
-CV/tracking and embeddings belong to worker/application code as those stages are implemented. Their actual model dependencies and inference are not implemented yet. Container packaging does not implement those stages.
+CV/tracking and embeddings belong to worker/application code as those stages are implemented. The existing worker now has its own image target with the P10 CPU embedding dependencies. This packaging does not register the stage or start indexing. CV/tracking runtime dependencies remain separate pending work.
 
 The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and waits for the missing handlers. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the unimplemented AI stage order. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
@@ -57,19 +57,60 @@ Existing infrastructure volume names are retained. Do not delete volumes to chan
 
 ## Source, dependencies and data
 
-The Python image is shared by API, migrations and worker. It includes FFmpeg and the current locked application/developer packages. It installs the three Python namespaces editable at bind-mounted paths. Including FFmpeg does not implement ingestion. Future model stages must add their actual dependencies before running.
+The root Dockerfile has two service targets. `app` supplies backend and migrations
+under `APP_IMAGE`; `worker` supplies the existing worker service under `WORKER_IMAGE`
+(default `recallcam-worker:dev`). Keep the two image tags distinct. Both include FFmpeg and locked application/developer
+dependencies from `requirements-dev.lock`. Only `worker` adds the CPU embedding runtime
+from `requirements-worker.lock`. Its dependency layer is built before source is copied,
+so ordinary source changes reuse the installed runtime. BuildKit also caches downloaded
+worker packages for rebuilds. The three Python namespaces
+are installed editable in both images. LLM/VLM weights and servers stay external.
+
+The supplemental worker lock resolves [`requirements-worker.in`](../requirements-worker.in)
+against the existing app lock and [`embedding-runtime.constraints`](../configs/embedding-runtime.constraints).
+It pins the P10-tested Transformers/protobuf versions and the CPU PyTorch build.
+PyTorch comes from its [official CPU wheel index](https://download.pytorch.org/whl/cpu),
+using the installation approach described by [PyTorch](https://pytorch.org/get-started/locally/).
+There are no CUDA runtime packages in this default image. Regeneration commands are
+in [Development](Development.md#dependency-maintenance).
+
+To rebuild the existing services after this packaging change:
+
+```sh
+docker compose build backend worker
+docker compose up -d backend worker
+docker compose exec worker python -m recallcam_worker.runtime_check
+```
+
+This introduces no migration and preserves existing volumes and uploaded media. Direct
+Docker builds should select `--target app` or `--target worker` explicitly. The worker
+still starts in media mode and reports missing indexing stages honestly.
 
 Frontend dependencies are installed as Linux-compatible packages in its image. Source/public and selected config files are mounted; host `node_modules`, `.next` and `.env.local` are excluded. Next.js writes cache in the container filesystem, avoiding host/container native-binary mixing. After a dependency/lockfile or Dockerfile change, rebuild with `docker compose up --build -d`.
 
 Frontend/backend source reloads automatically. Restart worker after its code changes. Recreate services after environment changes; restarting alone retains the previous container environment. Next.js server config changes require restart/recreation when necessary.
 
-`app_data` shares scratch files at `/app/data` between backend/worker. `model_cache` retains future CV/embedding cache files, not LLM/VLM service weights. Original/derived media still uses the specified S3 representation; scratch storage is not durable evidence storage. Infrastructure volumes retain database, queue, vector index and object storage. `docker compose down -v` deletes named volumes and their contents.
+`app_data` shares scratch files at `/app/data` between backend/worker. The persistent
+`model_cache` remains mounted at `/home/app/.cache`, with `HF_HOME` set to its
+`huggingface` directory. The non-root worker can write it. Future model loading can
+reuse downloaded embedding weights across container recreation; builds and startup
+do not download pretrained weights. LLM/VLM service weights stay outside this cache.
+Original/derived media still uses S3; scratch storage is not durable evidence storage.
+Infrastructure volumes retain database, queue, vector index and object storage.
+`docker compose down -v` deletes named volumes and their contents.
 
 ## Device and deployment scope
 
 This is a development stack with reload and bind mounts, not an immutable production deployment. Base images select supported ARM64/AMD64 architecture without forcing emulation on Apple Silicon.
 
 Linux containers on macOS do not expose Apple's MPS accelerator. Local CV/embedding configuration must suit the container (CPU/automatic fallback until another supported runtime is configured). Native Qwen/LLM serving can retain host acceleration. Linux/NVIDIA deployments need deliberate GPU/runtime configuration before selecting CUDA; an environment string alone does not expose the GPU.
+
+The default worker is CPU-only on Linux ARM64/AMD64. `EMBEDDING_DEVICE=auto` resolves
+to CPU; explicit `cpu` works, while explicit `cuda` or `mps` fails rather than silently
+falling back. The P10 adapter's generic device support is unchanged. A GPU deployment
+needs a separately validated image/lock and Compose GPU configuration. The backend's
+future R03 text-query encoder also needs its own explicit runtime decision before live
+retrieval; this change does not install embeddings into the backend.
 
 ## Verification status
 
@@ -84,3 +125,34 @@ The later media worker adds RQ and migration 0003. [Playback preparation](Playba
 ## Repeatable deployment verification
 
 See [P04 CI and deployment checks](CI_and_Deployment.md) for the explicit service check command and disposable CI stack. Historical results above apply to their recorded revisions.
+
+## Worker runtime verification
+
+The P04 worker embedding packaging update adds `WORKER_IMAGE`, the separate targets,
+the locked CPU runtime and an offline [runtime check](../worker/src/recallcam_worker/runtime_check.py).
+
+18 December 2026, `feat/p04-worker-embedding-runtime`, based on main `c72de28`:
+
+- `python3 scripts/check.py` passed on macOS ARM64 after the final cache-permission
+  fix: 703 tests passed, one pretrained-model opt-in test skipped, all 37 frozen
+  contracts matched, migrations through 0008 had no schema drift, Ruff/Black and
+  the frontend typecheck/production build passed. Service checks and disposable
+  stack/image cleanup passed.
+- The worker ran a tiny random SigLIP image/text model offline on CPU with
+  torch 2.16.0+cpu, Transformers 4.57.6, Pillow 12.3.0, SentencePiece 0.2.3 and
+  protobuf 7.37.0. `pip check` and declared-extra checks passed.
+- Both the standalone image without volumes and the Compose-mounted cache were
+  writable by the non-root worker. Backend/migration targets had no torch or
+  Transformers installation. Dependency layers were reused on the final rebuild.
+- All 27 PyPI pins have compatible Python 3.12 Linux AMD64 wheels. The official
+  AMD64 CPU torch wheel exists and declares the same dependencies as ARM64.
+  This is metadata verification; Windows/AMD64 execution and GPU deployment remain
+  unverified.
+
+Slow package downloads required checksum-verified local wheel caching for the lock
+and initial build. The committed lock contains portable version pins, with no local
+wheel paths. Regeneration uses the documented pip-tools command.
+
+These checks did not activate P10, download pretrained weights, measure model
+quality or change the existing camera/recording database. Live stage registration
+remains pending the real pipeline handoffs.

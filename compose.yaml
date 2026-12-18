@@ -6,6 +6,7 @@ x-python-service: &python-service
   build:
     context: .
     dockerfile: Dockerfile
+    target: app
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
   init: true
@@ -118,6 +119,13 @@ services:
 
   worker:
     <<: *python-service
+    image: ${WORKER_IMAGE:-recallcam-worker:dev}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
     # Explicit playback conversion and periodic opt-in retention.
     command: ["python", "-m", "recallcam_worker", "--media"]
     environment:
