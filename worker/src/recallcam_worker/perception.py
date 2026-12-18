@@ -39,7 +39,7 @@ from recallcam_worker.preparation import CVFrame
 from recallcam_worker.tracking import Box, ByteTracker, FrameAssignment, TrackerSettings, TrackInput
 
 PRODUCER = "p08-perception/0.1"
-STATE_VERSION = 1
+STATE_VERSION = 2
 BAGS = frozenset({ObjectClass.BACKPACK, ObjectClass.HANDBAG, ObjectClass.SUITCASE})
 
 
@@ -96,12 +96,22 @@ class _Summary:
     closed: bool = False  # a closed bag kept only until its possible carriers are emitted
 
 
+@dataclass(frozen=True)
+class ObservationInfo:
+    """Class and detection score of an emitted observation, for P09 events."""
+
+    object_class: str
+    confidence: float
+
+
 @dataclass
 class BatchOutput:
     detections: list[Detection] = field(default_factory=list)
     observations: list[TrackObservation] = field(default_factory=list)
     tracks: list[Track] = field(default_factory=list)
     frames: int = 0
+    # Keyed by detection ID; covers every observation in `observations`.
+    info: dict[UUID, ObservationInfo] = field(default_factory=dict)
 
 
 def _clip(box: Box) -> Box | None:
@@ -155,7 +165,9 @@ class PerceptionEngine:
         self.settings = settings or PerceptionSettings()
         self.tracker = ByteTracker(self.settings.tracker, cv_fps)
         self.summaries: dict[int, _Summary] = {}
-        self.pending: dict[int, list[tuple[Detection | None, TrackObservation]]] = {}
+        self.pending: dict[
+            int, list[tuple[Detection | None, TrackObservation, ObservationInfo]]
+        ] = {}
         self.frames_done = 0
         if state is not None:
             self._restore(state)
@@ -192,8 +204,9 @@ class PerceptionEngine:
                     [
                         d.model_dump(mode="json", by_alias=True) if d else None,
                         o.model_dump(mode="json"),
+                        asdict(i),
                     ]
-                    for d, o in items
+                    for d, o, i in items
                 ]
                 for track, items in self.pending.items()
             },
@@ -215,8 +228,12 @@ class PerceptionEngine:
         self.summaries = {int(k): _Summary(**v) for k, v in state["summaries"].items()}
         self.pending = {
             int(track): [
-                (Detection.model_validate(d) if d else None, TrackObservation.model_validate(o))
-                for d, o in items
+                (
+                    Detection.model_validate(d) if d else None,
+                    TrackObservation.model_validate(o),
+                    ObservationInfo(**i),
+                )
+                for d, o, i in items
             ]
             for track, items in state["pending"].items()
         }
@@ -262,7 +279,6 @@ class PerceptionEngine:
             if item.confidence >= self.settings.tracker.low_threshold
         ]
         assigned = {a.key: a for a in self.tracker.update(slot, inputs)}
-        stored: set[int] = set()
         confirmed_boxes: dict[int, tuple[str, Box]] = {}
 
         for index, (item, box) in enumerate(boxes):
@@ -283,21 +299,25 @@ class PerceptionEngine:
                 t_abs=reference.t_abs,
                 bbox=detection.bbox,
             )
+            info = ObservationInfo(item.object_class.value, round(item.confidence, 6))
             if assignment.confirmed:
                 if assignment.newly_confirmed:
-                    for earlier, earlier_observation in self.pending.pop(assignment.track_id, []):
+                    for earlier, earlier_observation, earlier_info in self.pending.pop(
+                        assignment.track_id, []
+                    ):
                         if earlier is not None:
                             output.detections.append(earlier)
                         output.observations.append(earlier_observation)
+                        output.info[earlier_observation.detection_id] = earlier_info
                 output.detections.append(detection)
-                stored.add(index)
                 output.observations.append(observation)
+                output.info[detection.detection_id] = info
                 confirmed_boxes[assignment.track_id] = (item.object_class.value, box)
             else:
                 if emit_now:
                     output.detections.append(detection)
                 self.pending.setdefault(assignment.track_id, []).append(
-                    (None if emit_now else detection, observation)
+                    (None if emit_now else detection, observation, info)
                 )
 
         self._associate(confirmed_boxes)

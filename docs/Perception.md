@@ -1,6 +1,6 @@
 # Perception: detection, tracking and attributes (P08)
 
-Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). The stage is not registered in `STAGES`; P09 events and activity selection consume its outputs next.
+Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). The stage is not registered in `STAGES`. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
 
 P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
 
@@ -50,6 +50,7 @@ One manifest per batch (default 150 frames) at `videos/{video_id}/indexes/{revis
 | `observations` | `TrackObservation`: frame, time, detection and box of each confirmed track on each frame. A track's first frame is emitted when the track is confirmed. |
 | `tracks` | P01 `Track` records that **ended** in this batch; the last batch contains the rest. `t_end` is the last observation plus one CV frame period. `observation_frame_ids` lists the CV frames on the candidate-keyframe grid (one every 2 s), which share P06's stored JPEG frame IDs. |
 | `state` | Tracker, pending observations and per-track summaries. |
+| `events`, `event_state` | P09 events of the batch and the event extractor state; see [Events](Events.md). |
 
 Ending a track as soon as the tracker drops it keeps the state small on camera-day recordings. A closed bag is kept until every person it was seen with has been emitted, so the person's `carried` list can include it.
 

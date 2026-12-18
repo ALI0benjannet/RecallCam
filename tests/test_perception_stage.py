@@ -10,8 +10,9 @@ from uuid import UUID
 import pytest
 
 from recallcam_shared.contracts.common import StorageReference
-from recallcam_shared.contracts.enums import Colour, ObjectClass
+from recallcam_shared.contracts.enums import Colour, EventType, ObjectClass
 from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName
+from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.settings import Settings
 from recallcam_worker.perception import RawDetection
@@ -96,12 +97,43 @@ class Interrupted(Exception):
     pass
 
 
+DOORWAY = UUID("99999999-9999-4999-8999-999999999992")
+# A vertical line through the middle, drawn top to bottom: its positive side is the left
+# half, so walking left to right goes positive → negative, which this line counts as entry.
+CAMERA_CONFIGURATION = CameraConfiguration(
+    producer_version="test",
+    camera_id=CAMERA,
+    configuration_id=UUID("99999999-9999-4999-8999-999999999991"),
+    version=1,
+    reference_frame_id=UUID(int=1),
+    lines=[
+        {
+            "line_id": DOORWAY,
+            "name": "Doorway",
+            "start": {"x": 0.5, "y": 0.1},
+            "end": {"x": 0.5, "y": 0.95},
+            "entry_direction": "positive_to_negative",
+        }
+    ],
+)
+
+
+class FakeSession:
+    def __init__(self):
+        self.rows = {}
+
+    def merge(self, row):
+        key = getattr(row, "event_id", None) or (row.index_revision_id, row.video_id, row.track_id)
+        self.rows[(type(row).__name__, key)] = row
+
+
 class FakeWriter:
-    def __init__(self, config, checkpoint=None, stop_after=None):
+    def __init__(self, config, checkpoint=None, stop_after=None, session=None):
         self.checkpoint = checkpoint
         self._config = config
         self.stop_after = stop_after
         self.saved = []
+        self.session = session if session is not None else FakeSession()
 
     @property
     def settings(self):
@@ -109,10 +141,11 @@ class FakeWriter:
 
     @property
     def camera(self):
-        raise AssertionError("P08 does not read the camera configuration")
+        return CAMERA_CONFIGURATION
 
     def save(self, batch_index, manifest, *, processed, total, unit, persist=None):
-        assert persist is None
+        assert persist is not None
+        persist(self.session)  # same transaction as the checkpoint in DurableCheckpoints
         self.saved.append((batch_index, manifest.key, processed, total, unit))
         if self.stop_after is not None and batch_index == self.stop_after:
             raise Interrupted
@@ -180,6 +213,15 @@ def test_stage_tracks_a_figure_through_real_decoding_and_resumes_identically(tmp
     assert len(observations) == 40
     xs = [o.bbox.x for o in sorted(observations, key=lambda o: o.t)]
     assert xs == sorted(xs) and xs[-1] > xs[0] + 0.6  # walks right, in the original viewpoint
+    events = [e for m in loaded for e in m["events"]]
+    assert [(e.event_type, e.line_id, e.track_id) for e in events] == [
+        (EventType.ENTRY, DOORWAY, track.track_id)
+    ]
+    # Ground point x = 40 + 30 t px of 320 passes 0.5 at t = 4 s; first clear frame after it.
+    assert 4.0 <= events[0].t <= 4.4
+    assert events[0].chunk_ids == [f"{VIDEO}-000000"]
+    stored = {kind for kind, _ in writer.session.rows}
+    assert stored == {"TrackRecord", "EventRecord"} and len(writer.session.rows) == 2
 
     # Crash after batch 1 was committed, then resume from its checkpoint.
     crashed = FakeStorage(clip)
@@ -197,8 +239,12 @@ def test_stage_tracks_a_figure_through_real_decoding_and_resumes_identically(tmp
         claim_token=UUID("77777777-7777-4777-8777-777777777777"),
     )
     resumed_stage = stage(tmp_path, clip, crashed)
-    resumed = FakeWriter(config(), checkpoint)
+    resumed = FakeWriter(config(), checkpoint, session=first.session)
     resumed_stage(context(), resumed)
     assert resumed.saved == writer.saved[2:]
     assert resumed_stage.detector.frames == 16  # only batches 2 and 3 (12 + 4 frames) ran
     assert crashed.objects == storage.objects  # byte-identical manifests
+    # The database ends with the same rows as the uninterrupted run, without duplicates.
+    assert {k: v.record for k, v in resumed.session.rows.items()} == {
+        k: v.record for k, v in writer.session.rows.items()
+    }
