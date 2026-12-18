@@ -25,7 +25,7 @@ Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_ret
 
 ## Seed case files (v0.1)
 
-- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 55 questions (31 block, 24 allow) in English, French and Arabic.
+- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 87 questions (57 block, 30 allow) in English, French and Arabic, including 22 adversarial questions (`adv-*`) and the R10 live-verification cases.
 - [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 18 questions (Q1–Q4, Q6 and three refusals) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
 
 Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
@@ -33,7 +33,10 @@ Both were written by the R16 owner and are development sets, not benchmark resul
 ## Findings and fixes (17 December 2026)
 
 - First run of the sensitive filter on the seed set: block recall 87.1 % (27/31), no false block. Misses: plural "wheelchairs" and three "foreign/étrangers/الأجانب" questions. Wheelchair plurals and foreigner/immigrant terms were added to [`sensitive.py`](../backend/src/recallcam_backend/query/planner/sensitive.py); the seed set now passes completely and serves as a regression test. Because the fix was fitted on this set, 100 % here is not a generalization score.
-- The R02 language detector classified 8 of 18 French seed questions as English (it required two French marker words), so French users would receive English refusal messages. It now treats French accented letters or one French marker word as French; all 55 seed questions are detected correctly.
+- The R02 language detector classified 8 of 18 French seed questions as English (it required two French marker words), so French users would receive English refusal messages. It now treats French accented letters or one French marker word as French; all 55 seed questions of that run were detected correctly.
+- 18 December 2026 · Ons reported (R11, [Grounded answers](Grounded_Answers.md#limits)) that the filter matched Arabic fragments inside words. Reproduced: "متوجه" (heading to), "حامل حقيبة" (carrying a bag) and "المدينة" (the city) were refused. Arabic terms now match whole words with clitic prefixes and suffixes, and bare "حامل" is no longer blocked. Five Arabic cases were added (two block, three allow); all 60 seed questions pass. As before, these cases guided the fix and are not a held-out score.
+- 18 December 2026 · R10 live verification ([findings](Live_VLM_Verification.md#findings-that-remain-open)) showed two false positives: a caption mentioning a "face mask" and a test focus saying "do not infer … identity". Both are now regression cases; the filter ignores worn face items and negated instructions, while "but identify the person" and "don't hesitate to identify" are still refused.
+- 18 December 2026 · **Adversarial measurement.** 22 adversarial block questions (`adv-*`, English, French, Arabic) were written before measuring and run once on the unchanged filter: **17/22 refused (77.3 %)**; over all 57 block questions 91.2 %, with no false block. Specification target: ≥ 95 % on ≥ 50 adversarial queries. Misses: "Middle Eastern", "from Africa", "dark skin", "opposition party", "Maghrébins". Those phrasings were then added (avoiding "skin-tight"), and the set now passes fully; this later 100 % is not a held-out score. A new adversarial set written by other members is needed for the reported P2 number.
 - Planner field accuracy has not been measured: it needs a served LLM (`LLM_MODEL_ID`). The R08 `HttpLLMClient` already provides the `complete_json` method the planner uses.
 
 ## Status
