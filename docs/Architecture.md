@@ -1,8 +1,18 @@
 # RecallCam application and processing architecture
 
+The [System Health dashboard](System_Health.md) follows the same boundary: the worker
+periodically collects read-only probes and container telemetry into an expiring Redis
+snapshot, while FastAPI serves authenticated administrator snapshots and request-time
+PostgreSQL aggregates. Frontend polling never starts processing or inference.
+
 This document records architecture choices that supplement the [cahier des charges](RecallCam_Cahier_des_Charges.md). It does not replace its module specifications, shared data contract, privacy rules, acceptance criteria, or MVP/Stage 2 scope. The [sequential pipeline](Sequential_Pipeline.md) describes the processing order and frame-selection policy.
 
 The application separates interactive backend work, background video indexing, storage, and model inference. It supports team development on different operating systems without machine-specific branches in application logic.
+
+The [18 December agent/chat decision](Agent_Runtime_and_Streaming.md) selects the
+OpenAI Agents SDK for Python inside the online FastAPI workflow, with application-owned
+stream events for checked answer segments and tool activity in Next.js. Migration is
+pending; inference remains configured HTTP and periodic work remains in the worker.
 
 ## 1. Components and boundaries
 
@@ -177,7 +187,7 @@ DATA_DIR=/app/data
 # Separate HTTP model services.
 VLM_API_STYLE=lmstudio-native
 VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen3-vl-4b-instruct-mlx
+VLM_MODEL_ID=qwen/qwen3-vl-4b
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 
@@ -220,3 +230,5 @@ Use recorded fixtures and mock HTTP model responses for application integration 
 Compose packages all application and infrastructure services, while LLM/VLM services remain native or at another configured HTTP endpoint. CV/embedding work belongs to the containerized application as implemented. Do not assume Linux containers expose every host's GPU: MPS is unavailable inside a Linux container on macOS, and CUDA requires an explicitly supported GPU/runtime configuration.
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
+
+[P11 captioning](VLM_Captions.md) supplies the standalone image HTTP adapter and caption logic. Real worker registration remains pending P06/P09 handoffs. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.

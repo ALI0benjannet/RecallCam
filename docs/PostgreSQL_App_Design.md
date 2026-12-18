@@ -1,6 +1,6 @@
 # PostgreSQL application design
 
-Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Migration 0008 adds the [online-query tables](Query_History.md). See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
+Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Migration 0009 adds the [online-query tables](Query_History.md). See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
 
 ## 1. Accounts and authorization
 
@@ -115,3 +115,7 @@ Migration `0004_recording_retention` adds the global opt-in policy and durable r
 PostgreSQL stores application records and required pipeline metadata/text. Object storage holds original videos and derived files. Qdrant and the lexical index hold retrieval representations; Redis holds queue transport state. Store stable object keys and identifiers, not local machine paths, large binary payloads or expiring signed URLs in durable references.
 
 Video deletion must coordinate PostgreSQL records, object artifacts, vector/lexical representations and in-flight jobs. Retention and deletion requirements remain those of P6 and Section 10. Database cascades alone cannot delete external artifacts; audit retention must avoid retaining deleted footage or derived sensitive content in audit payloads.
+
+## P15 implementation
+
+[Migration 0008](Index_Publication.md) adds `index_revisions` and `published_indexes`, with a frozen source/configuration/timeline snapshot and database-enforced revision ownership. Process stages metadata only. Publication stays unregistered pending real P14 validation; a succeeded legacy job is not automatically searchable.

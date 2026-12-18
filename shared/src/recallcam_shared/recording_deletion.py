@@ -15,6 +15,7 @@ from recallcam_shared.database.models import (
     QueryToolCall,
     Video,
 )
+from recallcam_shared.database.publication import revoke_publication
 from recallcam_shared.storage.s3 import S3Storage
 
 
@@ -64,6 +65,7 @@ def mark_for_deletion(
     if video.upload_state == "deleting":
         return
     video.upload_state = "deleting"
+    revoke_publication(session, video.video_id)
     session.execute(
         update(IndexingJob)
         .where(

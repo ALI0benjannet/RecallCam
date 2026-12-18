@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
+  Activity,
   ChevronRight,
   FileClock,
   FileVideo,
@@ -45,6 +46,13 @@ const links = [
     label: "Processing queue",
     icon: ListOrdered,
     permission: "jobs:manage",
+    group: "Management",
+  },
+  {
+    href: "/system-health",
+    label: "System health",
+    icon: Activity,
+    permission: "models:manage",
     group: "Management",
   },
   {

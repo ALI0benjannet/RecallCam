@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
@@ -307,6 +308,7 @@ class RetentionPolicy(VersionedRecord, TimestampedRecord, Base):
 class IndexingJob(VersionedRecord, TimestampedRecord, Base):
     __tablename__ = "jobs"
     __table_args__ = (
+        UniqueConstraint("video_id", "index_revision_id", name="uq_jobs_video_revision"),
         CheckConstraint(
             "status IN ('pending_publication', 'queued', 'running', 'failed', 'succeeded')",
             name="status_values",
@@ -531,3 +533,65 @@ class QueryFeedback(TimestampedRecord, Base):
         Uuid, ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
     )
     verdict: Mapped[str] = mapped_column(String(8))
+
+
+class IndexRevision(VersionedRecord, TimestampedRecord, Base):
+    """Staged source snapshot and publication history for one job revision."""
+
+    __tablename__ = "index_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["video_id", "index_revision_id"],
+            ["jobs.video_id", "jobs.index_revision_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("video_id", "index_revision_id", name="uq_index_revisions_video_revision"),
+        CheckConstraint(
+            "state IN ('staged', 'published', 'superseded', 'revoked')", name="state_values"
+        ),
+        CheckConstraint(
+            "state NOT IN ('published', 'superseded') OR "
+            "(validation IS NOT NULL AND published_at IS NOT NULL "
+            "AND validation @> '{\"valid\": true}'::jsonb "
+            "AND (validation->>'video_id') IS NOT DISTINCT FROM video_id::text "
+            "AND (validation->>'index_revision_id') IS NOT DISTINCT FROM index_revision_id::text)",
+            name="published_validated",
+        ),
+        Index(
+            "uq_index_revisions_published_video",
+            "video_id",
+            unique=True,
+            postgresql_where=text("state = 'published'"),
+        ),
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    video_id: Mapped[UUID] = mapped_column(Uuid)
+    camera_id: Mapped[UUID] = mapped_column(Uuid)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    source_bucket: Mapped[str] = mapped_column(String(200))
+    source_key: Mapped[str] = mapped_column(String(512))
+    config_revision: Mapped[str] = mapped_column(String(100))
+    recording_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recording_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(16), default="staged", server_default="staged")
+    validation: Mapped[dict | None] = mapped_column(JSONB)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PublishedIndex(TimestampedRecord, Base):
+    """At most one published revision per recording, with database-enforced ownership."""
+
+    __tablename__ = "published_indexes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["video_id", "index_revision_id"],
+            ["index_revisions.video_id", "index_revisions.index_revision_id"],
+            ondelete="CASCADE",
+        ),
+    )
+    video_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"), primary_key=True
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid, unique=True)

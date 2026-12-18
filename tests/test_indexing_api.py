@@ -12,7 +12,7 @@ from recallcam_backend.routes.jobs import router
 from recallcam_backend.services import indexing_jobs as service
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.contracts.jobs import QueueMessage, StageName
-from recallcam_shared.database.models import IndexingJob, JobStage, OutboxEvent
+from recallcam_shared.database.models import IndexingJob, IndexRevision, JobStage, OutboxEvent
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
@@ -63,6 +63,8 @@ def test_process_creates_job_seven_stages_and_small_outbox_atomically(monkeypatc
     monkeypatch.setattr(service, "visible_video", lambda *_args, **_kwargs: source)
     monkeypatch.setattr(service, "active_job", lambda *_: None)
     monkeypatch.setattr(service, "validate_source", Mock())
+    staged = Mock()
+    monkeypatch.setattr(service, "stage_revision", staged)
     monkeypatch.setattr(service, "latest_configuration", lambda *_: None)
     actor = SimpleNamespace(user_id=uuid4())
     job = service.request_processing(session, uuid4(), actor, Settings(_env_file=None))
@@ -73,6 +75,7 @@ def test_process_creates_job_seven_stages_and_small_outbox_atomically(monkeypatc
     outbox = next(obj for obj in objects if isinstance(obj, OutboxEvent))
     assert QueueMessage.model_validate(outbox.payload).job_id == job.job_id
     assert set(outbox.payload) == {"schema_version", "producer_version", "job_id"}
+    staged.assert_called_once_with(session, job, source)
     session.commit.assert_called_once()
 
 
@@ -217,6 +220,7 @@ def test_postgres_http_enqueue_permissions_and_retry(monkeypatch):
                     assert detail.json()["video"]["indexing_status"] == "pending_publication"
                     with factory() as session:
                         job = session.get(IndexingJob, body["job_id"])
+                        assert session.get(IndexRevision, job.index_revision_id).state == "staged"
                         original_order = job.enqueue_order
                         assert (
                             session.scalar(

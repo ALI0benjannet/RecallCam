@@ -4,8 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0008_query_history"
-down_revision = "0007_summaries"
+revision = "0009_query_history"
+down_revision = "0008_publication_catalogue"
 branch_labels = None
 depends_on = None
 

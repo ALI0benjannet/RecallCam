@@ -26,7 +26,10 @@ def main() -> int:
     bootstrap.add_argument("--display-name", required=True)
     args = parser.parse_args()
     if not sys.stdin.isatty():
-        print("Run this command in an interactive terminal to enter a hidden password.", file=sys.stderr)
+        print(
+            "Run this command in an interactive terminal to enter a hidden password.",
+            file=sys.stderr,
+        )
         return 2
     password = getpass.getpass("Administrator password (12–128 characters): ")
     confirmation = getpass.getpass("Confirm administrator password: ")
@@ -75,7 +78,8 @@ def main() -> int:
         return 0
     except SQLAlchemyError:
         print(
-            "Database unavailable or schema missing. Start PostgreSQL and run alembic upgrade head.",
+            "Database unavailable or schema missing. "
+            "Start PostgreSQL and run alembic upgrade head.",
             file=sys.stderr,
         )
         return 1

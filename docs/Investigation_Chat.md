@@ -2,6 +2,15 @@
 
 Owner: Ons (R12). The `/chat` page sends a question, shows the progress, then displays one checked answer with clips that the player can jump to.
 
+## Agreed streaming extension
+
+18 December 2026: [Agent runtime and streaming](Agent_Runtime_and_Streaming.md)
+defines the agreed target: OpenAI Agents SDK orchestration in R08, progressively
+streamed checked answer text, tool activity bubbles/cards and a working indicator.
+Extend this existing chat with Ons's R08/R09/R11 changes and coordinate the stream
+contract with Boutheina (R01). **This extension is not implemented yet.** The route,
+events and checks below describe current behavior.
+
 **Today the page says that questions are unavailable.** No index is published, so nothing live can be searched. A clearly labelled sample shows the page with invented records.
 
 | Part | Code |
@@ -19,14 +28,18 @@ Both routes need `queries:create`.
 | Route | Result |
 | --- | --- |
 | `GET /api/queries/status` | `{available, message}` |
-| `POST /api/queries` | Body: `question`, and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
+| `POST /api/queries` | Body: `question`, `purpose` (the reason for the search, 3 to 300 characters, required by [R13](Query_History.md)), and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
 
 The answer is a stream of JSON lines (`application/x-ndjson`):
 
 1. `{"type": "progress", "step": …}` with `planning`, `searching`, `writing`, `looking_closer` or `correcting`.
-2. One final line: `answer` (with names, timezone and private thumbnail of each recording), `rejection` or `error`.
+2. One final line: `answer` (with names, timezone and private thumbnail of each recording), `rejection` or `error`. Each carries the `query_id` of the [stored question](Query_History.md); the outcome is saved before it is sent.
 
-**Draft text is never streamed.** R11 checks an answer only once it is complete, so streaming words could show an unchecked claim. Tool arguments are also kept on the server.
+**Current behavior:** draft text is never streamed; the answer appears after full R11
+validation. The agreed extension buffers/checks small meaningful answer segments and
+streams accepted text before generation finishes, followed by final validation and
+reset/replacement if needed. See the [evidence-preserving streaming rules](Agent_Runtime_and_Streaming.md#stream-text-while-preserving-evidence-checks).
+Raw tool arguments and private reasoning remain on the server.
 
 ## Limits chosen by the user
 
@@ -43,7 +56,9 @@ The answer is a stream of JSON lines (`application/x-ndjson`):
 - Thumbnails show the recording, not the exact moment. The page says so. Without a thumbnail, an icon is shown.
 - The period uses the camera's timezone. If cameras have different timezones, choose one camera first.
 - Arabic questions and answers are shown right to left.
-- **Stop** stops waiting. The server still finishes the question, up to `QUERY_DEADLINE_SECONDS` after planning.
+- **Current Stop:** stops waiting; the server can continue the question. The agreed
+  extension must cancel request-owned SDK work, prevent later calls and clean up;
+  upstream inference cancellation remains provider-dependent.
 
 ## To connect it to live data
 

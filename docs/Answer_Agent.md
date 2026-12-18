@@ -2,6 +2,16 @@
 
 Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the draft [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract.
 
+## Agreed next implementation
+
+18 December 2026: use the **OpenAI Agents SDK for Python** (`openai-agents`) for R08.
+Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md) for provider
+configuration, bounded execution, trace privacy and progressive checked output.
+Refactor the existing loop through the SDK while reusing R09 tools and R11 checks.
+**Migration is pending.** The implementation and verification below describe the
+current custom loop, not an SDK integration. Shared planner/P12 HTTP ports remain
+supported as the runtime is adapted.
+
 | Part | Code |
 | --- | --- |
 | Text-LLM HTTP client | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |
@@ -43,7 +53,8 @@ The deadline is checked between steps. A running tool is not interrupted, so eac
 
 ## To agree with Boutheina (R01)
 
-- The `Answer` / `Citation` shape, then freeze it with the query contracts.
+- The `Answer` / `Citation` shape, then freeze it with the query contracts. 18 December 2026: Boutheina approved the shape and proposed two additions before moving `query.py` and `answer.py` from 0.1 to 1.0 in one change: an optional `candidate_id` in `EvidenceItem` (link to the R05 result, for the R13 audit) and a `count` field in `Answer` for Q2 questions. Ons agrees; the change is not made yet.
+- The [stream events](Agent_Runtime_and_Streaming.md#application-stream-contract-and-implementation-handoff) (progress, tool cards, checked text, reset, final outcome) need their own versioned schemas, agreed in the same way.
 - `RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) now adds it through `CaptionStore`, so R05 needs no change.
 
 ## Status

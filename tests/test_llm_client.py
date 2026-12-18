@@ -55,7 +55,11 @@ def client(*steps, clock=None, **overrides):
             raise step
         return step
 
-    values = {"llm_model_id": "test-model", "llm_api_key": KEY} | overrides
+    values = {
+        "llm_model_id": "test-model",
+        "llm_api_key": KEY,
+        "llm_base_url": "http://127.0.0.1:1234/v1",
+    } | overrides
     llm = HttpLLMClient(
         Settings(_env_file=None, **values),
         transport=httpx.MockTransport(handler),

@@ -125,7 +125,8 @@ def update_user(
     )
     if user_id == current.user_id and (new_role != Role.ADMINISTRATOR or not new_active):
         raise HTTPException(
-            status_code=400, detail="You cannot deactivate your own account or remove your admin role."
+            status_code=400,
+            detail="You cannot deactivate your own account or remove your admin role.",
         )
     if removing_admin:
         administrators = session.scalar(

@@ -1,0 +1,231 @@
+"""Resource scope, redaction, freshness and authenticated durable health views."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from redis.exceptions import ConnectionError
+
+from recallcam_backend.routes import services
+from recallcam_shared.settings import Settings
+from recallcam_shared.system_health import HealthSnapshot, Resources
+from recallcam_worker import system_health as worker
+
+
+def test_cgroup_samples_are_normalized_and_first_sample_unknown(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker.os, "sched_getaffinity", lambda _: {0, 1, 2, 3}, raising=False)
+    (tmp_path / "cpu.stat").write_text("usage_usec 1000000\n")
+    (tmp_path / "cpu.max").write_text("200000 100000\n")
+    (tmp_path / "memory.current").write_text("1024\n")
+    (tmp_path / "memory.max").write_text("4096\n")
+    now = [1.0]
+    sampler = worker.ResourceSampler(tmp_path, clock=lambda: now[0])
+    first = sampler.sample(tmp_path)
+    assert first.container_cpu_percent is None
+    assert first.container_memory_bytes == 1024
+    assert first.container_memory_limit_bytes == 4096
+    assert first.scratch_total_bytes > 0
+    now[0] = 3
+    (tmp_path / "cpu.stat").write_text("usage_usec 3000000\n")
+    assert sampler.sample(tmp_path).container_cpu_percent == 50
+    (tmp_path / "cpu.stat").write_text("usage_usec 0\n")
+    assert sampler.sample(tmp_path).container_cpu_percent is None
+    (tmp_path / "memory.max").write_text("max\n")
+    assert sampler.sample(tmp_path).container_memory_limit_bytes is None
+
+
+def test_missing_counters_and_scratch_remain_unknown(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker, "worker_rss_bytes", lambda: None)
+    resources = worker.ResourceSampler(tmp_path / "missing").sample(tmp_path / "missing")
+    assert all(value is None for value in resources.model_dump().values())
+
+
+def test_probes_are_read_only_bounded_redacted_and_model_discovery_opt_in(monkeypatch):
+    settings = Settings(
+        _env_file=None,
+        s3_access_key_id="id",
+        s3_secret_access_key="private",
+        health_model_probes_enabled=False,
+        vlm_api_style="lmstudio-native",
+        vlm_base_url="http://models.invalid",
+        llm_api_style="openai-compatible",
+    )
+    storage = Mock()
+    storage.head_bucket.side_effect = RuntimeError("secret URL and private credentials")
+    sdk = Mock(return_value=storage)
+    monkeypatch.setattr(worker.boto3, "client", sdk)
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    engine = SimpleNamespace(connect=lambda: connection)
+    redis = Mock()
+    calls = []
+
+    def route(request):
+        calls.append(request)
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(route)
+    checks = worker.probe_services(settings, engine, redis, transport=transport)
+    assert [str(req.url) for req in calls] == [str(settings.qdrant_url).rstrip("/") + "/readyz"]
+    assert checks[3].status == "unhealthy"
+    assert checks[4].status == checks[5].status == "not_checked"
+    assert "secret" not in json.dumps([c.model_dump() for c in checks])
+    assert sdk.call_args.kwargs["config"].retries["max_attempts"] == 0
+    assert sdk.call_args.kwargs["config"].read_timeout == 1
+    storage.head_bucket.assert_called_once_with(Bucket="recallcam")
+    storage.close.assert_called_once()
+    settings.health_model_probes_enabled = True
+    settings.llm_model_id = "text-model"
+    settings.llm_base_url = "http://models.invalid/v1"
+    calls.clear()
+    checks = worker.probe_services(settings, engine, redis, transport=transport)
+    assert [req.url.path for req in calls] == ["/readyz", "/api/v1/models", "/v1/models"]
+    assert all(req.method == "GET" and not req.content for req in calls)
+    assert checks[-1].status == "healthy"
+    assert "unverified" in checks[-1].message
+
+
+@pytest.mark.parametrize(
+    "age,state", [(0, "fresh"), (31, "stale"), (121, "stale"), (-10, "unavailable")]
+)
+def test_snapshot_freshness_and_clock_skew(monkeypatch, age, state):
+    now = datetime.now(UTC)
+    snapshot = HealthSnapshot(
+        collected_at=now - timedelta(seconds=age), resources=Resources(), services=[]
+    )
+    client = Mock()
+    client.__enter__ = Mock(return_value=client)
+    client.__exit__ = Mock(return_value=False)
+    client.get.return_value = snapshot.model_dump_json()
+    monkeypatch.setattr(services.Redis, "from_url", lambda *_args, **_kw: client)
+    assert services.read_snapshot(Settings(_env_file=None), now)["state"] == state
+
+
+@pytest.mark.parametrize("payload", [None, "{}", "broken", "x" * 65537, '{"version":2}'])
+def test_absent_or_invalid_telemetry_is_unavailable(monkeypatch, payload):
+    client = Mock()
+    client.__enter__ = Mock(return_value=client)
+    client.__exit__ = Mock(return_value=False)
+    client.get.return_value = payload
+    monkeypatch.setattr(services.Redis, "from_url", lambda *_args, **_kw: client)
+    state = services.read_snapshot(Settings(_env_file=None), datetime.now(UTC))
+    assert state == {"state": "unavailable", "age_seconds": None, "snapshot": None}
+    client.get.side_effect = ConnectionError("redis://secret")
+    assert services.read_snapshot(Settings(_env_file=None), datetime.now(UTC)) == state
+
+
+def test_worker_collector_publishes_typed_snapshot_with_expiry_and_disposes(monkeypatch):
+    engine, client, stopped = Mock(), Mock(), Mock()
+    stopped.is_set.side_effect = [False, True]
+    client.__enter__ = Mock(return_value=client)
+    client.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(worker, "create_engine", lambda *_args, **_kw: engine)
+    monkeypatch.setattr(worker.Redis, "from_url", lambda *_args, **_kw: client)
+    monkeypatch.setattr(worker, "probe_services", lambda *_: [])
+    worker.run_system_health(Settings(_env_file=None), stopped)
+    args, kw = client.set.call_args
+    assert args[0] == worker.HEALTH_KEY and kw["ex"] == worker.HEALTH_TTL
+    assert HealthSnapshot.model_validate_json(args[1]).version == 1
+    engine.dispose.assert_called_once()
+    stopped.wait.assert_called_once_with(10)
+
+
+def test_health_http_permissions_and_durable_counts_with_redis_down(database, monkeypatch):
+    from recallcam_backend.main import create_app
+    from recallcam_backend.security import TokenService
+    from recallcam_shared.database.models import Camera, IndexingJob, JobStage, User, Video
+
+    settings = Settings(
+        _env_file=None, jwt_signing_key=SecretStr("health-tests-signing-key-32-bytes-minimum")
+    )
+    tokens = TokenService(settings)
+    app = create_app(settings)
+    app.state.session_factory, app.state.tokens = database, tokens
+    admin_tokens = {}
+    with database() as session:
+        for role in ("administrator", "supervisor", "operator"):
+            user = User(
+                email=f"{uuid4()}@test.invalid",
+                display_name=role,
+                role=role,
+                password_hash="fixture",
+            )
+            session.add(user)
+            session.flush()
+            admin_tokens[role] = tokens.create(user)[0]
+        camera = Camera(name="Health test camera", timezone="UTC")
+        session.add(camera)
+        session.flush()
+        video = Video(
+            camera_id=camera.camera_id,
+            title="Health fixture recording",
+            original_filename="fake.mp4",
+            content_type="video/mp4",
+            expected_byte_size=1024,
+            source_bucket="fixture",
+            recording_start=datetime.now(UTC),
+            recording_timezone="UTC",
+        )
+        session.add(video)
+        session.flush()
+        job = IndexingJob(
+            video_id=video.video_id,
+            config_revision="fixture",
+            config_snapshot={},
+            source_sha256="a" * 64,
+            status="queued",
+        )
+        session.add(job)
+        session.commit()
+        job_id = job.job_id
+    monkeypatch.setattr(services.Redis, "from_url", Mock(side_effect=ConnectionError("secret")))
+    monkeypatch.setattr(services, "read_consumer", lambda _: "unknown")
+
+    async def exercise():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            path = "/api/services/metrics"
+            assert (await client.get(path)).status_code == 401
+            for role in ("operator", "supervisor"):
+                assert (
+                    await client.get(
+                        path, headers={"Authorization": "Bearer " + admin_tokens[role]}
+                    )
+                ).status_code == 403
+            headers = {"Authorization": "Bearer " + admin_tokens["administrator"]}
+            response = await client.get(path, headers=headers)
+            assert response.status_code == 200, response.text
+            assert response.headers["cache-control"] == "no-store"
+            body = response.json()
+            assert body["telemetry"]["state"] == "unavailable"
+            assert body["jobs"]["indexing"]["queued"] >= 1
+            assert body["consumer"] == "unknown"
+            assert "secret" not in response.text and "config_snapshot" not in response.text
+            with database() as session:
+                job = session.get(IndexingJob, job_id)
+                job.status, job.current_stage = "running", "prepare"
+                session.add(
+                    JobStage(
+                        job_id=job_id,
+                        stage="prepare",
+                        position=0,
+                        processed_units=3,
+                        total_units=10,
+                        unit="frames",
+                    )
+                )
+                session.commit()
+            body = (await client.get(path, headers=headers)).json()
+            active = next(row for row in body["active_jobs"] if row["job_id"] == str(job_id))
+            assert active["title"] == "Health fixture recording"
+            assert active["processed_units"] == 3 and active["total_units"] == 10
+
+    asyncio.run(exercise())

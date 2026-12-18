@@ -11,7 +11,7 @@ Owner: Ons Alouini. Every question from the [investigation chat](Investigation_C
 | `query_tool_calls` | The agent's tool calls: arguments, outcome, evidence IDs, count and latency |
 | `query_feedback` | One verdict (`correct` or `wrong`) per user on the answer or on a clip |
 
-Migration `0008_query_history` creates them.
+Migration `0009_query_history` creates them. It follows the P15 catalogue migration (`0008_publication_catalogue`).
 
 1. The question is committed as `RUNNING` **before** the search. If the database is unavailable, nothing is searched.
 2. The result and its clips are committed **before** they are sent. If that fails, the user gets an error and no clip.
@@ -58,6 +58,10 @@ There is no automatic deletion of the history itself. How long to keep it is a t
 ## Feedback for evaluation
 
 `query_feedback` joined with `query_clips` gives the question, the clip, its rank and the verdict. R15 and re-ranker tuning can read it; nothing is trained automatically.
+
+## Streaming extension (pending)
+
+The [agreed SDK and streaming direction](Agent_Runtime_and_Streaming.md) does not change what is stored: only the **final checked outcome** is saved as the answer, never a partial draft. Once R08/R12 stream checked segments and tool cards, R13 will also store each tool card's final state (started, finished, failed, cancelled) and mark an interrupted question as cancelled instead of `RUNNING`. The existing `query_tool_calls` table already keeps the arguments for the audit; tool cards on the screen never show them.
 
 ## Status
 

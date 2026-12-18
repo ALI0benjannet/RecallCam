@@ -329,13 +329,16 @@ class Toolkit:
             raise ToolError("The observation was withheld by the sensitive-attribute filter.")
         data = clip.model_dump(exclude={"id"}) | {"verified": seen.supports_question}
         item = EvidenceItem.model_validate(data)
+        visible = tuple(self._visible([item], self.plan))
+        if not visible:
+            raise ToolError("This clip is no longer available.")
         return ToolResult(
             {
                 "observation": seen.text,
                 "focus": arguments.question,
                 "supports_user_question": seen.supports_question,
             },
-            tuple(self._visible([item], self.plan)),
+            visible,
         )
 
     # --- shared checks -----------------------------------------------------

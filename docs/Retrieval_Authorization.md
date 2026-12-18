@@ -11,9 +11,9 @@ Owner: Boutheina (R04). Code: [`query/authorization.py`](../backend/src/recallca
 
 - Every role with `footage:read` sees every camera. There is no per-camera assignment in the current schema; add it in `authorized_cameras` if the team introduces one.
 - Archived (inactive) cameras stay searchable, because archiving only blocks new uploads and the library still shows archived footage.
-- Only `ready` recordings with a published revision are searchable. `RecordingState.published_revision_id` stays `None` until P15 (Mohamed Elgheith) records published revisions.
+- Only `ready` recordings with a published revision are searchable. [P15](Index_Publication.md) now supplies a PostgreSQL catalogue loader. `RecordingState.published_revision_id` stays `None` until an actual validated revision is published.
 
 ## Status
 
 - 17 December 2026 · `tests/test_retrieval_authorization.py` passed (19 tests) on synthetic catalogue snapshots, outside Docker. Ruff and Black passed.
-- Not yet implemented: loading the catalogue from PostgreSQL (needs the P15 revision table), query audit records (R13, Ons), and the FastAPI route (R08/R12).
+- The [PostgreSQL catalogue](Index_Publication.md#catalogue-handoff-to-boutheina-and-ons) is now available through `PostgresCatalogue` and `app.state.catalogue`. Live published records, index adapters and query audit remain pending. The query route exists but remains unavailable until its live dependencies are wired.
