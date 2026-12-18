@@ -7,6 +7,7 @@ the text (`faithfulness`) and scores the cited evidence (`calibration`).
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -40,7 +41,7 @@ from recallcam_shared.contracts.answer import (
     ToolOutcome,
     ToolTrace,
 )
-from recallcam_shared.contracts.query import QueryPlan, QuestionType, RankedResults
+from recallcam_shared.contracts.query import Aggregation, QueryPlan, QuestionType, RankedResults
 from recallcam_shared.inference.llm import (
     ChatMessage,
     LLMError,
@@ -161,6 +162,7 @@ class _Run:
                 changes = {
                     "found_by": list(dict.fromkeys([*known.found_by, *item.found_by])),
                     "caption": known.caption or item.caption,
+                    "candidate_id": known.candidate_id or item.candidate_id,
                 }
                 if item.verified is not None:
                     changes["verified"] = item.verified
@@ -264,6 +266,14 @@ class AnswerAgent:
             confidence = self._confidence(plan, text, evidence)
             if confidence is not None and confidence < self.calibration.abstain_below:
                 status, confidence = AnswerStatus.NOT_FOUND, None
+        stated = text if status == AnswerStatus.ANSWERED else ""
+        count = _answer_count(plan, status, stated, run)
+        if (
+            count is None
+            and status == AnswerStatus.ANSWERED
+            and plan.aggregation == Aggregation.COUNT
+        ):
+            status, confidence = AnswerStatus.NOT_FOUND, None  # a count with no SQL behind it
         if status != AnswerStatus.ANSWERED:
             text = MESSAGES[status][plan.language]
         elif overview is not None and overview.gaps:
@@ -278,6 +288,7 @@ class AnswerAgent:
             citations=[c for c in evidence if c.id in cited],
             other_evidence=[c for c in evidence if c.id not in cited],
             confidence=confidence,
+            count=count,
             failure=failure,
             tool_calls=run.trace,
             model=run.model,
@@ -450,6 +461,22 @@ def _question_message(plan: QueryPlan, ranked: RankedResults | None, run: _Run) 
     if ranked is not None and ranked.count is not None:
         message["sql_count"] = ranked.count
     return json.dumps(message, ensure_ascii=False)
+
+
+def _answer_count(plan: QueryPlan, status: AnswerStatus, text: str, run: _Run) -> int | None:
+    """SQL count reported with a counting answer: the plan count, else the one the text states."""
+    if plan.aggregation != Aggregation.COUNT:
+        return None
+    if status == AnswerStatus.NOT_FOUND:
+        return 0 if run.plan_count == 0 else None
+    if run.plan_count is not None or status != AnswerStatus.ANSWERED:
+        return run.plan_count
+    if not run.counts:
+        return None
+    stated = {
+        int(n) for n in re.findall(r"(?<![\d.:])\d+(?![\d.:])", CITATION_MARKER.sub(" ", text))
+    }
+    return next((c.value for c in reversed(run.counts) if c.value in stated), run.counts[-1].value)
 
 
 def _tool_message(result: ToolResult, citations: list[Citation], run: _Run) -> str:

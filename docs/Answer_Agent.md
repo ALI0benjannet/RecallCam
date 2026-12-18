@@ -1,6 +1,6 @@
 # R08 LLM client and bounded tool loop (partial)
 
-Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the draft [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract.
+Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract, version 1.0 ([R01](Query_Contracts.md)).
 
 ## Agreed next implementation
 
@@ -51,10 +51,14 @@ Every failure is an `LLMError` with a code. Connection errors, timeouts and HTTP
 
 The deadline is checked between steps. A running tool is not interrupted, so each tool must respect the `timeout` it receives. Defaults are initial values, not measurements; the specification targets a median latency of 8 s or less.
 
-## To agree with Boutheina (R01)
+## Answer contract 1.0 (agreed with Boutheina, R01)
 
-- The `Answer` / `Citation` shape, then freeze it with the query contracts.
-- `RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) now adds it through `CaptionStore`, so R05 needs no change.
+Frozen on 18 December 2026 with the [query contracts](Query_Contracts.md). Two fields were added at the freeze:
+
+- `EvidenceItem.candidate_id`: the R05 candidate a clip comes from. Ranked results and moments located inside a candidate keep it; a clip seen twice keeps the first known value. It stays empty for summaries and other clips found without R05.
+- `Answer.count`: the SQL count of a counting (Q2) question. The agent takes the plan count from R05; without one, the `query_events` count that the text states. An answered count with no SQL number behind it becomes `NOT_FOUND`. The count also stays in `ToolTrace`.
+
+`RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) adds it through `CaptionStore`, so R05 needs no change. Stream events for the [SDK migration](Agent_Runtime_and_Streaming.md) still need their own agreement.
 
 ## Status
 

@@ -17,7 +17,7 @@ from recallcam_backend.query.agent import (
 )
 from recallcam_backend.query.tools import ToolError, ToolResult, evidence_from_ranked
 from recallcam_shared.contracts.answer import Answer, AnswerFailure, AnswerStatus, ToolOutcome
-from recallcam_shared.contracts.query import RankedResults
+from recallcam_shared.contracts.query import QueryPlan, RankedResults
 from recallcam_shared.inference.llm import LLMError, LLMErrorCode, LLMReply, ToolCall
 from recallcam_shared.settings import Settings
 
@@ -100,6 +100,20 @@ def test_tool_evidence_is_numbered_and_citable():
     result = llm.seen[1][0][-1]
     assert result.role == "tool" and result.tool_call_id == "call"
     assert json.loads(result.content)["count"] == 3
+
+
+def test_counting_answer_keeps_the_count_it_states():
+    plan = QueryPlan.model_validate(
+        PLAN.model_dump(mode="json") | dict(question_type="Q2", aggregation="count")
+    )
+    first = FixtureSearch(ToolResult(evidence=(CLIP,), count=3))
+    second = FixtureSearch(ToolResult(evidence=(CLIP,), count=2))
+    second.name = "query_events"
+    llm = FakeLLM([search()], [search(name="query_events")], "3 entrées [c1].")
+    agent = AnswerAgent(llm, limits=AgentLimits(), clock=lambda: 0.0)
+    answer = agent.answer(QUERY_ID, plan, [first, second], None)
+    assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 3)
+    assert [t.count for t in answer.tool_calls] == [3, 2]  # not simply the last one
 
 
 def test_same_clip_keeps_its_id_and_gains_verification():

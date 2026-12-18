@@ -25,6 +25,8 @@ export type Answer = {
   citations: EvidenceClip[];
   other_evidence: EvidenceClip[];
   confidence: number | null;
+  /** SQL count of a counting (Q2) question, absent for other questions. */
+  count?: number | null;
 };
 export type Recording = {
   title: string;

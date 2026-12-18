@@ -232,7 +232,7 @@ def ranked(plan, count=None, score=0.03):
         producer_version="test/0.1",
         candidate_id=uuid4(),
         rank=1,
-        **clip(score=score).model_dump(exclude={"id", "found_by", "caption"}),
+        **clip(score=score).model_dump(exclude={"id", "found_by", "caption", "candidate_id"}),
         found_by=[dict(retriever="bm25", rank=1, score=1.0)],
     )
     return RankedResults.model_validate(
@@ -299,12 +299,19 @@ def test_zero_count_abstains_without_a_model_call():
     answer = ask(llm, make_plan("fr", "Q2"), count=0)
     assert answer.status == AnswerStatus.NOT_FOUND and llm.seen == []
     assert answer.text == MESSAGES[AnswerStatus.NOT_FOUND]["fr"]
+    assert answer.count == 0
 
 
 def test_known_count_cannot_be_answered_not_found():
     llm = ScriptedLLM("NOT_FOUND", "There were 4 entries [c1].")
-    assert ask(llm, make_plan(kind="Q2"), count=4).status == AnswerStatus.ANSWERED
+    answer = ask(llm, make_plan(kind="Q2"), count=4)
+    assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 4)
     assert "count is 4" in llm.seen[1][-1].content
+    assert answer.citations[0].candidate_id is not None  # linked to its R05 result
+
+
+def test_only_counting_answers_carry_a_count():
+    assert ask(ScriptedLLM("Two people talk [c1].")).count is None
 
 
 def test_empty_reply_is_not_an_answer():
