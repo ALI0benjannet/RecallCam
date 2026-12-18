@@ -89,4 +89,6 @@ The UCF-Crime and CITIC rows repeat Ons's reading of 17 December 2026 in the Sur
 - the `check` and `scan` commands, and checksum and path-escape protection;
 - a real build from two generated clips at different rates and sizes: exact frame count, colour order at the boundary, and a byte-identical second build.
 
+The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 585 tests, 37 contracts, migrations, service checks and cleanup.
+
 No real UCF-Crime clip, UCA file or 2–8 hour camera-day was built.
