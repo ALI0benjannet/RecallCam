@@ -149,3 +149,13 @@ service/job panels; metrics use tabular numerals and explicit units/scope. Green
 red cross and neutral question icons always accompany text. Missing values say
 Unavailable; stale samples have a visible warning and cannot show healthy indicators.
 Never label container resources as physical-host measurements or populate mock values.
+
+## Investigation streaming target
+
+Follow [Agent runtime and streaming](docs/Agent_Runtime_and_Streaming.md) for the agreed
+R12 extension. Keep one updating assistant turn with progressive checked text, compact
+tool activity cards (running/completed/failed/cancelled) and concise working indicators.
+Use shared forest/sage tokens, semantic statuses and accessible labels/reduced motion.
+Show completion, interruption and correction/reset distinctly; preserve clickable
+citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
+off the UI. This target is pending implementation, extending the existing chat.

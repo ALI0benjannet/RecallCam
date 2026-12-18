@@ -2,6 +2,16 @@
 
 Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the draft [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract.
 
+## Agreed next implementation
+
+18 December 2026: use the **OpenAI Agents SDK for Python** (`openai-agents`) for R08.
+Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md) for provider
+configuration, bounded execution, trace privacy and progressive checked output.
+Refactor the existing loop through the SDK while reusing R09 tools and R11 checks.
+**Migration is pending.** The implementation and verification below describe the
+current custom loop, not an SDK integration. Shared planner/P12 HTTP ports remain
+supported as the runtime is adapted.
+
 | Part | Code |
 | --- | --- |
 | Text-LLM HTTP client | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |

@@ -9,6 +9,11 @@ This document records architecture choices that supplement the [cahier des charg
 
 The application separates interactive backend work, background video indexing, storage, and model inference. It supports team development on different operating systems without machine-specific branches in application logic.
 
+The [18 December agent/chat decision](Agent_Runtime_and_Streaming.md) selects the
+OpenAI Agents SDK for Python inside the online FastAPI workflow, with application-owned
+stream events for checked answer segments and tool activity in Next.js. Migration is
+pending; inference remains configured HTTP and periodic work remains in the worker.
+
 ## 1. Components and boundaries
 
 ```text

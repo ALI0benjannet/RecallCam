@@ -1,6 +1,6 @@
 # RecallCam team work split
 
-Version 1.2 | 17 December 2026 | Team coordination
+Version 1.3 | 18 December 2026 | Team coordination
 
 This is the team's working allocation of the remaining processing and retrieval work. It supplements the cahier des charges. Owners carry their features from contracts and persistence through integration, user interface where applicable, evaluation and documentation. Mohamed Elgheith coordinates architecture and integration.
 
@@ -98,10 +98,12 @@ Retrieval covers a question through a grounded answer with evidence. The interac
 | R05 | Boutheina | Fuse results, expand queries, rerank and select candidate windows. Route counting to event queries and range summaries to summary retrieval. Own later cross-camera appearance/time queries with Ali's track outputs, subject to the specification's privacy rules. |
 | R06 | Gheith Mahmoud | Implement baseline temporal grounding using query/frame embedding similarity, smoothing and thresholds. Return scored start/end moments in absolute and relative time using the original timeline. |
 | R07 | Boutheina | Implement and evaluate the trained grounding model on QVHighlights/Charades-STA, adapt to UCA and compare with the baseline. Match the R06 application contract. |
-| R08 | Ons | Implement online LLM HTTP integration, normalized answer output and a bounded tool-calling loop. Apply provider timeouts, retries, tool budgets and explicit failure handling. |
-| R09 | Ons | Connect typed search, event, summary, grounding and clip-inspection tools. Preserve original user intent, access restrictions and evidence provenance when the LLM rewrites a search query. |
+| R08 | Ons | Migrate the existing answer loop to the OpenAI Agents SDK for Python (`openai-agents`), retaining configured HTTP inference, normalized answers, bounded tool calls and R11 checks. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); migration is pending. |
+| R09 | Ons | Adapt typed search, event, summary, grounding and inspection tools to R08 SDK orchestration; emit sanitized lifecycle events for chat cards. Preserve original intent, access, budgets and evidence provenance. |
 
 Online LLM planning and tool calls can be developed with fixtures while the real index is being built. Report fixture integration separately from retrieval accuracy and model performance.
+
+18 December agreement: use the OpenAI Agents SDK for Python in R08 and the [streaming chat contract](Agent_Runtime_and_Streaming.md) in R12. Existing implementations have started; migrate/extend them. Ons owns implementation and coordinates versioned stream/answer contracts with Boutheina (R01), R11 checking and R13 history. Ownership and live-data prerequisites are unchanged.
 
 <!-- pdf-page-break -->
 
@@ -111,7 +113,7 @@ Online LLM planning and tool calls can be developed with fixtures while the real
 | --- | --- | --- |
 | R10 | Mohamed Elgheith | Expose query-time VLM verification through the shared adapter from P11. Inspect authorized candidate evidence on demand and return structured observations supporting R09. Query-time verification runs through the backend. |
 | R11 | Ons | Generate English/French/Arabic answers, check citations and SQL-derived counts, calibrate confidence and implement abstention. Build coarse-to-fine long-range reasoning using P12 summaries and evidence tools. |
-| R12 | Ons | Deliver chat, streamed responses, synchronized player jumps, evidence cards/thumbnails and event timeline end to end. Reuse existing frontend components, tokens and notifications. |
+| R12 | Ons | Extend the existing chat with progressively streamed checked text, tool activity cards and working indicators; preserve player jumps, evidence, timeline, RTL, reset/correction and cancellation. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); richer streaming is pending. |
 | R13 | Ons | Implement durable query/history/tool/evidence records, user feedback, evidence export and query-purpose/returned-clip audit. Enforce existing roles and evidence-access rules in backend endpoints. |
 | R14 | Mohamed Elgheith | Implement later standing-query rule management/status UI and worker-only scheduling/evaluation over new indexed outputs. Integrate the specified alerts and role policy. |
 | R15 | Ons | Coordinate SurvQA question/label format, validation/test split, manual verification and evaluation tooling. All five members write and cross-check questions and evidence intervals. Maintain dataset/licence records. |

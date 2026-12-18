@@ -2,6 +2,8 @@
 
 Read the root [agent instructions](../AGENTS.md), [product context](../PRODUCT.md) and [UI system](../DESIGN.md) before frontend changes. The cahier des charges remains authoritative for features; the UI system controls their consistent presentation.
 
+For investigation chat, read [the agreed SDK and streaming direction](../docs/Agent_Runtime_and_Streaming.md). Extend the existing R12 UI with progressively streamed checked text, public tool activity cards and working indicators. Keep private reasoning/arguments off the UI and preserve citation validation, correction/reset and cancellation states. Migration and richer streaming are pending; do not treat the existing progress-only stream as the completed target.
+
 - Use Tailwind CSS and the shared shadcn/ui primitives under `src/components/ui/`. Reuse the authenticated shell, API client, form patterns and global toast provider.
 - Follow the web-semantique-inspired design in `DESIGN.md`: 252px deep forest sidebar, pale sage selection, off-white workspace, white bordered panels and self-hosted Manrope. Use semantic tokens from `src/app/globals.css`; avoid page-specific palettes, purple gradients and generic marketing decoration.
 - Reuse `Brand`, `EvidenceGraphic`, `PageHeading` and shared panel/table/toolbar/status patterns. Keep the real camera preview on the overview; no invented metrics, footage or health. The mobile shell uses the shared accessible dialog below 1024px. Service indicators belong to its header; green media-worker presence means Playback, not AI indexing readiness; diagnostic standby stays distinct.
