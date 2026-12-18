@@ -64,14 +64,15 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 
 ## Status
 
-18 December 2026 · [`tests/test_preparation.py`](../tests/test_preparation.py) passed (19 tests) in the development backend container with FFmpeg 5.1. Ruff and Black passed. The checks cover:
+18 December 2026 · [`tests/test_preparation.py`](../tests/test_preparation.py) passed (31 tests) in the development backend container with FFmpeg 5.1. Ruff and Black passed. The checks cover:
 
 - chunk and frame planning, boundaries, truncation, late stream start, rejected settings and batch ownership;
 - deterministic, revision-scoped IDs;
 - extraction compared pixel for pixel with a full decode on generated H.264 clips, at both a 25 fps rate and an NTSC (29.97 fps) rate;
 - missing and undecodable frames;
 - the stage over the P03 writer interface with fake storage, including resume after a checkpoint.
+- the CV stream: slot alignment, one frame per slot compared pixel for pixel with a full decode, shared IDs with candidate frames, non-integer and slower source rates, downscaling, missing and undecodable frames, and early consumer exit.
 
-The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 578 tests, 37 contracts, migrations, service checks and cleanup.
+The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 590 tests, 37 contracts, migrations, service checks and cleanup.
 
-The clips are FFmpeg test patterns. No real footage, object storage, PostgreSQL job, ingestion throughput (≥ 10× real time in M1) or camera-day was tested.
+The clips are FFmpeg test patterns. No real footage, object storage, PostgreSQL job, camera-day or reference-machine throughput (≥ 10× real time in M1) was tested.
