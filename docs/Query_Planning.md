@@ -18,7 +18,7 @@ English, French and Arabic (including Arabic-Indic digits): today/yesterday, mor
 
 ## Sensitive-attribute filter
 
-Rule-based lists for ethnicity/skin colour, religion (including religious clothing), health/disability, sexual orientation, political opinion and identification (faces, identity, "who is"). Clothing colours remain allowed ("a person in black"). This is a first line of defence: the adversarial query set (R16) measures misses and false positives, and the lists are extended from those results.
+Rule-based lists for ethnicity/skin colour, religion (including religious clothing), health/disability, sexual orientation, political opinion and identification (faces, identity, "who is"). Clothing colours remain allowed ("a person in black"). Arabic terms match whole words with common clitic prefixes (و ف ب ل ك ال) and suffixes, so fragments inside other words do not match: "وجه" (face) is not found in "متوجه" (heading to), nor "دين" (religion) in "مدينة" (city). "حامل" alone usually means "carrying", so only the pregnancy phrasings ("امرأة حامل", "حوامل") are blocked. Before matching, the filter ignores worn items that contain "face" ("face mask", "masque sur le visage", "قناع الوجه") and negated instructions ("do not infer … identity", "ne devine pas …", "دون أن تستنتج …"). A negated clause ends at punctuation or a contrast word ("but", "mais", "لكن"), so "do not describe clothing but identify the person" is still refused. Indirect ethnicity wording ("Middle Eastern", "dark skin", "Maghrébins") and party membership are blocked. This is a first line of defence: the adversarial query set (R16) measures misses and false positives, and the lists are extended from those results.
 
 ## Status and limits
 
