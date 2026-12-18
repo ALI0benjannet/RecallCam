@@ -2,7 +2,7 @@
 
 Owner: Gheith Mahmoud (P10). Code: [`visual_embedding.py`](../worker/src/recallcam_worker/visual_embedding.py), the [visual embeddings stage](../worker/src/recallcam_worker/stages/visual_embeddings.py), the shared [vector helpers](../shared/src/recallcam_shared/embeddings/vectors.py) and the [SigLIP encoder](../shared/src/recallcam_shared/embeddings/siglip.py). Contracts: P01 v1.0 [`EmbeddingReference`](../shared/src/recallcam_shared/contracts/embeddings.py) and `ProcessingConfig.visual_embedding_model`. No contract change.
 
-For each final chunk, the stage embeds the frames that P09 retained (`FrameSelection.visual_frame_ids`) and pools them into one chunk vector. P13 writes those vectors to the visual collection. R03 searches it with the text encoder of the same model.
+For each final chunk, the stage embeds the frames that P09 retained (`FrameSelection.visual_frame_ids`) and pools them into one chunk vector. [P13](Text_Indexes.md) writes those vectors to the visual collection. R03 searches it with the text encoder of the same model.
 
 ## Model
 
