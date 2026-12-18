@@ -26,6 +26,7 @@ from recallcam_shared.settings import Settings
 from recallcam_worker.indexing_outbox import run_indexing_outbox
 from recallcam_worker.indexing_service import run_indexing_consumer
 from recallcam_worker.retention import run_retention
+from recallcam_worker.system_health import run_system_health
 
 
 def reconcile(engine, factory, queue) -> None:
@@ -121,6 +122,10 @@ def run_media_worker(settings: Settings) -> None:
         name="indexing-consumer",
         daemon=True,
     )
+    telemetry = Thread(
+        target=run_system_health, args=(settings, stopped), name="system-health", daemon=True
+    )
+    telemetry.start()
     consumer.start()
     thread.start()
     retention.start()
@@ -144,4 +149,5 @@ def run_media_worker(settings: Settings) -> None:
         retention.join(timeout=15)
         indexing.join(timeout=15)
         consumer.join(timeout=15)
+        telemetry.join(timeout=15)
         engine.dispose()

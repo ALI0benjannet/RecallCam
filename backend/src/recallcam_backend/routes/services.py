@@ -1,13 +1,98 @@
 import json
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request, Response
 from redis import Redis
+from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
+from redis.retry import Retry
+from sqlalchemy import func, select, text
 
-from recallcam_backend.security import authenticated_endpoint
+from recallcam_backend.dependencies import DatabaseSession
+from recallcam_backend.routes.jobs import read_consumer
+from recallcam_backend.security import authenticated_endpoint, require_permission
+from recallcam_shared.contracts.access import Permission
+from recallcam_shared.database.models import Artifact, IndexingJob, JobStage, MediaJob, Video
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY
+from recallcam_shared.system_health import HEALTH_KEY, HealthSnapshot
 
 router = APIRouter(prefix="/services", tags=["health"])
+
+
+def read_snapshot(settings, now: datetime) -> dict:
+    state = "unavailable"
+    snapshot, age = None, None
+    try:
+        with Redis.from_url(
+            settings.redis_url.get_secret_value(),
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
+            retry=Retry(NoBackoff(), 0),
+        ) as client:
+            payload = client.get(HEALTH_KEY)
+        if payload is not None:
+            if len(payload) > 65536:
+                raise ValueError("Oversized snapshot")
+            snapshot = HealthSnapshot.model_validate_json(payload)
+            if snapshot.collected_at.tzinfo is None:
+                raise ValueError("Missing timezone")
+            age = (now - snapshot.collected_at).total_seconds()
+            if age < -5:
+                raise ValueError("Future snapshot")
+            age = max(0, age)
+            state = "fresh" if age <= settings.health_collection_interval_seconds * 3 else "stale"
+    except (RedisError, ValueError, TypeError):
+        snapshot, age = None, None
+    return {"state": state, "age_seconds": age, "snapshot": snapshot}
+
+
+@router.get("/metrics")
+@require_permission(Permission.MODELS_MANAGE)
+def system_metrics(request: Request, response: Response, session: DatabaseSession) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    session.execute(text("SET LOCAL statement_timeout = '2000ms'"))
+    counts = {}
+    for name, model in (("indexing", IndexingJob), ("playback", MediaJob)):
+        counts[name] = dict(
+            session.execute(select(model.status, func.count()).group_by(model.status)).all()
+        )
+    active = (
+        session.execute(
+            select(
+                IndexingJob.job_id,
+                Video.title,
+                IndexingJob.current_stage,
+                JobStage.processed_units,
+                JobStage.total_units,
+                JobStage.unit,
+            )
+            .join(Video, Video.video_id == IndexingJob.video_id)
+            .outerjoin(
+                JobStage,
+                (JobStage.job_id == IndexingJob.job_id)
+                & (JobStage.stage == IndexingJob.current_stage),
+            )
+            .where(IndexingJob.status == "running")
+            .order_by(IndexingJob.enqueue_order)
+            .limit(10)
+        )
+        .mappings()
+        .all()
+    )
+    originals = session.scalar(
+        select(func.coalesce(func.sum(Video.byte_size), 0)).where(Video.upload_state == "ready")
+    )
+    artifacts = session.scalar(select(func.coalesce(func.sum(Artifact.byte_size), 0)))
+    now = datetime.now(UTC)
+    settings = request.app.state.settings
+    return {
+        "served_at": now,
+        "telemetry": read_snapshot(settings, now),
+        "consumer": read_consumer(settings),
+        "jobs": counts,
+        "active_jobs": [dict(row) for row in active],
+        "registered_storage": {"original_bytes": originals, "artifact_bytes": artifacts},
+    }
 
 
 @router.get("/status")

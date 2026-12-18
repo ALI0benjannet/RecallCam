@@ -1,5 +1,10 @@
 # RecallCam application and processing architecture
 
+The [System Health dashboard](System_Health.md) follows the same boundary: the worker
+periodically collects read-only probes and container telemetry into an expiring Redis
+snapshot, while FastAPI serves authenticated administrator snapshots and request-time
+PostgreSQL aggregates. Frontend polling never starts processing or inference.
+
 This document records architecture choices that supplement the [cahier des charges](RecallCam_Cahier_des_Charges.md). It does not replace its module specifications, shared data contract, privacy rules, acceptance criteria, or MVP/Stage 2 scope. The [sequential pipeline](Sequential_Pipeline.md) describes the processing order and frame-selection policy.
 
 The application separates interactive backend work, background video indexing, storage, and model inference. It supports team development on different operating systems without machine-specific branches in application logic.

@@ -1,5 +1,16 @@
 # Container development setup
 
+## System Health collection
+
+The worker collects the [System Health dashboard](System_Health.md) snapshot in a
+separate thread; the backend serves protected read requests. Configure
+`HEALTH_COLLECTION_INTERVAL_SECONDS=10` (5–30) and optionally
+`HEALTH_MODEL_PROBES_ENABLED=false` in the root environment. Model discovery is
+disabled by default and never performs inference. Recreate backend/worker after
+environment changes; restart the worker after source changes. The frontend adds
+Overview links and a System health menu entry for administrators. There is no new
+dependency or migration, host agent, Docker socket mount or host-resource privilege.
+
 ## Service boundaries
 
 `compose.yaml` is the full development deployment. It runs `front` (Next.js), `backend` (FastAPI), `worker`, a one-shot `migrate`, PostgreSQL, Redis, Qdrant, SILO and its one-shot `storage-init`. LLM/VLM servers stay native/outside Docker. No application image downloads their weights or launches their inference runtime.

@@ -146,4 +146,5 @@ pending; this does not enable the investigation route.
 
 [P17 processing measurements](docs/Processing_Metrics.md) log attempt/stage timing,
 resume-aware committed throughput and sampled worker RSS for admitted indexing jobs.
-The requested live system-health dashboard is recorded as deferred work.
+The [System Health dashboard](docs/System_Health.md) adds administrator Overview shortcuts,
+worker-collected container resources and service checks, and durable queue/stage views.

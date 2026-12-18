@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     ffprobe_binary: str = "ffprobe"
     ffmpeg_binary: str = "ffmpeg"
     data_dir: Path = Path("data")
+    health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
+    health_model_probes_enabled: bool = False
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # No development signing key is built in. Authentication fails closed until configured.

@@ -139,3 +139,13 @@ Playback uses private stored media through the native HTML video adapter. No ext
 Playback preparation extends source selection: the backend prefers a completed H.264 MP4 viewing copy when available. The page labels it **Viewing MP4 copy**, retaining original metadata. Browser format/decoding errors offer the explicit administrator **Prepare playback** action, while network failures suggest refreshing the link. The shared `PlaybackPreparationPanel` displays real queued/running stages, ready/failed states and explicit retry; it never fabricates percentage progress or starts indexing. Other viewers can inspect status/play ready copies and are told when an administrator is needed. Show **Play MP4 copy** after completion, preserving the private authorization flow. See [Playback preparation](docs/Playback_Preparation.md).
 
 On renewal of a playback link for the same recording, preserve position, paused state, speed, volume and mute in memory. Resume only if playback was already running; a browser may require pressing play again. Do not persist signed media links or resume state to browser storage. Remount the player when its source changes; do not carry one recording's position into another recording.
+# System Health extension
+
+Administrator Overview shortcuts use three equal white bordered cards, arranged in a
+single column on small screens and three columns on desktop. Each entire card links
+to `/system-health`. Reuse the forest/sage palette, semantic tokens, shared page headings,
+panels, buttons, badges and top-right toasts. The detailed page uses resource cards and
+service/job panels; metrics use tabular numerals and explicit units/scope. Green check,
+red cross and neutral question icons always accompany text. Missing values say
+Unavailable; stale samples have a visible warning and cannot show healthy indicators.
+Never label container resources as physical-host measurements or populate mock values.

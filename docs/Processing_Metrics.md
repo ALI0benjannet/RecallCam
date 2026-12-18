@@ -38,21 +38,14 @@ batch persistence and completion/publication work.
   their measurements. Ali owns perception/count/attribute accuracy. Synthetic stage
   tests do not establish real processing speed or model quality.
 
-## Deferred system-health dashboard
+## System-health dashboard
 
-Mohamed Elgheith requested a future frontend health menu/page on 18 December 2026.
-**Keep this for later; no frontend work is part of the measurement foundation.**
-
-Plan CPU/RAM, application storage usage/capacity, waiting/running/failed jobs, current
-stage/progress, retries/rates and backend/worker/database/Redis/storage/model availability.
-Show collection times and unknown/stale states. Distinguish physical host, Docker,
-worker-process and external model metrics. Use durable job states for queue counts;
-an unreachable Redis must not imply an empty queue. Health checks must not run inference.
-
-The follow-up needs persistence/collection, protected backend read endpoints and frontend
-integration using shared UI/notification conventions. Periodic collection stays in
-the worker; the backend serves requests/snapshots. Choose polling/streaming and detailed
-role visibility when implementing that feature. No dashboard/API is implemented now.
+Mohamed Elgheith subsequently authorized the [P04 dashboard](System_Health.md), with
+administrator Overview shortcuts, a dedicated page, worker-owned ephemeral collection
+and a protected snapshot/count API. It displays container resources, connections and
+durable job states. This does not expose or persist the attempt reports described above.
+Physical-host/external-model resources, historical measurements and retry/rate aggregates
+remain pending. See the dashboard guide for freshness, resource scope and verification.
 
 ## Verification
 

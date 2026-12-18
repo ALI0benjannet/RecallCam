@@ -19,7 +19,7 @@ On macOS use `python3 scripts/check.py` if that is your Python command. On Windo
 | Stack startup | Migrations, bucket initialization and development services start together. |
 | Python quality | Ruff and Black across backend, worker, shared code, tests and scripts. |
 | Contracts | The generated schema bundle matches the current contracts. |
-| Container integration | Current application migration, Redis, media and indexing heartbeats, Qdrant, private storage write/read/delete, frontend API proxy and FFmpeg/FFprobe. |
+| Container integration | Current application migration, Redis, media and indexing heartbeats, fresh worker telemetry/core health probes, Qdrant, private storage write/read/delete, frontend API proxy and FFmpeg/FFprobe. |
 | Database tests | A separate test database migrates to head without schema drift. All pytest tests run with the PostgreSQL and Redis integration variables set. |
 | Frontend | TypeScript and production compilation with `NODE_ENV=production`. |
 | Cleanup | Temporary containers, networks, volumes and runner image tags are removed. Docker build caches remain available for the next run. |
