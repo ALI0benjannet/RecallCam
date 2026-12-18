@@ -2,6 +2,11 @@
 
 Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_backend/query/tools/toolkit.py). Consumer: the [R08 loop](Answer_Agent.md). Create one `Toolkit` per question. A tool whose dependency is missing is not offered to the model.
 
+The [18 December SDK/streaming decision](Agent_Runtime_and_Streaming.md) requires
+adapting these tools to the OpenAI Agents SDK and exposing sanitized lifecycle events
+for chat activity cards. Preserve the rules below. SDK registration and lifecycle
+streaming are pending; this documentation change does not register live tools.
+
 | Tool | What the model may ask | Needs |
 | --- | --- | --- |
 | `search_chunks` | Rewritten search text, narrower cameras or period | [R05 ranker](Fusion_Ranking.md) with at least one text retriever |
