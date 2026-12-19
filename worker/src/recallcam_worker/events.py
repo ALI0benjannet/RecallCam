@@ -185,6 +185,18 @@ class EventExtractor:
                 self._close(scope, track_id, kind, _Window(**window), events)
         return events
 
+    def ongoing(self, t_now: float) -> list[tuple[float, float]]:
+        """Open stays already at least their minimum long: (start, ``t_now``) spans for P09
+        selection. They become events only when they end."""
+        spans = []
+        for track in self.tracks.values():
+            windows = [(EventType.DWELL, z["window"]) for z in track.zones.values() if z["inside"]]
+            windows += [(EventType.STOP, track.stop), (EventType.LOITERING, track.loiter)]
+            for kind, window in windows:
+                if window and t_now - window["t"] >= self._minimum(kind):
+                    spans.append((window["t"], t_now))
+        return sorted(spans)
+
     # --- Rules ---------------------------------------------------------------------------
 
     def _lines(self, obs, track, point, confidence, events) -> None:

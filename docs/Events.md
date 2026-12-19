@@ -1,6 +1,6 @@
 # Structured events (P09, part 1)
 
-Owner: Ali. Status: implemented and tested (see [Verification](#verification)). Activity and redundancy selection, the second part of P09, is not implemented yet.
+Owner: Ali. Status: implemented and tested (see [Verification](#verification)). The second part of P09 is [activity and redundancy selection](Activity_Selection.md).
 
 P09 turns the [P08 trajectories](Perception.md) into the P01 `Event` records required by M2, using the job's [P07 camera configuration](Camera_Lines_and_Zones.md) from its snapshot. Events and tracks are stored in PostgreSQL so counts per period are answerable by SQL alone.
 

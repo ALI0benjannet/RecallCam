@@ -220,6 +220,18 @@ def test_stage_tracks_a_figure_through_real_decoding_and_resumes_identically(tmp
     # Ground point x = 40 + 30 t px of 320 passes 0.5 at t = 4 s; first clear frame after it.
     assert 4.0 <= events[0].t <= 4.4
     assert events[0].chunk_ids == [f"{VIDEO}-000000"]
+    # P09 selection: the 8 s clip is one final chunk, active, citing the crossing.
+    selected = [
+        (c, sel) for m in loaded for c, sel in zip(m["chunks"], m["selections"], strict=True)
+    ]
+    assert len(selected) == 1
+    chunk, selection = selected[0]
+    assert chunk.boundary_status == "final" and (chunk.t_start, chunk.t_end) == (0, 8)
+    assert selection.activity_status == "active"
+    assert {"new_track", "line_crossing", "motion"} <= set(selection.activity_reasons)
+    assert selection.event_ids == [events[0].event_id]
+    assert 1 <= len(selection.vlm_frame_ids) <= 4
+    assert set(selection.vlm_frame_ids) <= set(chunk.candidate_frame_ids)
     stored = {kind for kind, _ in writer.session.rows}
     assert stored == {"TrackRecord", "EventRecord"} and len(writer.session.rows) == 2
 

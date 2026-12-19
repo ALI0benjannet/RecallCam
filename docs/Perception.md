@@ -58,6 +58,7 @@ One manifest per batch (default 150 frames) at `videos/{video_id}/indexes/{revis
 | `tracks` | P01 `Track` records that **ended** in this batch; the last batch contains the rest. `t_end` is the last observation plus one CV frame period. `observation_frame_ids` lists the CV frames on the candidate-keyframe grid (one every 2 s), which share P06's stored JPEG frame IDs. |
 | `state` | Tracker, pending observations and per-track summaries. |
 | `events`, `event_state` | P09 events of the batch and the event extractor state; see [Events](Events.md). |
+| `chunks`, `selections`, `selection_state` | Final chunks and P01 `FrameSelection` records finalized in the batch; see [Activity selection](Activity_Selection.md). |
 
 Ending a track as soon as the tracker drops it keeps the state small on camera-day recordings. A closed bag is kept until every person it was seen with has been emitted, so the person's `carried` list can include it.
 

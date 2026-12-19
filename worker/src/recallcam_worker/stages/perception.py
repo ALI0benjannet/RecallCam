@@ -18,6 +18,8 @@ from typing import Protocol
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import JobContext
 from recallcam_shared.contracts.perception import Detection, Event, Track
+from recallcam_shared.contracts.preparation import Chunk
+from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.contracts.track_observations import TrackObservation
 from recallcam_shared.database.perception import save_perception
 from recallcam_shared.media import probe_video
@@ -39,6 +41,7 @@ from recallcam_worker.preparation import (
     plan_cv_batches,
     plan_preparation,
 )
+from recallcam_worker.selection import SelectionBuilder, SelectionSettings
 from recallcam_worker.stages.prepare import StoredRecording
 
 
@@ -59,6 +62,7 @@ class PerceptionStage:
     detector: Detector
     perception: PerceptionSettings = field(default_factory=PerceptionSettings)
     events: EventSettings = field(default_factory=EventSettings)
+    selection: SelectionSettings = field(default_factory=SelectionSettings)
     frames_per_batch: int = 150
     detector_batch: int = 8
     batch_timeout_seconds: float = 600
@@ -102,11 +106,13 @@ class PerceptionStage:
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
                 frames_per_batch=64,
             ).chunks
-            state, event_state = None, None
+            state, event_state, selection_state = None, None, None
             done = 0
             if writer.checkpoint:
                 done = writer.checkpoint.batch_index + 1
-                state, event_state = self._load_state(writer.checkpoint.output_manifest, folder)
+                state, event_state, selection_state = self._load_state(
+                    writer.checkpoint.output_manifest, folder
+                )
             engine = PerceptionEngine(
                 video_id=context.video_id,
                 camera_id=context.camera_id,
@@ -125,6 +131,9 @@ class PerceptionStage:
                 settings=self.events,
                 state=event_state,
             )
+            selector = SelectionBuilder(
+                chunks=chunks, settings=self.selection, state=selection_state
+            )
             total = sum(batch.expected for batch in batches)
             for batch in batches[done:]:
                 frames = iter_cv_frames(
@@ -137,13 +146,34 @@ class PerceptionStage:
                     scale_width=self.scale_width,
                     pixel_format=self.pixel_format,
                 )
-                output = engine.process(frames, self.detector_batch)
+                position = [batch.t_start]
+                output = engine.process(_tap(frames, selector, position), self.detector_batch)
                 last = batch.index == len(batches) - 1
                 if last:
                     output.tracks.extend(engine.finish())
                 events = self._events(context, extractor, output)
+                selected = self._select(
+                    selector, extractor, output, events, config, position[0], last
+                )
                 manifest = self._write(
-                    context, batch.index, len(batches), output, events, engine, extractor, folder
+                    context,
+                    batch.index,
+                    len(batches),
+                    {
+                        "frames": output.frames,
+                        "detections": [
+                            d.model_dump(mode="json", by_alias=True) for d in output.detections
+                        ],
+                        "observations": [o.model_dump(mode="json") for o in output.observations],
+                        "tracks": [t.model_dump(mode="json", by_alias=True) for t in output.tracks],
+                        "events": [e.model_dump(mode="json", by_alias=True) for e in events],
+                        "chunks": [c.model_dump(mode="json") for c, _ in selected],
+                        "selections": [s.model_dump(mode="json") for _, s in selected],
+                        "state": engine.to_state(),
+                        "event_state": extractor.to_state(),
+                        "selection_state": selector.to_state(),
+                    },
+                    folder,
                 )
                 writer.save(
                     batch.index,
@@ -170,15 +200,30 @@ class PerceptionStage:
             )
         return sorted(events, key=lambda e: (e.t, str(e.event_id)))
 
+    @staticmethod
+    def _select(
+        selector: SelectionBuilder,
+        extractor: EventExtractor,
+        output: BatchOutput,
+        events: list[Event],
+        config,
+        position: float,
+        last: bool,
+    ) -> list[tuple[Chunk, FrameSelection]]:
+        for observation in sorted(output.observations, key=lambda o: (o.t, o.track_id)):
+            selector.observation(observation)
+        for track in output.tracks:
+            selector.track_ended(track.track_id, track.t_end - 1 / config.cv_fps)
+        selector.events(events)
+        selector.ongoing_stays(extractor.ongoing(position))
+        return selector.finish() if last else selector.advance(position)
+
     def _write(
         self,
         context: JobContext,
         index: int,
         count: int,
-        output: BatchOutput,
-        events: list[Event],
-        engine: PerceptionEngine,
-        extractor: EventExtractor,
+        parts: dict,
         folder: Path,
     ) -> StorageReference:
         # Under videos/{id}/, so recording deletion and retention already remove it.
@@ -190,30 +235,20 @@ class PerceptionStage:
             ),
             content_type="application/json",
         )
-        document = {
-            "producer_version": PRODUCER,
-            "batch_index": index,
-            "batch_count": count,
-            "frames": output.frames,
-            "detections": [d.model_dump(mode="json", by_alias=True) for d in output.detections],
-            "observations": [o.model_dump(mode="json") for o in output.observations],
-            "tracks": [t.model_dump(mode="json", by_alias=True) for t in output.tracks],
-            "events": [e.model_dump(mode="json", by_alias=True) for e in events],
-            "state": engine.to_state(),
-            "event_state": extractor.to_state(),
-        }
+        document = {"producer_version": PRODUCER, "batch_index": index, "batch_count": count}
+        document.update(parts)
         path = folder / f"perception-{index:06d}.json"
         path.write_text(json.dumps(document, sort_keys=True), encoding="utf-8")
         self.storage.upload(path, reference.bucket, reference.key, "application/json")
         path.unlink(missing_ok=True)
         return reference
 
-    def _load_state(self, manifest: StorageReference, folder: Path) -> tuple[dict, dict]:
+    def _load_state(self, manifest: StorageReference, folder: Path) -> tuple[dict, dict, dict]:
         path = folder / "checkpoint.json"
         self.storage.download(manifest.bucket, manifest.key, path, MAX_MANIFEST_BYTES)
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
-            return document["state"], document["event_state"]
+            return document["state"], document["event_state"], document["selection_state"]
         except (KeyError, ValueError) as error:
             raise PerceptionError("The perception checkpoint manifest is unreadable.") from error
         finally:
@@ -229,4 +264,14 @@ def load_manifest(path: Path) -> dict:
         "observations": [TrackObservation.model_validate(o) for o in data["observations"]],
         "tracks": [Track.model_validate(t) for t in data["tracks"]],
         "events": [Event.model_validate(e) for e in data["events"]],
+        "chunks": [Chunk.model_validate(c) for c in data["chunks"]],
+        "selections": [FrameSelection.model_validate(s) for s in data["selections"]],
     }
+
+
+def _tap(frames, selector: SelectionBuilder, position: list[float]):
+    """Pass each CV frame to the selection (chunk opening, keyframe signatures) on its way."""
+    for frame in frames:
+        selector.frame(frame)
+        position[0] = frame.reference.t
+        yield frame
