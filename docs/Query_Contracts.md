@@ -33,4 +33,14 @@ Synthetic fixtures: [`query_plan`](../tests/contracts/fixtures/query_plan.json),
 ## Still open
 
 - Whether query contracts get their own exported JSON Schema bundle. Not needed for 1.0.
-- The [streaming events](Agent_Runtime_and_Streaming.md#application-stream-contract-and-implementation-handoff): Ons wrote a **draft 0.1** in [`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py) (`progress`, `tool`, `text`, `reset` and one final `answer`, `rejection`, `error` or `cancelled`, each with `query_id` and `seq`), described in [Investigation chat](Investigation_Chat.md#stream). It is separate from the 1.0 contracts above and still needs Boutheina's review before it is frozen.
+- Whether the stream events get an exported JSON Schema. Not needed for now: the only reader is our frontend, and the [example stream](../tests/contracts/fixtures/stream.jsonl) is tested.
+
+## Stream events 1.0
+
+Agreed by Boutheina (R01) and Ons (R08/R12) on 19 Dec 2026, in
+[`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py) and described in
+[Investigation chat](Investigation_Chat.md#stream). `stream_version` is separate from the data
+contracts above. Changes from the 0.1 draft: typed final events (`PublicAnswer`,
+`QueryRejection`, `Recording`), `step` as a closed list, a stable `tool` key instead of an
+English label, an error `code`, consistency rules on `found` and `citations`, and
+`validate_stream` for tests.

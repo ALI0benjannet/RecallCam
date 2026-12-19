@@ -157,6 +157,6 @@ Before marking this extension implemented, verify:
 | Split lines, Arabic, repeated or late lines | Client ignores another `query_id`, a `seq` already seen and anything after the final line; reads split lines. Arabic sentences stream one by one (test). Browser check with a word-by-word scripted model |
 | Full local pipeline | PostgreSQL suite and migrations passed (761 passed). `scripts/check.py` not run: Docker is not running on this PC |
 
-Still needed: Boutheina's agreement on the stream events (draft 0.1, [R01](Query_Contracts.md));
-a real model server that streams tool calls; and the live index and search from the
+Stream events 1.0 were agreed with Boutheina on 19 Dec 2026 ([R01](Query_Contracts.md#stream-events-10)).
+Still needed: a real model server that streams tool calls; and the live index and search from the
 teammates named above.

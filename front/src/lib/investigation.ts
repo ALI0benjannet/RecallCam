@@ -40,14 +40,73 @@ export type Step = "planning" | "searching" | "writing" | "looking_closer" | "co
 export type Outcome =
   | { type: "answer"; answer: Answer; recordings: Record<string, Recording> }
   | { type: "rejection"; rejection: Rejection }
-  | { type: "error"; message: string }
+  | { type: "error"; code?: string; message: string }
   | { type: "stopped"; message?: string };
-/** One tool card. Completed means the call finished; `found` may be 0. */
+export type Language = "en" | "fr" | "ar";
+export type ToolKey = "search" | "events" | "summary" | "moment" | "inspect" | "other";
+export type ToolState = "running" | "completed" | "failed" | "cancelled";
+/** One tool card (stream 1.0). Completed means the call finished; `found` may be 0. */
 export type ToolCard = {
   call_id: string;
-  label: string;
-  state: "running" | "completed" | "failed" | "cancelled";
+  tool: ToolKey;
+  state: ToolState;
   found: number | null;
+};
+
+/** Tool cards speak the question's language; the rest of the page stays in English. */
+export const toolText: Record<
+  Language,
+  {
+    labels: Record<ToolKey, string>;
+    states: Record<ToolState, string>;
+    found: (n: number) => string;
+  }
+> = {
+  en: {
+    labels: {
+      search: "Searching recordings",
+      events: "Checking events",
+      summary: "Reading summaries",
+      moment: "Locating the moment",
+      inspect: "Inspecting a clip",
+      other: "Looking up",
+    },
+    states: { running: "in progress", completed: "done", failed: "failed", cancelled: "stopped" },
+    found: (n) => (n ? `${n} ${n === 1 ? "clip" : "clips"}` : "no match"),
+  },
+  fr: {
+    labels: {
+      search: "Recherche dans les enregistrements",
+      events: "Vérification des événements",
+      summary: "Lecture des résumés",
+      moment: "Localisation du moment",
+      inspect: "Examen d'un extrait",
+      other: "Recherche",
+    },
+    states: { running: "en cours", completed: "terminé", failed: "échec", cancelled: "arrêté" },
+    found: (n) => (n ? `${n} ${n === 1 ? "extrait" : "extraits"}` : "aucun résultat"),
+  },
+  ar: {
+    labels: {
+      search: "البحث في التسجيلات",
+      events: "التحقق من الأحداث",
+      summary: "قراءة الملخصات",
+      moment: "تحديد اللحظة",
+      inspect: "فحص مقطع",
+      other: "بحث",
+    },
+    states: { running: "جارٍ", completed: "تم", failed: "فشل", cancelled: "توقف" },
+    found: (n) =>
+      n === 0
+        ? "لا نتائج"
+        : n === 1
+          ? "مقطع واحد"
+          : n === 2
+            ? "مقطعان"
+            : n <= 10
+              ? `${n} مقاطع`
+              : `${n} مقطعًا`,
+  },
 };
 /** Checked answer text received so far, for one answer version. */
 export type Draft = { version: number; text: string };
@@ -89,6 +148,8 @@ export type Turn = {
   step: Step | null;
   outcome: Outcome | null;
   tools?: ToolCard[];
+  /** The question's language, sent once the question is understood. */
+  language?: Language | null;
   draft?: Draft | null;
 };
 
@@ -141,7 +202,7 @@ export const investigationStatus = (signal?: AbortSignal) =>
   request<{ available: boolean; message: string | null }>("/api/queries/status", { signal });
 
 type StreamEvent = { query_id: string; seq: number } & (
-  | { type: "progress"; step: Step }
+  | { type: "progress"; step: Step; language: Language | null }
   | ({ type: "tool" } & ToolCard)
   | { type: "text"; version: number; delta: string; citations: string[] }
   | { type: "reset"; version: number }
@@ -158,7 +219,7 @@ export async function ask(
   limits: Limits,
   options: {
     signal: AbortSignal;
-    onStep: (step: Step) => void;
+    onStep: (step: Step, language: Language | null) => void;
     onTool?: (card: ToolCard) => void;
     onText?: (version: number, delta: string) => void;
     onReset?: (version: number) => void;
@@ -186,10 +247,10 @@ export async function ask(
       queryId ??= event.query_id;
       if (event.query_id !== queryId || event.seq <= last || outcome) continue;
       last = event.seq;
-      if (event.type === "progress") options.onStep(event.step);
+      if (event.type === "progress") options.onStep(event.step, event.language ?? null);
       else if (event.type === "tool") {
-        const { call_id, label, state, found } = event;
-        options.onTool?.({ call_id, label, state, found: found ?? null });
+        const { call_id, tool, state, found } = event;
+        options.onTool?.({ call_id, tool, state, found: found ?? null });
       } else if (event.type === "text") options.onText?.(event.version, event.delta);
       else if (event.type === "reset") options.onReset?.(event.version);
       else outcome = toOutcome(event);

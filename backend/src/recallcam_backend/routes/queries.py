@@ -7,11 +7,11 @@ is cancelled: no further tool or model call starts.
 """
 
 import asyncio
-import itertools
 import logging
 import shutil
 import tempfile
 from collections.abc import AsyncIterator
+from enum import StrEnum
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Thread
 from typing import Literal
@@ -19,7 +19,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.background import BackgroundTask
 
@@ -31,7 +31,7 @@ from recallcam_backend.security import require_permission
 from recallcam_backend.services import query_history as history
 from recallcam_backend.services.evidence_export import build_package, choose_clips
 from recallcam_shared.contracts.access import Permission
-from recallcam_shared.contracts.answer import Answer
+from recallcam_shared.contracts.answer import Answer, AnswerFailure
 from recallcam_shared.contracts.history import (
     ExportInput,
     FeedbackInput,
@@ -39,8 +39,14 @@ from recallcam_shared.contracts.history import (
     QuestionPage,
 )
 from recallcam_shared.contracts.query import QueryRejection
-from recallcam_shared.contracts.stream import STREAM_EVENT
-from recallcam_shared.inference.llm import LLMError
+from recallcam_shared.contracts.stream import (
+    STREAM_EVENT,
+    TERMINAL,
+    ErrorEvent,
+    StreamErrorCode,
+    StreamEvent,
+)
+from recallcam_shared.inference.llm import LLMError, LLMErrorCode
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
 logger = logging.getLogger(__name__)
@@ -116,8 +122,8 @@ async def _events(
     def send(kind: str, fields: dict) -> None:
         put({"type": kind, **fields})
 
-    def report(step: Step) -> None:
-        send("progress", {"step": step.value})
+    def report(step: Step, language: str | None = None) -> None:
+        send("progress", {"step": step.value, "language": language})
 
     def work() -> None:
         try:
@@ -129,13 +135,16 @@ async def _events(
             close(history.Stopped(STOPPED, stopped.trace))
             send("cancelled", {"message": STOPPED})
         except history.EvidenceDeleted:
-            fail(EVIDENCE_DELETED)
+            fail(StreamErrorCode.EVIDENCE_DELETED, EVIDENCE_DELETED)
         except LLMError as error:
             logger.warning("Planning failed: %s", error.code.value)
-            fail(LLM_UNAVAILABLE)
+            down = error.code in (LLMErrorCode.UNAVAILABLE, LLMErrorCode.TIMEOUT)
+            fail(
+                AnswerFailure.LLM_UNAVAILABLE if down else AnswerFailure.LLM_ERROR, LLM_UNAVAILABLE
+            )
         except Exception:
             logger.exception("Investigation failed")
-            fail(UNEXPECTED)
+            fail(StreamErrorCode.INTERNAL_ERROR, UNEXPECTED)
         finally:
             put(None)
 
@@ -145,12 +154,12 @@ async def _events(
         except SQLAlchemyError:
             logger.warning("The question could not be updated.")  # it stays RUNNING
 
-    def fail(message: str) -> None:
+    def fail(code: StrEnum, message: str) -> None:
         close(message)
-        send("error", {"message": message})
+        send("error", {"code": code.value, "message": message})
 
     Thread(target=work, name="investigation", daemon=True).start()
-    numbers = itertools.count()
+    sent = 0
     finished = False
     try:
         while True:
@@ -163,12 +172,25 @@ async def _events(
             if event is None:
                 finished = True
                 return
-            event |= {"query_id": str(query_id), "seq": next(numbers)}
-            checked = STREAM_EVENT.validate_python(event)  # never send an unknown shape
-            yield checked.model_dump_json() + "\n"
+            checked = _checked(event, query_id, sent)  # never send an unknown shape
+            if checked is not None:
+                sent += 1
+                yield checked.model_dump_json() + "\n"
     finally:
         if not finished:
             cancel.set()  # stops the agent; the thread still logs the outcome
+
+
+def _checked(event: dict, query_id: UUID, seq: int) -> StreamEvent | None:
+    """A shape outside the stream contract is a bug: drop it, or end with an error."""
+    try:
+        return STREAM_EVENT.validate_python(event | {"query_id": query_id, "seq": seq})
+    except ValidationError:
+        logger.exception("A stream event did not match the contract: %s", event.get("type"))
+    if event.get("type") not in TERMINAL:
+        return None
+    fields = {"code": StreamErrorCode.INTERNAL_ERROR, "message": UNEXPECTED}
+    return ErrorEvent(query_id=query_id, seq=seq, **fields)
 
 
 def _result_event(result: Answer | QueryRejection, request: Request) -> dict:

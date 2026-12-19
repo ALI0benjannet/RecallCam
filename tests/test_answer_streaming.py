@@ -125,11 +125,11 @@ def test_tool_cards_follow_each_call_without_its_arguments():
 
     answer, recorder = run(chat_model(llm), [Switch()])
     cards = recorder.of("tool")
-    assert [(c["label"], c["state"], c.get("found")) for c in cards] == [
-        ("Searching recordings", "running", None),
-        ("Searching recordings", "completed", 0),  # finished, found nothing
-        ("Searching recordings", "running", None),
-        ("Searching recordings", "failed", None),
+    assert [(c["tool"], c["state"], c.get("found")) for c in cards] == [
+        ("search", "running", None),
+        ("search", "completed", 0),  # finished, found nothing
+        ("search", "running", None),
+        ("search", "failed", None),
     ]
     assert cards[0]["call_id"] == cards[1]["call_id"] != cards[2]["call_id"]
     sent = json.dumps(recorder.events, ensure_ascii=False)
@@ -198,7 +198,7 @@ def test_leaving_the_page_cancels_the_run_and_logs_it(monkeypatch):
 
     class Slow:
         def run(self, body, caller, progress, query_id, *, events, cancel):
-            events("tool", {"call_id": "c1", "label": "Searching recordings", "state": "running"})
+            events("tool", {"call_id": "c1", "tool": "search", "state": "running"})
             started.set()
             assert cancel.wait(5)  # the server noticed the browser left
             raise Cancelled([])
@@ -214,7 +214,7 @@ def test_leaving_the_page_cancels_the_run_and_logs_it(monkeypatch):
         return first
 
     first = asyncio.run(leave_after_first_event())
-    assert first["type"] == "tool" and first["seq"] == 0 and first["stream_version"] == "0.1"
+    assert first["type"] == "tool" and first["seq"] == 0 and first["stream_version"] == "1.0"
     for _ in range(100):
         if closed:
             break

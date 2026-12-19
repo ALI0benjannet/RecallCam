@@ -32,16 +32,28 @@ Both routes need `queries:create`.
 
 The answer is a stream of JSON lines (`application/x-ndjson`), defined in
 [`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py). Every
-line has `stream_version` (`"0.1"`), the `query_id` of the [stored question](Query_History.md)
-and `seq`, a number that goes up by one for each line.
+line has `stream_version` (`"1.0"`, agreed with Boutheina (R01) on 19 Dec 2026), the
+`query_id` of the [stored question](Query_History.md) and `seq`, which starts at 0 and goes
+up by one for each line. `stream_version` is separate from the 1.0 data contracts: it follows
+the interface and may change more often.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `progress` | `step` | `planning`, `searching`, `writing`, `looking_closer` or `correcting` |
-| `tool` | `call_id`, `label`, `state`, `found` | One lookup: `running`, then `completed` (with the number of clips `found`, possibly 0), `failed` or `cancelled`. Only a public label is sent, such as "Searching recordings"; never the arguments or results |
-| `text` | `version`, `delta`, `citations` | Checked text to add to answer `version` |
-| `reset` | `version` | Earlier text is withdrawn (the model called a tool or had to correct itself); later text belongs to this version |
-| `answer`, `rejection`, `error`, `cancelled` | as before | Exactly one final line. The outcome is saved before it is sent |
+| `progress` | `step`, `language` | `step` is one of `planning`, `searching`, `writing`, `looking_closer`, `correcting`. `language` (`en`, `fr`, `ar`) comes with `searching`, once the question is understood |
+| `tool` | `call_id`, `tool`, `state`, `found` | One lookup: `running`, then `completed`, `failed` or `cancelled`. `tool` is a stable key (`search`, `events`, `summary`, `moment`, `inspect`, `other`) that the page shows in the question's language. `found` (clips returned, possibly 0) is given only when `completed`. Never the arguments or results |
+| `text` | `version`, `delta`, `citations` | Checked text to add to answer `version`. `citations` are exactly the markers in `delta`, written `c1`, `c2`, … once each |
+| `reset` | `version` | Earlier text is withdrawn (the model called a tool or had to correct itself); later text belongs to this version, which is the previous one plus 1 |
+| `answer` | `answer`, `recordings` | Final. `answer` is the Answer 1.0 without the tool-call audit trace; `recordings` gives each recording's `title`, `camera_name`, `timezone` and `thumbnail_url` |
+| `rejection` | `rejection` | Final. A `QueryRejection` 1.0 |
+| `error` | `code`, `message` | Final. `code` is an `AnswerFailure` (`LLM_UNAVAILABLE`, `LLM_ERROR`, …), a `QueryErrorCode` or `EVIDENCE_DELETED` / `INTERNAL_ERROR`, so the page can react without reading `message` |
+| `cancelled` | `message` | Final. The question was stopped |
+
+Exactly one final line, and it comes last. The outcome is saved before it is sent. A line
+that does not match the contract is never sent: the server drops it, or ends with an
+`INTERNAL_ERROR` if it was the final line. `validate_stream(events)` in the contract checks a
+whole stream (seq from 0 without a gap, one `query_id`, one final line last, text of the
+current version, tool cards that end once); the
+[example stream](../tests/contracts/fixtures/stream.jsonl) passes it.
 
 **When text is shown.** The model's words are kept on the server until a sentence ends (the last one when the model finishes its message).
 The sentence is sent only if [R11](Grounded_Answers.md) accepts it: it cites clips

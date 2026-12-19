@@ -9,14 +9,13 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
 from typing import Self
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from recallcam_backend.query.agent import AgentStep, AnswerAgent, Cancelled, EventSink
+from recallcam_backend.query.agent import AnswerAgent, Cancelled, EventSink
 from recallcam_backend.query.authorization import AccessDenied, Caller, Catalogue, build_scope
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable
@@ -34,6 +33,7 @@ from recallcam_shared.contracts.query import (
     QueryRejection,
     QueryTimeRange,
 )
+from recallcam_shared.contracts.stream import Step
 
 PRODUCER_VERSION = "r12-investigation/0.1"
 MAX_QUESTION_CHARS = 1000
@@ -61,16 +61,6 @@ _REASONS = {
     QueryErrorCode.UNKNOWN_CAMERA: _NO_CAMERA,
     QueryErrorCode.NO_AUTHORIZED_SCOPE: _NO_CAMERA,
 }
-
-
-class Step(StrEnum):
-    """What the interface may show while the user waits."""
-
-    PLANNING = "planning"
-    SEARCHING = "searching"
-    WRITING = AgentStep.WRITING.value
-    LOOKING_CLOSER = AgentStep.LOOKING_CLOSER.value
-    CORRECTING = AgentStep.CORRECTING.value
 
 
 class InvestigationRequest(BaseModel):
@@ -118,7 +108,7 @@ class Investigator:
         self,
         request: InvestigationRequest,
         caller: Caller,
-        progress: Callable[[Step], None] = lambda step: None,
+        progress: Callable[..., None] = lambda step, language=None: None,
         query_id: UUID | None = None,
         events: EventSink = lambda kind, fields: None,
         cancel: threading.Event | None = None,
@@ -156,7 +146,7 @@ class Investigator:
 
         if cancel is not None and cancel.is_set():
             raise Cancelled([])
-        progress(Step.SEARCHING)
+        progress(Step.SEARCHING, plan.language)  # the page translates tool cards with it
         query_id = query_id or uuid4()
         toolkit = Toolkit(
             query_id=query_id,
