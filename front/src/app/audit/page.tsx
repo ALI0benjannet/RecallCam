@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, FileClock, Search, ShieldCheck, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
@@ -178,8 +179,11 @@ export default function AuditPage() {
         )}
       </div>
       <p className="mt-5 text-xs leading-6 text-muted-foreground">
-        Query and returned-evidence auditing will be added with the investigation workflow. This
-        view currently shows implemented application actions.
+        Questions, their reasons and the clips they returned are in{" "}
+        <Link href="/history" className="font-semibold text-primary hover:underline">
+          Question history
+        </Link>
+        . Choose “Everyone” there.
       </p>
     </>
   );

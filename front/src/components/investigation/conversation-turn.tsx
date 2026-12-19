@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Check, LoaderCircle, Minus, X } from "lucide-react";
 import { cn } from "cn";
+import { VerdictButtons, type Review } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
 import {
   allClips,
@@ -9,7 +11,9 @@ import {
   formatClock,
   stepLabels,
   type Answer,
+  type Draft,
   type Outcome,
+  type ToolCard,
   type Turn,
 } from "@/lib/investigation";
 
@@ -68,13 +72,94 @@ function AnswerText({
   );
 }
 
+const toolIcons = {
+  running: <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />,
+  completed: <Check className="size-3" />,
+  failed: <X className="size-3" />,
+  cancelled: <Minus className="size-3" />,
+};
+const toolStates = {
+  running: "in progress",
+  completed: "done",
+  failed: "failed",
+  cancelled: "stopped",
+};
+
+/** What the server looked up. Labels are public; arguments and results stay on the server. */
+function ToolCards({ tools }: { tools: ToolCard[] }) {
+  if (!tools.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label="Lookups">
+      {tools.map((tool) => (
+        <li
+          key={tool.call_id}
+          className={cn(
+            "tool-pill",
+            tool.state === "running" && "bg-sage text-sage-foreground",
+            tool.state === "failed" && "text-destructive",
+          )}
+        >
+          {toolIcons[tool.state]}
+          <span>{tool.label}</span>
+          <span className="sr-only">, {toolStates[tool.state]}</span>
+          {tool.state === "completed" && (
+            <span className="tabular-nums text-muted-foreground/80">
+              · {tool.found ? `${tool.found} ${tool.found === 1 ? "clip" : "clips"}` : "no match"}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Checked text received so far. Markers show their number; they play once the answer ends. */
+function DraftText({ draft, incomplete }: { draft: Draft; incomplete: boolean }) {
+  const ids = [...new Set([...draft.text.matchAll(/\[(c\d+)\]/g)].map((match) => match[1]))];
+  return (
+    <div
+      dir="auto"
+      aria-busy={!incomplete}
+      className={cn(
+        "max-w-[68ch] space-y-3 text-sm leading-7",
+        incomplete && "text-muted-foreground",
+      )}
+    >
+      {draft.text
+        .split(/\n+/)
+        .filter((line) => line.trim())
+        .map((line, index) => (
+          <p key={index} dir="auto">
+            {line.split(/(\[c\d+\])/).map((part, position) => {
+              const id = /^\[(c\d+)\]$/.exec(part)?.[1];
+              if (!id) return part;
+              return (
+                <span
+                  key={position}
+                  className="mx-0.5 inline-grid h-6 min-w-6 place-items-center rounded-md bg-muted px-1.5 align-baseline text-xs font-semibold tabular-nums text-muted-foreground"
+                >
+                  {ids.indexOf(id) + 1}
+                </span>
+              );
+            })}
+          </p>
+        ))}
+      {incomplete && (
+        <p className="text-xs leading-5">Incomplete answer: it was not finished and checked.</p>
+      )}
+    </div>
+  );
+}
+
 function Unanswered({ outcome, onRetry }: { outcome: Outcome; onRetry?: () => void }) {
   const text =
     outcome.type === "rejection"
       ? outcome.rejection.message
       : outcome.type === "error"
         ? outcome.message
-        : "You stopped this question.";
+        : outcome.type === "stopped"
+          ? (outcome.message ?? "You stopped this question.")
+          : "";
   return (
     <div>
       <p
@@ -102,14 +187,18 @@ export function ConversationTurn({
   onClip,
   onShowEvidence,
   onRetry,
+  review,
+  evidenceRemoved,
 }: {
   turn: Turn;
   active: boolean;
   selectedClip: string | null;
   onClip: (clipId: string) => void;
-  onShowEvidence: () => void;
-  /** Absent for the sample. */
+  onShowEvidence?: () => void;
+  /** Only for questions asked on this page. */
   onRetry?: () => void;
+  review?: Review;
+  evidenceRemoved?: boolean;
 }) {
   const element = useRef<HTMLElement>(null);
   const { outcome } = turn;
@@ -119,6 +208,7 @@ export function ConversationTurn({
     if (live) element.current?.scrollIntoView({ block: "nearest" });
   }, [outcome, live]);
   const answer = outcome?.type === "answer" ? outcome.answer : null;
+  const draft = turn.draft?.text ? turn.draft : null;
   return (
     <article ref={element} className="space-y-4 px-5 py-6 sm:px-6">
       <h3
@@ -127,13 +217,20 @@ export function ConversationTurn({
       >
         {turn.question}
       </h3>
-      <div aria-live="polite">
+      <div className="space-y-4">
+        <ToolCards tools={turn.tools ?? []} />
+        {/* The final answer replaces the streamed text; unfinished text stays marked. */}
+        {draft && (!outcome || outcome.type === "stopped" || outcome.type === "error") && (
+          <DraftText draft={draft} incomplete={!!outcome} />
+        )}
         {!outcome && (
-          <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
+          <p aria-live="polite" className="flex items-center gap-2.5 text-sm text-muted-foreground">
             <span className="status-dot animate-pulse text-primary motion-reduce:animate-none" />
             {turn.step ? stepLabels[turn.step] : "Sending the question"}…
           </p>
         )}
+      </div>
+      <div aria-live="polite">
         {outcome?.type === "answer" && answer && (
           <>
             <AnswerText
@@ -144,7 +241,13 @@ export function ConversationTurn({
               selectedClip={selectedClip}
               onClip={onClip}
             />
-            {notes[answer.status] && (
+            {evidenceRemoved && (
+              <p className="max-w-[68ch] text-sm leading-7 text-muted-foreground">
+                A recording behind this answer was deleted. The answer and the descriptions of its
+                clips were removed with it.
+              </p>
+            )}
+            {!evidenceRemoved && notes[answer.status] && (
               <p className="mt-2 max-w-[68ch] text-xs leading-5 text-muted-foreground">
                 {notes[answer.status]}
               </p>
@@ -153,6 +256,14 @@ export function ConversationTurn({
               <p className="mt-2 text-xs tabular-nums text-muted-foreground">
                 Confidence {Math.round(answer.confidence * 100)}%
               </p>
+            )}
+            {review && (
+              <VerdictButtons
+                className="mt-4"
+                label="Was this answer right?"
+                target="answer"
+                review={review}
+              />
             )}
             {!active && allClips(answer).length > 0 && (
               <button type="button" className="subtle-link mt-3" onClick={onShowEvidence}>

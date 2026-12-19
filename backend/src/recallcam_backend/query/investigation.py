@@ -5,6 +5,7 @@ It connects R02, R04, R05, R08, R09 and R11. Everything it needs from the index 
 reports the workflow as unavailable instead of answering from nothing.
 """
 
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from recallcam_backend.query.agent import AgentStep, AnswerAgent
+from recallcam_backend.query.agent import AgentStep, AnswerAgent, Cancelled, EventSink
 from recallcam_backend.query.authorization import AccessDenied, Caller, Catalogue, build_scope
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable
@@ -78,16 +79,15 @@ class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    purpose: str = Field(min_length=3, max_length=300)  # why this search is needed (P5)
     camera_ids: list[UUID] = Field(default_factory=list, max_length=100)  # empty: all
     t_start_abs: AwareDatetime | None = None
     t_end_abs: AwareDatetime | None = None
 
-    @field_validator("question")
+    @field_validator("question", "purpose", mode="before")
     @classmethod
-    def not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Write a question.")
-        return value.strip()
+    def trimmed(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def complete_period(self) -> Self:
@@ -119,8 +119,15 @@ class Investigator:
         request: InvestigationRequest,
         caller: Caller,
         progress: Callable[[Step], None] = lambda step: None,
+        query_id: UUID | None = None,
+        events: EventSink = lambda kind, fields: None,
+        cancel: threading.Event | None = None,
     ) -> Answer | QueryRejection:
-        """LLMError from the planner reaches the caller; the agent turns its own into a status."""
+        """LLMError from the planner reaches the caller; the agent turns its own into a status.
+
+        `events` receives tool cards and checked answer text. Setting `cancel` stops the
+        work: `agent.Cancelled` is raised before any further tool or model call.
+        """
         progress(Step.PLANNING)
         known = self.cameras()
         # The planner only sees the chosen cameras, so it cannot pick another one.
@@ -147,8 +154,10 @@ class Investigator:
                 return _reject(plan, QueryErrorCode.UNRESOLVED_TIME, _OUTSIDE_PERIOD)
             plan = plan.model_copy(update={"time_range": limited})
 
+        if cancel is not None and cancel.is_set():
+            raise Cancelled([])
         progress(Step.SEARCHING)
-        query_id = uuid4()
+        query_id = query_id or uuid4()
         toolkit = Toolkit(
             query_id=query_id,
             plan=plan,
@@ -181,6 +190,8 @@ class Investigator:
             cameras={cid: info.name for cid, info in known.items()},
             timezone=self.default_timezone,
             progress=lambda step: progress(Step(step.value)),
+            events=events,
+            cancel=cancel,
         )
 
     def _period(

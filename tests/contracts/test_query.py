@@ -1,4 +1,4 @@
-"""R01 draft query contract checks; synthetic fixtures only, no planner or index runs."""
+"""R01 query contract 1.0 checks; synthetic fixtures only, no planner or index runs."""
 
 import json
 from copy import deepcopy
@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from recallcam_shared.contracts.answer import Answer
 from recallcam_shared.contracts.query import (
     GroundedMoment,
     QueryPlan,
@@ -28,6 +29,7 @@ def load(name: str) -> dict:
         (QueryRejection, "query_rejection"),
         (RankedResults, "ranked_results"),
         (GroundedMoment, "grounded_moment"),
+        (Answer, "answer"),
     ],
 )
 def test_fixture_round_trip(model, name):
@@ -151,3 +153,54 @@ def test_candidates_sorted_by_score():
 def test_invalid_moment(change):
     with pytest.raises(ValidationError):
         GroundedMoment.model_validate(load("grounded_moment") | change)
+
+
+# --- answer (frozen with Ons, R08/R11) ----------------------------------------
+
+
+def _answer():
+    return deepcopy(load("answer"))
+
+
+def test_every_query_record_is_version_one():
+    for name in ("query_plan", "query_rejection", "ranked_results", "grounded_moment", "answer"):
+        assert load(name)["schema_version"] == "1.0"
+    with pytest.raises(ValidationError):
+        Answer.model_validate(_answer() | {"schema_version": "0.1"})
+
+
+def test_citation_keeps_its_r05_candidate():
+    answer = Answer.model_validate(_answer())
+    ranked = RankedResults.model_validate(load("ranked_results"))
+    assert answer.citations[0].candidate_id == ranked.candidates[0].candidate_id
+    data = _answer()
+    del data["citations"][0]["candidate_id"]  # found without R05, e.g. a summary
+    assert Answer.model_validate(data).citations[0].candidate_id is None
+
+
+@pytest.mark.parametrize(
+    ("change", "valid"),
+    [
+        (dict(count=None), False),  # an answered count needs its number
+        (dict(status="NOT_FOUND", text="Rien.", citations=[], count=3), False),
+        (dict(status="NOT_FOUND", text="Rien.", citations=[], count=0), True),
+        (dict(status="NOT_FOUND", text="Rien.", citations=[], count=None), True),
+        (dict(status="FAILED", text="Erreur.", citations=[], failure="LLM_ERROR"), True),
+    ],
+)
+def test_counting_answer_count(change, valid):
+    data = _answer() | change
+    if valid:
+        assert Answer.model_validate(data).count == change.get("count", 1)
+    else:
+        with pytest.raises(ValidationError):
+            Answer.model_validate(data)
+
+
+def test_count_only_for_counting_plans():
+    data = _answer()
+    data["plan"] |= dict(question_type="Q1", aggregation="none")
+    with pytest.raises(ValidationError, match="count is only for counting plans"):
+        Answer.model_validate(data)
+    data["count"] = None
+    assert Answer.model_validate(data).count is None

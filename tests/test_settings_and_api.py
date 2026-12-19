@@ -41,7 +41,7 @@ def test_api_is_live_without_claiming_query_implementation():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             assert (await client.get("/health/live")).json()["status"] == "ok"
-            body = {"question": "When did someone enter?"}
+            body = {"question": "When did someone enter?", "purpose": "Test"}
             assert (await client.post("/api/queries", json=body)).status_code == 401
             result = await client.post(
                 "/api/queries", json=body, headers={"Authorization": f"Bearer {token}"}

@@ -10,16 +10,18 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from chat_model import chat_model
 from pydantic import ValidationError
 from test_agent_tools import CALLER, Captions, ScriptedLLM, catalogue
 from test_hybrid_retrieval import CAM, OTHER_CAM, T0, TZ, VIDEO, build_search
 
 from recallcam_backend.main import create_app
-from recallcam_backend.query.agent import AnswerAgent
+from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.query.planner import CameraInfo, QueryPlanner
 from recallcam_backend.query.ranking import Ranker
 from recallcam_backend.security import TokenService
+from recallcam_backend.services import query_history as history
 from recallcam_shared.contracts.answer import Answer, AnswerStatus
 from recallcam_shared.contracts.query import QueryErrorCode, QueryRejection
 from recallcam_shared.database.models import User
@@ -32,6 +34,10 @@ CAMERAS = {
 }
 QUESTION = "When did a person with a red backpack enter?"
 TEXT = "A person with a red backpack enters at 10:00:00 [c1]."
+
+
+def AnswerAgent(llm, **options):  # noqa: N802 - the SDK agent, driven by a scripted chat fake
+    return SdkAnswerAgent(chat_model(llm), **options)
 
 
 class PlannerLLM:
@@ -62,7 +68,7 @@ def investigator(planner=None, llm=None, **changes):
 
 def ask(service, question=QUESTION, **limits):
     steps = []
-    request = InvestigationRequest(question=question, **limits)
+    request = InvestigationRequest(question=question, purpose="Test", **limits)
     return service.run(request, CALLER, steps.append), steps
 
 
@@ -141,17 +147,22 @@ def test_sensitive_question_never_reaches_a_model():
         {"question": "q", "t_start_abs": T0},
         {"question": "q", "t_start_abs": T0, "t_end_abs": T0},
         {"question": "q", "role": "administrator"},
+        {"question": "q", "purpose": " "},
     ],
 )
 def test_invalid_requests_are_refused(body):
     with pytest.raises(ValidationError):
-        InvestigationRequest(**body)
+        InvestigationRequest(**({"purpose": "Test"} | body))
 
 
 # --- HTTP ------------------------------------------------------------------
 
 
 def call(service, method="POST", path="/api/queries", body=None, rows=()):
+    """HTTP only. Durable records are tested with PostgreSQL in test_query_history.py."""
+    if body:
+        body = {"purpose": "Test"} | body
+
     async def run():
         key = "test-only-key-for-the-investigation-stream"
         app = create_app(Settings(_env_file=None, jwt_signing_key=key))
@@ -190,6 +201,12 @@ def test_stream_sends_steps_then_the_answer_with_recording_names():
     assert sent[-1]["type"] == "answer" and sent[-1]["answer"]["text"] == TEXT
     assert sent[-1]["recordings"][str(VIDEO)]["camera_name"] == "Entrance"
     assert "tool_calls" not in sent[-1]["answer"]
+
+
+@pytest.fixture(autouse=True)
+def no_records(monkeypatch):
+    monkeypatch.setattr(history, "open_question", lambda *_: uuid4())
+    monkeypatch.setattr(history, "close_question", lambda *_: None)
 
 
 @pytest.mark.parametrize(

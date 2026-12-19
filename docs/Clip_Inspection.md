@@ -16,7 +16,7 @@ worker captioning. R10 runs in the backend's online query workflow and reuses th
 
 [`VLMClipInspector`](../backend/src/recallcam_backend/query/inspection.py) implements
 the existing [`ClipInspector`](../backend/src/recallcam_backend/query/tools/ports.py)
-port without changing the frozen processing contracts or the draft answer contract.
+port without changing the frozen processing contracts or the answer contract (1.0).
 It does not search footage, authorize a user or generate a final answer.
 
 ## Inputs and checks

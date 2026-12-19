@@ -310,6 +310,7 @@ class Toolkit:
                     score=moment.score,
                     found_by=clip.found_by,
                     caption=clip.caption,
+                    candidate_id=moment.candidate_id,
                 )
             )
         visible = self._visible(items, self.plan)

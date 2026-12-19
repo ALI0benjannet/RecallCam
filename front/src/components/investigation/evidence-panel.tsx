@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
-import { Film } from "lucide-react";
+import { Download, Film } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 import { notifyError } from "@/components/feedback";
 import { EvidenceTimeline } from "@/components/investigation/evidence-timeline";
+import { VerdictButtons, type Review } from "@/components/investigation/review";
 import {
   RecordingPlayer,
   type RecordingPlaybackState,
@@ -17,6 +19,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import {
   allClips,
   citationNumbers,
+  exportEvidence,
   formatClock,
   formatDay,
   type Answer,
@@ -35,24 +38,30 @@ function ClipCard({
   recording,
   timeZone,
   selected,
+  deleted,
   onSelect,
+  review,
 }: {
   clip: EvidenceClip;
   number?: number;
   recording?: Recording;
   timeZone: string;
   selected: boolean;
+  deleted: boolean;
   onSelect: () => void;
+  review?: Review;
 }) {
   return (
     <li>
       <button
         type="button"
         aria-pressed={selected}
+        disabled={deleted}
         onClick={onSelect}
         className={cn(
           "flex w-full gap-3.5 rounded-lg p-2.5 text-left transition-colors duration-150",
           selected ? "bg-sage" : "hover:bg-muted",
+          deleted && "pointer-events-none opacity-70",
         )}
       >
         <span className="relative grid h-[54px] w-24 shrink-0 place-items-center overflow-hidden rounded-md bg-sidebar text-sidebar-muted">
@@ -71,7 +80,7 @@ function ClipCard({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span className="truncate text-[13px] font-semibold">
-              {recording?.camera_name ?? "Unnamed camera"}
+              {recording?.camera_name ?? (deleted ? "Deleted recording" : "Unnamed camera")}
             </span>
             <span className="text-xs tabular-nums text-muted-foreground">
               {formatClock(clip.t_start_abs, timeZone)}–{formatClock(clip.t_end_abs, timeZone)}
@@ -89,6 +98,15 @@ function ClipCard({
           )}
         </span>
       </button>
+      {/* The verdict is asked once the clip is open, not before it was watched. */}
+      {selected && review && (
+        <VerdictButtons
+          className="px-2.5 pb-1 pt-2.5"
+          label="Is this the right clip?"
+          target={clip.id}
+          review={review}
+        />
+      )}
     </li>
   );
 }
@@ -101,12 +119,14 @@ function ClipPlayer({
   recording,
   sample,
   empty,
+  deleted,
 }: {
   clip: EvidenceClip | null;
   request: number;
   recording?: Recording;
   sample: boolean;
   empty: boolean;
+  deleted: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<RecordingPlayerHandle>(null);
@@ -182,9 +202,11 @@ function ClipPlayer({
           <p className="grid aspect-video place-items-center px-6 text-center text-sm text-sidebar-muted">
             {empty
               ? "No clip to play yet."
-              : clip && !error
-                ? "Opening the recording…"
-                : "Choose a clip to play it from its start."}
+              : deleted
+                ? "These recordings were deleted."
+                : clip && !error
+                  ? "Opening the recording…"
+                  : "Choose a clip to play it from its start."}
           </p>
         )}
       </div>
@@ -209,12 +231,41 @@ function ClipPlayer({
   );
 }
 
+function ExportButton({ queryId }: { queryId: string }) {
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      await exportEvidence(queryId);
+      toast.success("Evidence exported. The export was added to the audit log.");
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      onClick={() => void run()}
+      title="Download the cited clips and a report"
+    >
+      <Download className="size-3.5" />
+      {busy ? "Cutting clips…" : "Export"}
+    </Button>
+  );
+}
+
 export function EvidencePanel({
   turnId,
   answer,
   recordings,
   selection,
   sample,
+  stored = false,
+  review,
   onClip,
 }: {
   turnId: string | null;
@@ -222,8 +273,13 @@ export function EvidencePanel({
   recordings: Record<string, Recording>;
   selection: ClipSelection | null;
   sample: boolean;
+  /** Read from the history: a recording without a name was deleted since. */
+  stored?: boolean;
+  review?: Review;
   onClip: (clipId: string) => void;
 }) {
+  const { user } = useAuth();
+  const isDeleted = (videoId: string) => stored && !recordings[videoId];
   const clips = answer ? allClips(answer) : [];
   const clip =
     (selection?.turnId === turnId && clips.find((item) => item.id === selection?.clipId)) || null;
@@ -241,17 +297,25 @@ export function EvidencePanel({
     : [];
   return (
     <section aria-labelledby="evidence-title" className="panel min-w-0">
-      <div className="border-b px-5 py-4">
-        <h2 id="evidence-title" className="panel-title">
-          Evidence
-        </h2>
-        <p className="panel-description">
-          {clips.length
-            ? `${formatDay(clips[0].t_start_abs, zoneOf(clips[0]))}, ${zoneOf(clips[0])} time`
-            : answer
-              ? "No clip was found for this answer"
-              : "The clips behind an answer appear here"}
-        </p>
+      <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
+        <div className="min-w-0">
+          <h2 id="evidence-title" className="panel-title">
+            Evidence
+          </h2>
+          <p className="panel-description">
+            {clips.length
+              ? `${formatDay(clips[0].t_start_abs, zoneOf(clips[0]))}, ${zoneOf(clips[0])} time`
+              : answer
+                ? "No clip was found for this answer"
+                : "The clips behind an answer appear here"}
+          </p>
+        </div>
+        {review &&
+          clips.length > 0 &&
+          !clips.some((item) => isDeleted(item.video_id)) &&
+          user?.permissions.includes("evidence:export") && (
+            <ExportButton key={review.queryId} queryId={review.queryId} />
+          )}
       </div>
       <ClipPlayer
         key={sample ? "sample" : "live"}
@@ -260,6 +324,7 @@ export function EvidencePanel({
         recording={clip ? recordings[clip.video_id] : undefined}
         sample={sample}
         empty={!clips.length}
+        deleted={clips.every((item) => isDeleted(item.video_id))}
       />
       {answer && clips.length > 0 && (
         <>
@@ -276,7 +341,9 @@ export function EvidencePanel({
                       recording={recordings[item.video_id]}
                       timeZone={zoneOf(item)}
                       selected={clip?.id === item.id}
+                      deleted={isDeleted(item.video_id)}
                       onSelect={() => onClip(item.id)}
+                      review={review}
                     />
                   ))}
                 </ul>
@@ -294,6 +361,7 @@ export function EvidencePanel({
             recordings={recordings}
             selectedClip={clip?.id ?? null}
             onClip={onClip}
+            isDeleted={isDeleted}
           />
         </>
       )}

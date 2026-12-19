@@ -184,6 +184,22 @@ def review(text: str, facts: Facts) -> Review:
     return Review([*uncited, *problems, *whole], supported)
 
 
+def segment_ok(text: str, facts: Facts) -> bool:
+    """A piece of a streamed answer may be shown before the answer is complete.
+
+    Every sentence must cite clips and pass the per-sentence checks, in the asked language.
+    Checks on the whole answer (the stated count) still run on the final text.
+    """
+    sentences = _sentences(text)
+    if not sentences:
+        return False
+    for sentence in sentences:
+        cited = list(dict.fromkeys(CITATION_MARKER.findall(sentence.body)))
+        if not cited or _sentence_problems(sentence.body, cited, facts):
+            return False
+    return _in_language(normalize(CITATION_MARKER.sub(" ", text)), facts.plan.language)
+
+
 def _sentences(text: str) -> list[_Sentence]:
     found = []
     for number, line in enumerate(text.splitlines()):

@@ -2,14 +2,12 @@
 
 Owner: Ons (R12). The `/chat` page sends a question, shows the progress, then displays one checked answer with clips that the player can jump to.
 
-## Agreed streaming extension
+## Streaming
 
-18 December 2026: [Agent runtime and streaming](Agent_Runtime_and_Streaming.md)
-defines the agreed target: OpenAI Agents SDK orchestration in R08, progressively
-streamed checked answer text, tool activity bubbles/cards and a working indicator.
-Extend this existing chat with Ons's R08/R09/R11 changes and coordinate the stream
-contract with Boutheina (R01). **This extension is not implemented yet.** The route,
-events and checks below describe current behavior.
+19 December 2026: the chat follows [Agent runtime and streaming](Agent_Runtime_and_Streaming.md).
+While the agent works, the page shows a card for each lookup, then the answer
+sentence by sentence as R11 accepts it, then the final checked answer. The stream
+events are a **draft (0.1) still to be agreed with Boutheina (R01)**.
 
 **Today the page says that questions are unavailable.** No index is published, so nothing live can be searched. A clearly labelled sample shows the page with invented records.
 
@@ -28,18 +26,32 @@ Both routes need `queries:create`.
 | Route | Result |
 | --- | --- |
 | `GET /api/queries/status` | `{available, message}` |
-| `POST /api/queries` | Body: `question`, and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
+| `POST /api/queries` | Body: `question`, `purpose` (the reason for the search, 3 to 300 characters, required by [R13](Query_History.md)), and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
 
-The answer is a stream of JSON lines (`application/x-ndjson`):
+### Stream
 
-1. `{"type": "progress", "step": …}` with `planning`, `searching`, `writing`, `looking_closer` or `correcting`.
-2. One final line: `answer` (with names, timezone and private thumbnail of each recording), `rejection` or `error`.
+The answer is a stream of JSON lines (`application/x-ndjson`), defined in
+[`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py). Every
+line has `stream_version` (`"0.1"`), the `query_id` of the [stored question](Query_History.md)
+and `seq`, a number that goes up by one for each line.
 
-**Current behavior:** draft text is never streamed; the answer appears after full R11
-validation. The agreed extension buffers/checks small meaningful answer segments and
-streams accepted text before generation finishes, followed by final validation and
-reset/replacement if needed. See the [evidence-preserving streaming rules](Agent_Runtime_and_Streaming.md#stream-text-while-preserving-evidence-checks).
-Raw tool arguments and private reasoning remain on the server.
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `progress` | `step` | `planning`, `searching`, `writing`, `looking_closer` or `correcting` |
+| `tool` | `call_id`, `label`, `state`, `found` | One lookup: `running`, then `completed` (with the number of clips `found`, possibly 0), `failed` or `cancelled`. Only a public label is sent, such as "Searching recordings"; never the arguments or results |
+| `text` | `version`, `delta`, `citations` | Checked text to add to answer `version` |
+| `reset` | `version` | Earlier text is withdrawn (the model called a tool or had to correct itself); later text belongs to this version |
+| `answer`, `rejection`, `error`, `cancelled` | as before | Exactly one final line. The outcome is saved before it is sent |
+
+**When text is shown.** The model's words are kept on the server until a sentence ends.
+The sentence is sent only if [R11](Grounded_Answers.md) accepts it: it cites clips
+that exist, its numbers and times match the evidence, and it is in the question's
+language. A sentence that fails waits for more text and is never shown. Text written
+before a tool call is withdrawn with `reset`. The full answer is still checked at the
+end, and the final `answer` line replaces the streamed text.
+
+**Client.** The page ignores lines from another question, repeated or late lines, and
+anything after the final line. It reads lines split across network chunks.
 
 ## Limits chosen by the user
 
@@ -56,9 +68,13 @@ Raw tool arguments and private reasoning remain on the server.
 - Thumbnails show the recording, not the exact moment. The page says so. Without a thumbnail, an icon is shown.
 - The period uses the camera's timezone. If cameras have different timezones, choose one camera first.
 - Arabic questions and answers are shown right to left.
-- **Current Stop:** stops waiting; the server can continue the question. The agreed
-  extension must cancel request-owned SDK work, prevent later calls and clean up;
-  upstream inference cancellation remains provider-dependent.
+- **Stop** closes the stream. The server notices within half a second, stops the SDK
+  run, starts no other tool or model call, and saves the question as `CANCELLED` with
+  the tools that ran. Streamed text stays on the page, marked "Incomplete answer". A
+  request already sent to the model server may still finish there; that depends on the
+  server.
+- Each lookup shows a small card: a spinner while it runs, then a tick with the number
+  of clips ("no match" for 0), a cross if it failed, or a dash if stopped.
 
 ## To connect it to live data
 
@@ -69,12 +85,14 @@ Set `app.state.investigator` in [`main.py`](../backend/src/recallcam_backend/mai
 | Published revisions (`catalogue`) | P15, Mohamed Elgheith |
 | Search (`ranker`) | P08/P09 (Ali), P10/P13 (Gheith Mahmoud) |
 | Captions and clip inspection | P11 and R10, Mohamed Elgheith |
-| Served language model | `LLM_MODEL_ID` |
+| Served language model | `LLM_MODEL_ID`, with `agent=AnswerAgent(model, model_settings=settings)` where `model, settings = answer_model(app_settings)` |
 
 ## Status
 
 - 17 December 2026 · [R12 tests](../tests/test_investigation.py) passed with synthetic evidence and scripted models.
 - 17 December 2026 · Typecheck and production build passed. The page was used in a browser (1440 px and 375 px) against the real API with a temporary PostgreSQL database, scripted models and a generated test video: progress, citation jumps, timeline, period, Arabic, refusal, model failure, stop, unavailable state and sample.
+- 19 December 2026 · [Streaming tests](../tests/test_answer_streaming.py): the first checked sentence reaches the client while the model is still writing (the scripted model is held back), wrong sentences are never sent, a correction resets the text, tool cards follow several calls with no-match and failure, Stop prevents later calls, and leaving the page cancels the run and saves it. Typecheck and production build passed.
+- 19 December 2026 · Browser check against the real API, a temporary PostgreSQL database and a scripted model that writes word by word: tool card, text appearing sentence by sentence, final answer with playable citations, and Stop with "Incomplete answer".
 - No real model, index, surveillance footage or object storage was used.
 - One camera or all cameras can be chosen. The API accepts a list.
-- Each question is independent. The conversation is lost when the page is left. History, feedback and export belong to R13.
+- Each question is independent and needs a reason. The page is cleared when it is left; past questions are in the [question history](Query_History.md).

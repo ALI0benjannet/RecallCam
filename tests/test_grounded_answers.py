@@ -9,12 +9,14 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from chat_model import chat_model
 from test_agent_tools import ScriptedLLM, Summaries, ranged, summary, toolkit
 from test_answer_agent import FixtureSearch
 from test_hybrid_retrieval import CAM, REV, T0, VIDEO
 from test_indexing_outbox import make_job
 
-from recallcam_backend.query.agent import MESSAGES, AgentLimits, AnswerAgent
+from recallcam_backend.query.agent import MESSAGES, AgentLimits
+from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.calibration import (
     Calibration,
     LabelledAnswer,
@@ -35,6 +37,10 @@ from recallcam_shared.inference.llm import LLMError, LLMErrorCode
 TUNIS = ZoneInfo("Africa/Tunis")
 QUERY = UUID(int=7)
 START = datetime(2026, 12, 17, 13, 23, 15, tzinfo=UTC)  # 14:23:15 in Tunis
+
+
+def AnswerAgent(llm, **options):  # noqa: N802 - the SDK agent, driven by a scripted chat fake
+    return SdkAnswerAgent(chat_model(llm), **options)
 
 
 def clip(number=1, offset=0, caption="Two people talk near the desk.", **changes):
@@ -232,7 +238,7 @@ def ranked(plan, count=None, score=0.03):
         producer_version="test/0.1",
         candidate_id=uuid4(),
         rank=1,
-        **clip(score=score).model_dump(exclude={"id", "found_by", "caption"}),
+        **clip(score=score).model_dump(exclude={"id", "found_by", "caption", "candidate_id"}),
         found_by=[dict(retriever="bm25", rank=1, score=1.0)],
     )
     return RankedResults.model_validate(
@@ -299,12 +305,19 @@ def test_zero_count_abstains_without_a_model_call():
     answer = ask(llm, make_plan("fr", "Q2"), count=0)
     assert answer.status == AnswerStatus.NOT_FOUND and llm.seen == []
     assert answer.text == MESSAGES[AnswerStatus.NOT_FOUND]["fr"]
+    assert answer.count == 0
 
 
 def test_known_count_cannot_be_answered_not_found():
     llm = ScriptedLLM("NOT_FOUND", "There were 4 entries [c1].")
-    assert ask(llm, make_plan(kind="Q2"), count=4).status == AnswerStatus.ANSWERED
+    answer = ask(llm, make_plan(kind="Q2"), count=4)
+    assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 4)
     assert "count is 4" in llm.seen[1][-1].content
+    assert answer.citations[0].candidate_id is not None  # linked to its R05 result
+
+
+def test_only_counting_answers_carry_a_count():
+    assert ask(ScriptedLLM("Two people talk [c1].")).count is None
 
 
 def test_empty_reply_is_not_an_answer():
