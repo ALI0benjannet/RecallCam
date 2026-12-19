@@ -43,7 +43,7 @@ and `seq`, a number that goes up by one for each line.
 | `reset` | `version` | Earlier text is withdrawn (the model called a tool or had to correct itself); later text belongs to this version |
 | `answer`, `rejection`, `error`, `cancelled` | as before | Exactly one final line. The outcome is saved before it is sent |
 
-**When text is shown.** The model's words are kept on the server until a sentence ends.
+**When text is shown.** The model's words are kept on the server until a sentence ends (the last one when the model finishes its message).
 The sentence is sent only if [R11](Grounded_Answers.md) accepts it: it cites clips
 that exist, its numbers and times match the evidence, and it is in the question's
 language. A sentence that fails waits for more text and is never shown. Text written
