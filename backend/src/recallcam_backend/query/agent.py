@@ -460,6 +460,10 @@ class AnswerAgent:
             run.model = run.model or _model_name(self.model)
             if event.data.type == "response.output_text.delta":
                 run.segments.feed(event.data.delta)
+            elif event.data.type == "response.completed" and not any(
+                getattr(item, "type", "") == "function_call" for item in event.data.response.output
+            ):
+                run.segments.flush()  # the last sentence has no space after it
         elif event.type == "run_item_stream_event" and event.name == "tool_called":
             run.segments.discard()  # text written before a tool call is not the answer
             name = getattr(event.item.raw_item, "name", "")
@@ -626,7 +630,14 @@ class _Segments:
         ends = list(_SEGMENT_END.finditer(self.pending))
         if not ends:
             return
-        piece = self.pending[: ends[-1].end()]
+        self._show(self.pending[: ends[-1].end()])
+
+    def flush(self) -> None:
+        """The model finished its message: check what is left, as one piece."""
+        if self.pending.strip():
+            self._show(self.pending)
+
+    def _show(self, piece: str) -> None:
         if not segment_ok(tidy(piece), self.run.facts()):
             return
         self.pending = self.pending[len(piece) :]

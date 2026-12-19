@@ -87,7 +87,7 @@ def test_unsupported_sentence_is_never_shown_and_the_correction_replaces_the_tex
     assert all("5" not in e["delta"] for e in recorder.of("text"))
     assert recorder.text(version=1) == FIRST  # checked, then withdrawn by the correction
     assert recorder.of("reset") == [{"type": "reset", "version": 2}]
-    assert recorder.text(version=2) == FIRST
+    assert recorder.text(version=2) == FIRST + SECOND  # the last sentence too, once complete
     assert answer.status == AnswerStatus.ANSWERED and answer.text == FIRST + SECOND
 
 
@@ -109,7 +109,7 @@ def test_text_written_before_a_tool_call_is_withdrawn():
     answer, recorder = run(chat_model(Writer()), [FixtureSearch()])
     kinds = [e["type"] for e in recorder.events]
     assert kinds.index("reset") < kinds.index("tool")
-    assert recorder.text(version=2) == FIRST
+    assert recorder.text(version=2) == FIRST + SECOND
     assert answer.status == AnswerStatus.ANSWERED
 
 
