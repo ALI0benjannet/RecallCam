@@ -411,6 +411,70 @@ class OutboxEvent(VersionedRecord, TimestampedRecord, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class TrackRecord(VersionedRecord, Base):
+    """One P08 track of an index revision. `record` is the P01 Track contract."""
+
+    __tablename__ = "tracks"
+    __table_args__ = (
+        CheckConstraint("track_id >= 0", name="track_id_nonnegative"),
+        CheckConstraint("t_end_abs > t_start_abs", name="period_valid"),
+        Index("ix_tracks_revision_class_start", "index_revision_id", "object_class", "t_start_abs"),
+        Index("ix_tracks_camera_start", "camera_id", "t_start_abs"),
+        Index("ix_tracks_video_id", "video_id"),
+    )
+
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    video_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"), primary_key=True
+    )
+    track_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    object_class: Mapped[str] = mapped_column(String(24))
+    t_start_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    t_end_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    confidence: Mapped[float] = mapped_column(Float)
+    upper_colour: Mapped[str | None] = mapped_column(String(16))
+    lower_colour: Mapped[str | None] = mapped_column(String(16))
+    colour: Mapped[str | None] = mapped_column(String(16))
+    record: Mapped[dict] = mapped_column(JSONB)
+
+
+class EventRecord(VersionedRecord, Base):
+    """One P09 event of an index revision. `record` is the P01 Event contract."""
+
+    __tablename__ = "events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('ENTRY','EXIT','ZONE_ENTER','ZONE_EXIT','STOP','DWELL','LOITERING')",
+            name="event_type_valid",
+        ),
+        CheckConstraint("t_end_abs IS NULL OR t_end_abs > t_abs", name="period_valid"),
+        Index("ix_events_revision_type_time", "index_revision_id", "event_type", "t_abs"),
+        Index("ix_events_camera_type_time", "camera_id", "event_type", "t_abs"),
+        Index("ix_events_revision_track", "index_revision_id", "video_id", "track_id"),
+        Index("ix_events_video_id", "video_id"),
+    )
+
+    event_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    # Deleting a recording removes its tracks and events.
+    video_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"))
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid)
+    configuration_id: Mapped[UUID] = mapped_column(Uuid)
+    event_type: Mapped[str] = mapped_column(String(16))
+    track_id: Mapped[int] = mapped_column(Integer)
+    line_id: Mapped[UUID | None] = mapped_column(Uuid)
+    zone_id: Mapped[UUID | None] = mapped_column(Uuid)
+    t_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    t_end_abs: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confidence: Mapped[float] = mapped_column(Float)
+    record: Mapped[dict] = mapped_column(JSONB)
+
+
 class SummaryRecord(VersionedRecord, Base):
     """One P12 summary of an index revision. `record` is the P01 Summary contract."""
 

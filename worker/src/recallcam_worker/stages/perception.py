@@ -1,7 +1,232 @@
-"""TODO: CV/tracking, attributes/events, activity and redundancy selection."""
+"""P08/P09 stage: detect, track and describe objects over the P06 CV frame stream, then
+derive structured events from the trajectories and the job's camera configuration.
 
+Not registered in `STAGES` yet: live admission needs every stage and P15 publication, and
+P09 activity selection is still to come. Each batch writes one object-storage manifest with
+its P01 `Detection` records, `TrackObservation` trajectories, the `Track` records and
+`Event` records that ended in the batch and the state used to resume. The same batch's
+tracks and events are written to PostgreSQL in the checkpoint transaction.
+"""
+
+import json
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import JobContext
+from recallcam_shared.contracts.perception import Detection, Event, Track
+from recallcam_shared.contracts.track_observations import TrackObservation
+from recallcam_shared.database.perception import save_perception
+from recallcam_shared.media import probe_video
+from recallcam_shared.settings import Settings
+from recallcam_worker.events import ChunkWindow, EventExtractor, EventSettings
+from recallcam_worker.perception import (
+    PRODUCER,
+    BatchOutput,
+    Detector,
+    PerceptionEngine,
+    PerceptionError,
+    PerceptionSettings,
+)
+from recallcam_worker.pipeline import BatchWriter
+from recallcam_worker.preparation import (
+    Recording,
+    describe_source,
+    iter_cv_frames,
+    plan_cv_batches,
+    plan_preparation,
+)
+from recallcam_worker.stages.prepare import StoredRecording
 
 
-def run(context: JobContext) -> None:
-    raise NotImplementedError("perception stage is not implemented.")
+class ObjectStorage(Protocol):
+    def upload(self, path: Path, bucket: str, key: str, content_type: str) -> None: ...
+
+    def download(self, bucket: str, key: str, destination: Path, max_bytes: int) -> None: ...
+
+
+MAX_MANIFEST_BYTES = 256 * 1024 * 1024
+
+
+@dataclass
+class PerceptionStage:
+    storage: ObjectStorage
+    recording: Callable[[JobContext], StoredRecording]
+    settings: Settings
+    detector: Detector
+    perception: PerceptionSettings = field(default_factory=PerceptionSettings)
+    events: EventSettings = field(default_factory=EventSettings)
+    frames_per_batch: int = 150
+    detector_batch: int = 8
+    batch_timeout_seconds: float = 600
+    scale_width: int | None = None  # delivered width; boxes stay normalized to the original
+    pixel_format: str = "bgr24"
+
+    def __call__(self, context: JobContext, writer: BatchWriter) -> None:
+        config = writer.settings
+        stored = self.recording(context)
+        root = self.settings.data_dir / "perception"
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f"{context.job_id}-", dir=root) as scratch:
+            folder = Path(scratch)
+            original = folder / "original"
+            self.storage.download(
+                context.source.bucket, context.source.key, original, stored.byte_size
+            )
+            info = probe_video(original, self.settings)
+            source = describe_source(
+                Recording(
+                    context.video_id,
+                    context.camera_id,
+                    context.index_revision_id,
+                    stored.recording_start,
+                    context.source,
+                ),
+                info,
+            )
+            batches = plan_cv_batches(
+                source,
+                video_start=info.relative_video_start,
+                cv_fps=config.cv_fps,
+                frames_per_batch=self.frames_per_batch,
+            )
+            # The same plan as P06, so events cite the chunk IDs that P06 produced.
+            chunks = plan_preparation(
+                source,
+                video_start=info.relative_video_start,
+                chunk_seconds=config.chunk_duration_seconds,
+                overlap_seconds=config.chunk_overlap_seconds,
+                keyframe_interval=config.candidate_keyframe_interval_seconds,
+                frames_per_batch=64,
+            ).chunks
+            state, event_state = None, None
+            done = 0
+            if writer.checkpoint:
+                done = writer.checkpoint.batch_index + 1
+                state, event_state = self._load_state(writer.checkpoint.output_manifest, folder)
+            engine = PerceptionEngine(
+                video_id=context.video_id,
+                camera_id=context.camera_id,
+                index_revision_id=context.index_revision_id,
+                cv_fps=config.cv_fps,
+                keyframe_interval=config.candidate_keyframe_interval_seconds,
+                cv_model=config.cv_model,
+                detector=self.detector,
+                settings=self.perception,
+                state=state,
+            )
+            extractor = EventExtractor(
+                camera=writer.camera,
+                chunks=[ChunkWindow(c.chunk_id, c.t_start, c.t_end) for c in chunks],
+                cv_fps=config.cv_fps,
+                settings=self.events,
+                state=event_state,
+            )
+            total = sum(batch.expected for batch in batches)
+            for batch in batches[done:]:
+                frames = iter_cv_frames(
+                    original,
+                    source,
+                    batch,
+                    self.settings,
+                    cv_fps=config.cv_fps,
+                    timeout_seconds=self.batch_timeout_seconds,
+                    scale_width=self.scale_width,
+                    pixel_format=self.pixel_format,
+                )
+                output = engine.process(frames, self.detector_batch)
+                last = batch.index == len(batches) - 1
+                if last:
+                    output.tracks.extend(engine.finish())
+                events = self._events(context, extractor, output)
+                manifest = self._write(
+                    context, batch.index, len(batches), output, events, engine, extractor, folder
+                )
+                writer.save(
+                    batch.index,
+                    manifest,
+                    processed=engine.frames_done,
+                    total=max(total, engine.frames_done),
+                    unit="frames",
+                    persist=lambda session, t=output.tracks, e=events: save_perception(
+                        session, t, e
+                    ),
+                )
+
+    @staticmethod
+    def _events(context: JobContext, extractor: EventExtractor, output: BatchOutput) -> list[Event]:
+        events: list[Event] = []
+        for observation in sorted(output.observations, key=lambda o: (o.t, o.track_id)):
+            info = output.info[observation.detection_id]
+            events.extend(extractor.observe(observation, info.object_class, info.confidence))
+        for track in output.tracks:
+            events.extend(
+                extractor.end(
+                    track.track_id, context.video_id, context.camera_id, context.index_revision_id
+                )
+            )
+        return sorted(events, key=lambda e: (e.t, str(e.event_id)))
+
+    def _write(
+        self,
+        context: JobContext,
+        index: int,
+        count: int,
+        output: BatchOutput,
+        events: list[Event],
+        engine: PerceptionEngine,
+        extractor: EventExtractor,
+        folder: Path,
+    ) -> StorageReference:
+        # Under videos/{id}/, so recording deletion and retention already remove it.
+        reference = StorageReference(
+            bucket=context.source.bucket,
+            key=(
+                f"videos/{context.video_id}/indexes/{context.index_revision_id}"
+                f"/perception/{index:06d}.json"
+            ),
+            content_type="application/json",
+        )
+        document = {
+            "producer_version": PRODUCER,
+            "batch_index": index,
+            "batch_count": count,
+            "frames": output.frames,
+            "detections": [d.model_dump(mode="json", by_alias=True) for d in output.detections],
+            "observations": [o.model_dump(mode="json") for o in output.observations],
+            "tracks": [t.model_dump(mode="json", by_alias=True) for t in output.tracks],
+            "events": [e.model_dump(mode="json", by_alias=True) for e in events],
+            "state": engine.to_state(),
+            "event_state": extractor.to_state(),
+        }
+        path = folder / f"perception-{index:06d}.json"
+        path.write_text(json.dumps(document, sort_keys=True), encoding="utf-8")
+        self.storage.upload(path, reference.bucket, reference.key, "application/json")
+        path.unlink(missing_ok=True)
+        return reference
+
+    def _load_state(self, manifest: StorageReference, folder: Path) -> tuple[dict, dict]:
+        path = folder / "checkpoint.json"
+        self.storage.download(manifest.bucket, manifest.key, path, MAX_MANIFEST_BYTES)
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+            return document["state"], document["event_state"]
+        except (KeyError, ValueError) as error:
+            raise PerceptionError("The perception checkpoint manifest is unreadable.") from error
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def load_manifest(path: Path) -> dict:
+    """Read a batch manifest back as validated records, for P09 and evaluation."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        **data,
+        "detections": [Detection.model_validate(d) for d in data["detections"]],
+        "observations": [TrackObservation.model_validate(o) for o in data["observations"]],
+        "tracks": [Track.model_validate(t) for t in data["tracks"]],
+        "events": [Event.model_validate(e) for e in data["events"]],
+    }

@@ -11,7 +11,7 @@ Owner: Ons Alouini. Every question from the [investigation chat](Investigation_C
 | `query_tool_calls` | The agent's tool calls: arguments, outcome, evidence IDs, count and latency |
 | `query_feedback` | One verdict (`correct` or `wrong`) per user on the answer or on a clip |
 
-Migration `0009_query_history` creates them. It follows the P15 catalogue migration (`0008_publication_catalogue`). Migration `0010_cancelled_questions` adds the `CANCELLED` status and `answer_count` (R01 1.0); going back turns `CANCELLED` rows into `ERROR`.
+Migration `0010_query_history` creates them. It follows the P09 migration (`0009_tracks_and_events`). Migration `0011_cancelled_questions` adds the `CANCELLED` status and `answer_count` (R01 1.0); going back turns `CANCELLED` rows into `ERROR`.
 
 1. The question is committed as `RUNNING` **before** the search. If the database is unavailable, nothing is searched.
 2. The result and its clips are committed **before** they are sent. If that fails, the user gets an error and no clip.
@@ -67,6 +67,6 @@ With [streaming](Investigation_Chat.md#stream), only the **final checked outcome
 
 **Partial**, 17 December 2026. Passed: the test suite with a temporary PostgreSQL 16 (migration up, down and up again, model check), FFmpeg cutting on a generated video, and a browser check at 1440 px and 375 px with the real API, a temporary database and scripted models. The check covered the reason, feedback, history, search steps, an exported ZIP, a refusal, an Arabic question, an operator refused on export and audit, and a deleted recording.
 
-19 December 2026 · Migration `0010` passed up, down, up and the model check on PostgreSQL 16; a [stopped question](../tests/test_query_history.py) is stored as `CANCELLED` with its tool calls, and a Q2 count is read back unchanged. Full suite: 761 passed, 33 skipped.
+19 December 2026 · Migration `0011` passed up, down, up and the model check on PostgreSQL 16; a [stopped question](../tests/test_query_history.py) is stored as `CANCELLED` with its tool calls, and a Q2 count is read back unchanged. Full suite: 761 passed, 33 skipped.
 
 Not tested: a real model, a real index, real footage and real object storage. Questions stay unavailable until P15 and `LLM_MODEL_ID` are ready, so the history is empty until then. The stream events (draft 0.1) still need Boutheina's agreement (R01).

@@ -62,7 +62,7 @@ python -m piptools compile --extra dev --output-file requirements-dev.lock pypro
 
 Install with the lockfile, then install the repository editable with `--no-deps`. Front uses npm with `package-lock.json`; use `npm ci` for repeatable installs. Keep declarations and locks in the same change. Do not commit `.venv`, `node_modules`, generated media, local credentials, downloaded weights, or infrastructure data.
 
-The worker's additional CPU embedding runtime uses a separate supplemental lock constrained
+The worker's additional CPU CV/embedding runtime uses a separate supplemental lock constrained
 by the existing app lock. Resolve it with Python 3.12 in Linux, using pip-tools 7.5.3:
 
 ```sh
@@ -72,8 +72,8 @@ python -m piptools compile --allow-unsafe --output-file requirements-worker.lock
 For a Docker-only regeneration, run that command in `python:3.12-slim-bookworm` with
 the repository mounted as its working directory after installing `pip-tools==7.5.3`.
 Regenerate the worker lock after an app lock update and verify both targets. The
-input includes the pinned runtime combination and official CPU index, constraining shared
-dependencies to `requirements-dev.lock`. Keep it aligned with the `embeddings` extra;
+input includes the embedding and perception constraints plus the official CPU index, constraining shared
+dependencies to `requirements-dev.lock`. Keep it aligned with both `embeddings` and `perception` extras;
 the offline worker check verifies that every declared extra requirement is installed.
 `--allow-unsafe` retains the setuptools runtime dependency required by PyTorch.
 No model weights belong in the lock
