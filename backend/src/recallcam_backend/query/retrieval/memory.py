@@ -144,14 +144,14 @@ class InMemoryEventStore:
             grouped[chunk.chunk_id].append(event)
             payloads[chunk.chunk_id] = chunk
         matches = [
-            EventMatch(
-                payload=payloads[chunk_id],
+            EventMatch.for_chunk(
+                payloads[chunk_id],
                 event_ids=tuple(dict.fromkeys(e.event_id for e in events)),
                 confidence=max(e.confidence for e in events),
             )
             for chunk_id, events in grouped.items()
         ]
-        return sorted(matches, key=lambda m: m.payload.t_start_abs)[:limit]
+        return sorted(matches, key=lambda m: m.window.t_start_abs)[:limit]
 
     def count(self, query: EventQuery, scope: SearchScope) -> int:
         return len({event.event_id for event, _ in self._matching(query, scope)})
