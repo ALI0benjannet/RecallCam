@@ -20,7 +20,7 @@ Models live in [`contracts/query.py`](../shared/src/recallcam_shared/contracts/q
 - Candidates stay inside the planned cameras and time range, and their absolute times match the cited clip. Each retriever appears once in `found_by`.
 - Grounded moments lie inside their window, and offsets equal recording time minus window start.
 - Answer citations are exactly the clips marked `[cN]` in the text; `ANSWERED`, and only it, carries citations. Each clip may keep the `candidate_id` of the R05 `RankedCandidate` it comes from (empty for clips found without R05, such as summaries).
-- `count` belongs to counting plans only. An answered Q2 question needs it; `NOT_FOUND` allows only `0` or nothing. The same number stays in `ToolTrace.count` for the audit.
+- `count` belongs to counting plans only. An answered Q2 question needs it; `NOT_FOUND` allows only `0` or nothing. The number comes from SQL: the R05 count of the initial ranking (`RankedResults.count`), or a `query_events` call, whose `ToolTrace.count` keeps it for the audit. The initial ranking is not a `ToolTrace` entry, so a rule "count equals a traced count" is not enforced yet.
 
 ## Fixtures and verification
 
