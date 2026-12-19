@@ -11,7 +11,9 @@ import {
   formatClock,
   stepLabels,
   type Answer,
+  toolText,
   type Draft,
+  type Language,
   type Outcome,
   type ToolCard,
   type Turn,
@@ -78,18 +80,12 @@ const toolIcons = {
   failed: <X className="size-3" />,
   cancelled: <Minus className="size-3" />,
 };
-const toolStates = {
-  running: "in progress",
-  completed: "done",
-  failed: "failed",
-  cancelled: "stopped",
-};
-
-/** What the server looked up. Labels are public; arguments and results stay on the server. */
-function ToolCards({ tools }: { tools: ToolCard[] }) {
+/** What the server looked up. Only a key is sent; arguments and results stay on the server. */
+function ToolCards({ tools, language }: { tools: ToolCard[]; language: Language }) {
   if (!tools.length) return null;
+  const text = toolText[language];
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Lookups">
+    <ul lang={language} dir="auto" className="flex flex-wrap gap-1.5" aria-label="Lookups">
       {tools.map((tool) => (
         <li
           key={tool.call_id}
@@ -100,11 +96,11 @@ function ToolCards({ tools }: { tools: ToolCard[] }) {
           )}
         >
           {toolIcons[tool.state]}
-          <span>{tool.label}</span>
-          <span className="sr-only">, {toolStates[tool.state]}</span>
+          <span>{text.labels[tool.tool] ?? text.labels.other}</span>
+          <span className="sr-only">, {text.states[tool.state]}</span>
           {tool.state === "completed" && (
             <span className="tabular-nums text-muted-foreground/80">
-              · {tool.found ? `${tool.found} ${tool.found === 1 ? "clip" : "clips"}` : "no match"}
+              · {text.found(tool.found ?? 0)}
             </span>
           )}
         </li>
@@ -218,7 +214,7 @@ export function ConversationTurn({
         {turn.question}
       </h3>
       <div className="space-y-4">
-        <ToolCards tools={turn.tools ?? []} />
+        <ToolCards tools={turn.tools ?? []} language={turn.language ?? "en"} />
         {/* The final answer replaces the streamed text; unfinished text stays marked. */}
         {draft && (!outcome || outcome.type === "stopped" || outcome.type === "error") && (
           <DraftText draft={draft} incomplete={!!outcome} />

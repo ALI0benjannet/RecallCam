@@ -88,7 +88,8 @@ export default function InvestigatePage() {
     try {
       outcome = await ask(text, purpose, limits, {
         signal: controller.signal,
-        onStep: (step) => update({ step }),
+        onStep: (step, language) =>
+          change((turn) => ({ step, language: language ?? turn.language ?? null })),
         onTool: (card) =>
           change((turn) => {
             const tools = turn.tools ?? [];

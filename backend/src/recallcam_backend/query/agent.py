@@ -51,7 +51,7 @@ from recallcam_shared.contracts.answer import (
     ToolTrace,
 )
 from recallcam_shared.contracts.query import Aggregation, QueryPlan, QuestionType, RankedResults
-from recallcam_shared.contracts.stream import ToolState, tool_label
+from recallcam_shared.contracts.stream import ToolState, tool_key
 from recallcam_shared.inference.llm import LLMError, LLMErrorCode, ToolCall
 from recallcam_shared.settings import Settings
 
@@ -502,7 +502,7 @@ class AnswerAgent:
                     "tool",
                     {
                         "call_id": card,
-                        "label": tool_label(tool.name),
+                        "tool": tool_key(tool.name).value,
                         "state": ToolState.RUNNING.value,
                     },
                 )
@@ -528,7 +528,7 @@ class AnswerAgent:
                     "tool",
                     {
                         "call_id": card,
-                        "label": tool_label(tool.name),
+                        "tool": tool_key(tool.name).value,
                         "state": state.value,
                         "found": found,
                     },

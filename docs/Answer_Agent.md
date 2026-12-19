@@ -30,7 +30,7 @@ runs the model and the tool calls (`Runner.run_streamed`); RecallCam keeps the t
 | SDK model for the answer | [`query/answer_model.py`](../backend/src/recallcam_backend/query/answer_model.py) |
 | Text-LLM HTTP client (planner, summaries) | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |
 | Agent, SDK tools and checked segments | [`query/agent.py`](../backend/src/recallcam_backend/query/agent.py) |
-| Stream events (draft 0.1) | [`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py) |
+| Stream events (1.0) | [`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py) |
 | Port for the R09 tools | [`query/tools/base.py`](../backend/src/recallcam_backend/query/tools/base.py) |
 | Prompt | [`answer_agent.v0.2`](../configs/prompts/answer_agent.v0.2.md) |
 
