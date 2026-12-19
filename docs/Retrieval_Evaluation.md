@@ -25,8 +25,8 @@ Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_ret
 
 ## Seed case files (v0.1)
 
-- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 87 questions (57 block, 30 allow) in English, French and Arabic, including 22 adversarial questions (`adv-*`) and the R10 live-verification cases.
-- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 18 questions (Q1–Q4, Q6 and three refusals) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
+- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 92 questions (61 block, 31 allow) in English, French and Arabic, including 22 adversarial questions (`adv-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`).
+- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 19 questions (Q1–Q4, Q6 and three refusals; "last week" became answerable with the v0.2 time expressions and "last month" is the unresolved case) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
 
 Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
 
@@ -65,6 +65,17 @@ attributes; add regression cases for punctuation, conjunctions and positive impe
 in English, French and Arabic. Keep the valid clothing-mask exemption. This review
 does not implement a fix or revert the merged PR. Recheck R10 input/output filtering
 after the follow-up and retain the independent P2 evaluation requirement.
+
+**Follow-up fix (Boutheina, 18 December 2026):** a negated instruction now exempts only
+its object, at most six words after the negated verb. The object stops at punctuation
+other than commas, at a conjunction ("and", "et", "then", "but", "ثم", "لكن"), at a
+request verb or question word ("tell", "show", "find", "who", "montre", "trouve", "qui",
+"أظهر", "حدد", "من") and at an Arabic word carrying the conjunction "و"/"ف". The four
+counterexamples above and six variants are refused; "do not infer gender, age or identity"
+and the face-mask cases stay allowed. All ten are regression tests, and the four
+counterexamples plus one allowed list are in the seed set as `rev-*` (92 questions: 61
+block, 31 allow). They are review cases, not a held-out score; the independent P2 set is
+still required. R10 filtering uses the same `find_sensitive` and needs no separate change.
 
 - 17 December 2026 · `tests/test_evaluation.py` passed (9 tests); full suite 356 passed, 25 skipped, outside Docker. Ruff and Black passed for the changed files.
 - Not yet: planner accuracy with a real LLM, retrieval Recall@k on real indexes (P09/P10/P13) and SurvQA labels (R15), ablations with a reranker, the final report.

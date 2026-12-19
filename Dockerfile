@@ -1,4 +1,4 @@
-# Shared application dependencies; only the worker adds the embedding runtime.
+# Shared application dependencies; only the worker adds CV and embedding runtimes.
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 FROM ${PYTHON_IMAGE} AS base
 
@@ -50,9 +50,12 @@ EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "recallcam_backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM worker-dependencies AS worker
+ENV YOLO_CONFIG_DIR=/home/app/.cache/ultralytics \
+    YOLO_AUTOINSTALL=false \
+    YOLO_OFFLINE=true
 COPY --from=app --chown=app:app /app /app
 RUN python -m pip install --no-cache-dir --no-deps -e . \
-    && mkdir -p /app/data /home/app/.cache/huggingface \
+    && mkdir -p /app/data /home/app/.cache/huggingface /home/app/.cache/ultralytics \
     && chown -R app:app /app /home/app/.cache
 USER app
 CMD ["python", "-m", "recallcam_worker", "--media"]
