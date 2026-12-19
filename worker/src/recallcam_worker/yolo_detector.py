@@ -56,11 +56,13 @@ class YoloDetector:
     ):
         try:
             import numpy
-            from ultralytics import YOLO
+            from ultralytics import YOLO, settings
         except ImportError as error:  # pragma: no cover - depends on the optional extra
             raise PerceptionError(
                 "Install the `perception` extra to use the YOLO detector."
             ) from error
+        # Apply before model construction/prediction, also with an existing cache volume.
+        settings.update({"sync": False})
         if not Path(weights).is_file():
             raise PerceptionError("The configured YOLO weights file is missing.")
         self._numpy = numpy
@@ -75,9 +77,10 @@ class YoloDetector:
         if any(frame.pixel_format != "bgr24" for frame in frames):
             raise PerceptionError("The YOLO detector needs bgr24 frames.")
         images = [
-            self._numpy.frombuffer(frame.image, dtype=self._numpy.uint8).reshape(
-                frame.height, frame.width, 3
-            )
+            # CVFrame holds immutable bytes; Torch needs a writable NumPy view.
+            self._numpy.frombuffer(frame.image, dtype=self._numpy.uint8)
+            .reshape(frame.height, frame.width, 3)
+            .copy()
             for frame in frames
         ]
         results = self._model.predict(

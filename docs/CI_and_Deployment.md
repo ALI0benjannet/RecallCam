@@ -15,7 +15,7 @@ On macOS use `python3 scripts/check.py` if that is your Python command. On Windo
 | Step | What it verifies |
 | --- | --- |
 | Compose configuration and image builds | The current source builds into separate application, worker and frontend images. |
-| Worker runtime | Locked CPU embedding dependencies pass `pip check` and declared-extra checks; a tiny random SigLIP model handles synthetic image/text tensors offline; the non-root model cache is writable both in the standalone image and with a volume. Backend and migrations have no torch/transformers runtime. |
+| Worker runtime | Locked CPU CV/embedding dependencies pass `pip check` and both declared-extra checks. With networking disabled, tiny random SigLIP and random YOLO11n weights exercise embeddings and the P08 adapter; CPU torchvision NMS and OpenCV encoding run. Non-root HF/CV caches are writable with and without volumes; analytics/sync is disabled. Backend/migrations contain no torch, transformers, Ultralytics or OpenCV runtime. |
 | Stack startup | Migrations, bucket initialization and development services start together. |
 | Python quality | Ruff and Black across backend, worker, shared code, tests and scripts. |
 | Contracts | The generated schema bundle matches the current contracts. |
@@ -32,8 +32,8 @@ Each run uses a random `recallcam-check-` Compose project with separate images, 
 
 The generated Compose configuration publishes no host ports and mounts no host source files. It tests the source snapshot built into the images. An already running development stack can keep using its own ports, files and data. Cleanup targets only the runner's project. On cleanup failure, the runner prints that project name and returns a failure. A forced process termination may require manual cleanup of that project.
 
-These checks use synthetic records, mocked HTTP inference and an offline tiny randomly
-initialized SigLIP architecture for packaging verification. They create no application
+These checks use synthetic records, mocked HTTP inference and offline random
+SigLIP/YOLO architectures for packaging verification. They create no application
 accounts, upload no footage, download no pretrained weights and send no requests to
 VLM/LLM servers. Passing checks do not establish model quality, real indexing or
 production readiness. Complete feature-specific acceptance checks as well and document

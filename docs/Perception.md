@@ -21,7 +21,14 @@ Any object implementing `Detector.detect(frames) -> list[list[RawDetection]]` ca
 
 `YoloDetector` maps COCO classes to P01: person, bicycle, car, motorcycle, backpack, handbag and suitcase. Buses and trucks become `car`, because P01 has a single four-wheeled vehicle class. It runs with a low confidence threshold (0.1) so ByteTrack can use weak detections. It needs `bgr24` frames, the optional `perception` extra and a local weights file. `CV_DEVICE` selects `auto`, `cpu`, `cuda` or `mps`.
 
-**Licence.** Ultralytics is AGPL-3.0; Mohamed Elgheith approved its use for this project on 18 December 2026. The extra is declared in `pyproject.toml` but is not yet in `requirements-worker.lock` or the worker image: packaging is a P04 change. Install it with the CPU PyTorch build pinned (`torch==2.16.0+cpu` as a constraint) or pip may replace it with a CUDA build, and swap `opencv-python` for `opencv-python-headless` in slim images. Disable Ultralytics usage analytics with `yolo settings sync=False`. A permissively licensed detector can still replace the adapter without other changes.
+**Licence.** Ultralytics is AGPL-3.0; Mohamed Elgheith approved its use for this project
+on 18 December 2026. P04 now packages the official `ultralytics-opencv-headless` variant
+of the same 8.4.248 release, retaining the `ultralytics` Python API, alongside CPU
+PyTorch/torchvision in the worker lock/image. Its [offline runtime and full local gate](Containers.md#cv-runtime-verification)
+passed on 19 December 2026 (889 tests, one opt-in skip). The `perception` extra selects
+this headless distribution; install only one Ultralytics/OpenCV variant per environment. `YoloDetector` disables
+sync before model construction, including with an existing settings/cache file. A
+different detector can still implement the same port. Stage registration stays pending.
 
 ## Tracking
 

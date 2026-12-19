@@ -26,9 +26,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.14,<1", "black>=25,<27"]
-# P08 YOLO detector adapter. AGPL-3.0: not in the worker image until the team accepts the
-# licence (see docs/Perception.md); any `Detector` implementation can replace it.
-perception = ["ultralytics>=8.3,<9"]
+# P08 YOLO adapter. Official headless variant; AGPL-3.0 use recorded in docs/Perception.md.
+perception = ["ultralytics-opencv-headless>=8.3,<9"]
 # P10/P13 in-process SigLIP encoders. Docker worker pins live in requirements-worker.lock.
 embeddings = [
   "torch>=2.5,<3",
