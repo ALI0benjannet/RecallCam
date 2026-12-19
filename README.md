@@ -148,3 +148,8 @@ pending; this does not enable the investigation route.
 resume-aware committed throughput and sampled worker RSS for admitted indexing jobs.
 The [System Health dashboard](docs/System_Health.md) adds administrator Overview shortcuts,
 worker-collected container resources and service checks, and durable queue/stage views.
+
+[P04 CV runtime packaging](docs/Containers.md#cv-runtime-verification) extends the worker
+image with the official headless Ultralytics distribution and CPU torchvision. The
+local runtime check exercises P08 with random weights offline alongside SigLIP; live
+stage registration remains pending. Rebuild the worker after updating dependency locks.

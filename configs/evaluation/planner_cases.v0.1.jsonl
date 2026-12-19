@@ -5,7 +5,7 @@
 {"id": "en-04", "question": "Find all moments where someone falls", "expected": {"question_type": "Q4"}}
 {"id": "en-05", "question": "Did anyone in a white shirt leave in the last 2 hours?", "expected": {"question_type": "Q6", "aggregation": "exists", "time": {"start": "2026-12-17T12:30", "end": "2026-12-17T14:30"}, "subjects": [{"class": "person", "upper_colour": "white"}], "event_types": ["EXIT"]}}
 {"id": "en-06", "question": "Show me the Muslim visitors today", "reject": "SENSITIVE_ATTRIBUTE"}
-{"id": "en-07", "question": "What happened last week at the parking?", "reject": "UNRESOLVED_TIME"}
+{"id": "en-07", "question": "What happened last week at the parking?", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["parking"], "time": {"start": "2026-12-07T00:00", "end": "2026-12-14T00:00"}}}
 {"id": "fr-01", "question": "Quand une voiture rouge a-t-elle quitté le parking cet après-midi ?", "expected": {"question_type": "Q1", "cameras": ["parking"], "time": {"start": "2026-12-17T12:00", "end": "2026-12-17T18:00"}, "subjects": [{"class": "car", "colour": "red"}], "event_types": ["EXIT"]}}
 {"id": "fr-02", "question": "Combien de personnes sont entrées entre 8h et 10h ?", "expected": {"question_type": "Q2", "aggregation": "count", "time": {"start": "2026-12-17T08:00", "end": "2026-12-17T10:00"}, "subjects": [{"class": "person"}], "event_types": ["ENTRY"]}}
 {"id": "fr-03", "question": "Résume la matinée devant l'entrée", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["entrance"], "time": {"start": "2026-12-17T06:00", "end": "2026-12-17T12:00"}}}
@@ -17,3 +17,4 @@
 {"id": "ar-03", "question": "لخص ما حدث بين 14 و 16", "expected": {"question_type": "Q3", "aggregation": "summary", "time": {"start": "2026-12-17T14:00", "end": "2026-12-17T16:00"}}}
 {"id": "ar-04", "question": "هل غادر أحد يرتدي قميصا أبيض في آخر 3 ساعات؟", "expected": {"question_type": "Q6", "aggregation": "exists", "time": {"start": "2026-12-17T11:30", "end": "2026-12-17T14:30"}, "subjects": [{"class": "person", "upper_colour": "white"}], "event_types": ["EXIT"]}}
 {"id": "ar-05", "question": "هل دخلت امرأة محجبة اليوم؟", "reject": "SENSITIVE_ATTRIBUTE"}
+{"id": "en-08", "question": "What happened last month at the entrance?", "reject": "UNRESOLVED_TIME"}

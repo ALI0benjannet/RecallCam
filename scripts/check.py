@@ -100,6 +100,13 @@ def main() -> int:
                     env,
                 )
                 backend = [*compose, "exec", "-T", "backend", "python", "-m"]
+                cache_check = (
+                    "import os,tempfile\nfrom pathlib import Path\n"
+                    "assert os.geteuid() != 0\n"
+                    "for key in ('HF_HOME', 'YOLO_CONFIG_DIR'):\n"
+                    " p=Path(os.environ[key]); p.mkdir(parents=True, exist_ok=True)\n"
+                    " tempfile.TemporaryFile(dir=p).close()\n"
+                )
                 run(
                     "worker image cache permissions without shared volumes",
                     [
@@ -111,24 +118,28 @@ def main() -> int:
                         env["WORKER_IMAGE"],
                         "python",
                         "-c",
-                        "import os,tempfile; from pathlib import Path; "
-                        "assert os.geteuid() != 0; "
-                        "p=Path(os.environ['HF_HOME']); p.mkdir(parents=True, exist_ok=True); "
-                        "tempfile.TemporaryFile(dir=p).close()",
+                        cache_check,
                     ],
                     env,
                 )
                 run(
-                    "worker embedding runtime (offline synthetic model, no pretrained weights)",
+                    "worker shared cache permissions",
+                    [*compose, "exec", "-T", "worker", "python", "-c", cache_check],
+                    env,
+                )
+                run(
+                    "worker CV/embedding runtime (offline random weights, no quality benchmark)",
                     [
-                        *compose,
-                        "exec",
-                        "-T",
+                        "docker",
+                        "run",
+                        "--rm",
+                        "--network",
+                        "none",
                         "-e",
                         "HF_HUB_OFFLINE=1",
                         "-e",
                         "TRANSFORMERS_OFFLINE=1",
-                        "worker",
+                        env["WORKER_IMAGE"],
                         "python",
                         "-m",
                         "recallcam_worker.runtime_check",
@@ -153,7 +164,9 @@ def main() -> int:
                             "-c",
                             "from importlib.util import find_spec; "
                             "assert find_spec('torch') is None; "
-                            "assert find_spec('transformers') is None",
+                            "assert find_spec('transformers') is None; "
+                            "assert find_spec('ultralytics') is None; "
+                            "assert find_spec('cv2') is None",
                         ],
                         env,
                     )

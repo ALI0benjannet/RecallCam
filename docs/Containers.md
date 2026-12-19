@@ -15,7 +15,10 @@ dependency or migration, host agent, Docker socket mount or host-resource privil
 
 `compose.yaml` is the full development deployment. It runs `front` (Next.js), `backend` (FastAPI), `worker`, a one-shot `migrate`, PostgreSQL, Redis, Qdrant, SILO and its one-shot `storage-init`. LLM/VLM servers stay native/outside Docker. No application image downloads their weights or launches their inference runtime.
 
-CV/tracking and embeddings belong to worker/application code as those stages are implemented. The existing worker now has its own image target with the P10 CPU embedding dependencies. This packaging does not register the stage or start indexing. CV/tracking runtime dependencies remain separate pending work.
+CV/tracking and embeddings belong to worker/application code. The worker image now
+packages P08's official headless Ultralytics runtime alongside the P10 CPU embedding
+runtime. [CV runtime verification](#cv-runtime-verification) passed the full local
+gate on 19 December 2026. Packaging does not register a stage or activate indexing.
 
 The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and waits for the missing handlers. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the unimplemented AI stage order. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
@@ -167,3 +170,54 @@ wheel paths. Regeneration uses the documented pip-tools command.
 These checks did not activate P10, download pretrained weights, measure model
 quality or change the existing camera/recording database. Live stage registration
 remains pending the real pipeline handoffs.
+
+## CV runtime verification
+
+P04 extension, owner Mohamed Elgheith, based on main `1429d44` (P08/P09 handoff).
+Implemented on `feat/p04-worker-cv-runtime`; the full local gate passed on
+19 December 2026 on macOS ARM64 with Python 3.12.14 and Linux CPU containers.
+
+The official [Ultralytics headless distribution](https://docs.ultralytics.com/quickstart)
+provides the same import/API without GUI OpenCV. The worker's supplemental lock selects
+`ultralytics-opencv-headless==8.4.248` and `torchvision==0.29.2+cpu`, constrained alongside
+`torch==2.16.0+cpu` and the existing embedding pins. Neither the regular Ultralytics
+wheel nor GUI OpenCV is installed, avoiding overlapping module providers or a broken
+`pip check`. Backend/migration targets remain lightweight. Locks target Python 3.12
+Linux; the default remains CPU-only, without exposing Mac MPS or a Windows host GPU.
+
+The worker image defaults `YOLO_CONFIG_DIR=/home/app/.cache/ultralytics`,
+`YOLO_AUTOINSTALL=false` and `YOLO_OFFLINE=true`. The persistent `model_cache` volume
+covers both HF and Ultralytics directories. The non-root worker creates its CV settings
+when first needed; the detector enforces `sync=false` before construction/prediction,
+also when old settings exist. Auto-install is disabled and offline mode suppresses
+upstream connectivity probes. Model weights must be supplied as a local file to the
+existing `YoloDetector(weights=...)` port; packaging adds no new stage wiring or
+effective job-setting capture.
+
+`python -m recallcam_worker.runtime_check` checks both extras, both writable caches,
+CPU torchvision native NMS, OpenCV PNG round trip and P08 inference over synthetic
+pixels with temporary random YOLO11n weights. It also runs the existing tiny random
+SigLIP check. The local runner executes it with `--network none`, so no pretrained
+weights, remote assets or native VLM/LLM requests are required. The adapter copies
+immutable frame bytes into writable NumPy arrays before Torch conversion. Random-model
+results verify runtime compatibility, not detection quality or speed. Cache permission
+checks run both in a fresh standalone image and with Compose volumes.
+
+Rebuild after dependency changes with `docker compose build backend worker`, then
+follow migration/startup instructions for the current main. This packaging itself adds
+no migration; P09's upstream migration 0009 is still required for tracks/events. Keep
+P09 selection/final chunks (Ali/Gheith Mahmoud), remaining stages and P15 publication
+pending. Media/retention operation and explicit Process behavior remain the same.
+
+Verification: `python scripts/check.py` completed with **889 passed, one opt-in skip**.
+The app image stayed lightweight, worker extras passed dependency checks, and both
+caches passed standalone/shared-volume permission checks. Offline P08/embedding checks
+passed without the read-only NumPy warning. Ruff, Black, all 37 contracts, deployment/storage/FFmpeg
+checks, migrations through 0009 without drift, frontend typecheck/production build
+and disposable cleanup passed. The initial registry-stalled run was restarted;
+these results are from the complete rerun after the buffer correction.
+
+The lock was resolved with pip-tools 7.5.3 using checksum-verified cached wheels to
+avoid slow repeated downloads; temporary local URLs were normalized to version pins.
+It contains no host paths. Windows/AMD64 execution, pretrained footage accuracy,
+GPU operation and live stage integration remain unverified/pending.
