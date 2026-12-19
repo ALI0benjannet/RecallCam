@@ -1,7 +1,7 @@
-"""R08 draft answer contract: normalized answers, citations and tool-call trace.
+"""R08 answer contract: normalized answers, citations and tool-call trace.
 
-Draft 0.1, proposed by Ons (R08/R11) for agreement with Boutheina (R01). It follows the
-specification's section 8.2 and cites the P01 ClipReference. Not frozen.
+Version 1.0, frozen on 18 December 2026 by Boutheina (R01) and Ons (R08/R11). It follows the
+specification's section 8.2 and cites the P01 ClipReference. Changes need both owners.
 """
 
 import re
@@ -19,7 +19,13 @@ from recallcam_shared.contracts.common import (
     validate_chunk_video,
 )
 from recallcam_shared.contracts.evidence import ClipReference
-from recallcam_shared.contracts.query import QueryPlan, QueryRecord, Retriever, UnitFloat
+from recallcam_shared.contracts.query import (
+    Aggregation,
+    QueryPlan,
+    QueryRecord,
+    Retriever,
+    UnitFloat,
+)
 
 CITATION_MARKER = re.compile(r"\[(c\d+)\]")
 
@@ -56,6 +62,7 @@ class EvidenceItem(TimeRange):
     found_by: list[Retriever] = Field(default_factory=list)
     verified: bool | None = None  # None until R10 inspection runs
     caption: NonEmptyStr | None = None
+    candidate_id: UUID | None = None  # the R05 RankedCandidate it comes from, if any
 
     @model_validator(mode="after")
     def matches_clip(self) -> Self:
@@ -90,6 +97,7 @@ class Answer(QueryRecord):
     citations: list[Citation] = Field(default_factory=list)  # cited by text markers
     other_evidence: list[Citation] = Field(default_factory=list)  # retrieved, not cited
     confidence: UnitFloat | None = None  # None until R11 calibrates it
+    count: int | None = Field(default=None, ge=0)  # SQL count of a counting (Q2) plan
     failure: AnswerFailure | None = None
     tool_calls: list[ToolTrace] = Field(default_factory=list)
     model: NonEmptyStr | None = None  # None when the LLM never replied
@@ -108,4 +116,11 @@ class Answer(QueryRecord):
             raise ValueError("Degraded answers, and only those, need a failure code.")
         if self.status == AnswerStatus.EVIDENCE_ONLY and not self.other_evidence:
             raise ValueError("An evidence-only answer needs evidence.")
+        counting = self.plan.aggregation == Aggregation.COUNT
+        if self.count is not None and not counting:
+            raise ValueError("count is only for counting plans.")
+        if counting and self.status == AnswerStatus.ANSWERED and self.count is None:
+            raise ValueError("An answered counting question needs its count.")
+        if self.status == AnswerStatus.NOT_FOUND and self.count:
+            raise ValueError("Nothing found cannot come with a positive count.")
         return self

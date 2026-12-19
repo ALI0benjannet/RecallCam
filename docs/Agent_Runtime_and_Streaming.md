@@ -3,8 +3,9 @@
 Decision: 18 December 2026. Mohamed Elgheith confirmed agreement with the teammates
 working on these features. **Use the OpenAI Agents SDK for Python for the online
 answering agent and deliver progressively streamed answers with tool activity cards.**
-This is an implementation direction, not a completed migration. R08/R09/R11/R12 remain
-partially implemented; extend their existing code and tests. Ownership stays with Ons;
+**Implemented on 19 December 2026 (Ons), with scripted models only;** see
+[Implementation status](#implementation-status). R08/R09/R11/R12/R13 stay partial
+until a real model, index and footage are used. Ownership stays with Ons;
 coordinate shared query/answer/stream contracts with Boutheina (R01). The source
 specification, evidence requirements and backend/worker boundaries remain authoritative.
 
@@ -141,3 +142,21 @@ Before marking this extension implemented, verify:
 - The full local validation pipeline passes. Keep real-provider compatibility and model
   quality checks separate from fixtures. Update R08/R09/R11/R12/R13 status only for
   actually completed work, with evidence and remaining handoffs.
+
+## Implementation status
+
+19 December 2026, Ons. Branch `feat/r08-agents-sdk-streaming`.
+
+| Check from the list above | Result |
+| --- | --- |
+| Allowed endpoint, no trace export | `answer_model` uses only `LLM_*` settings; tracing is off. [Test](../tests/test_answer_streaming.py) |
+| First checked segment before the model finishes | Passed: the scripted model is held back after the first sentence, and that sentence has already reached the client |
+| Tool cards: several calls, no match, failure | Passed; no argument or error text is sent |
+| Reset and correction | Passed: a wrong sentence is never sent; a correction or a tool call sends `reset` |
+| Stop, disconnect, timeout | Passed: no later tool or model call; leaving the page cancels the run and saves `CANCELLED`; the deadline stops the run |
+| Split lines, Arabic, repeated or late lines | Client ignores another `query_id`, a `seq` already seen and anything after the final line; reads split lines. Arabic sentences stream one by one (test). Browser check with a word-by-word scripted model |
+| Full local pipeline | PostgreSQL suite and migrations passed (761 passed). `scripts/check.py` not run: Docker is not running on this PC |
+
+Still needed: Boutheina's agreement on the stream events (draft 0.1, [R01](Query_Contracts.md));
+a real model server that streams tool calls; and the live index and search from the
+teammates named above.

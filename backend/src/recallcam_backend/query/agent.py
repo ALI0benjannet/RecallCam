@@ -1,12 +1,17 @@
-"""R08 bounded tool-calling loop: plan and evidence -> normalized Answer.
+"""R08 answering agent on the OpenAI Agents SDK: plan and evidence -> normalized Answer.
 
-The model proposes tool calls and text. This module decides what runs, numbers the
-evidence, enforces the limits and turns every failure into an explicit status. R11 checks
-the text (`faithfulness`) and scores the cited evidence (`calibration`).
+The SDK runs the model and the R09 tools (`Runner.run_streamed`). This module decides what
+runs, numbers the evidence, enforces the limits, streams only checked text and turns every
+failure into an explicit status. R11 checks each streamed segment and the whole answer
+(`faithfulness`) and scores the cited evidence (`calibration`).
+See docs/Agent_Runtime_and_Streaming.md.
 """
 
+import asyncio
 import json
 import logging
+import re
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -14,14 +19,19 @@ from datetime import datetime, tzinfo
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
-from typing import Protocol, Self
+from typing import Any, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import openai
+from agents import Agent, FunctionTool, ModelSettings, RunConfig, Runner, set_tracing_disabled
+from agents.exceptions import AgentsException, MaxTurnsExceeded
+from agents.models.interface import Model
+from agents.tool_context import ToolContext
 from pydantic import ValidationError
 
 from recallcam_backend.query.calibration import Calibration, Signals
-from recallcam_backend.query.faithfulness import CountFact, Facts, review, tidy
+from recallcam_backend.query.faithfulness import CountFact, Facts, review, segment_ok, tidy
 from recallcam_backend.query.tools.base import (
     Overview,
     Tool,
@@ -40,25 +50,31 @@ from recallcam_shared.contracts.answer import (
     ToolOutcome,
     ToolTrace,
 )
-from recallcam_shared.contracts.query import QueryPlan, QuestionType, RankedResults
-from recallcam_shared.inference.llm import (
-    ChatMessage,
-    LLMError,
-    LLMErrorCode,
-    LLMReply,
-    ToolCall,
-    ToolSpec,
-)
+from recallcam_shared.contracts.query import Aggregation, QueryPlan, QuestionType, RankedResults
+from recallcam_shared.contracts.stream import ToolState, tool_label
+from recallcam_shared.inference.llm import LLMError, LLMErrorCode, ToolCall
 from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "answer_agent.v0.2"
-PRODUCER_VERSION = "r11-agent/0.2"
+PRODUCER_VERSION = "r08-sdk-agent/0.3"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
 MAX_TOOL_RESULT_CHARS = 12_000
 MAX_GAPS_SHOWN = 3
+EXTRA_TURNS = 2  # model turns beyond one per allowed tool call: the answer and a spare
+
+# Questions, captions and tool results must never leave for a trace service.
+set_tracing_disabled(True)
+RUN_CONFIG = RunConfig(
+    tracing_disabled=True,
+    trace_include_sensitive_data=False,
+    workflow_name="recallcam-answer",
+    tool_not_found_behavior="return_error_to_model",
+)
+# A sentence end, the citation markers after it, then a space: a segment can be checked.
+_SEGMENT_END = re.compile(r"(?:[.!?؟。](?:\s*\[c\d+\])*\s+|\n+)(?=[^\s\[]|$)")
 
 MESSAGES = {
     AnswerStatus.NOT_FOUND: {
@@ -88,21 +104,22 @@ GAP_NOTE = {
 
 
 class AgentStep(StrEnum):
-    """Progress that can be shown to the user. Draft text is never reported."""
+    """Progress that can be shown to the user. Unchecked text is never reported."""
 
     WRITING = "writing"
     LOOKING_CLOSER = "looking_closer"
     CORRECTING = "correcting"
 
 
-class ChatLLM(Protocol):
-    def chat(
-        self,
-        messages: list[ChatMessage],
-        *,
-        tools: list[ToolSpec] | None = None,
-        timeout: float | None = None,
-    ) -> LLMReply: ...
+EventSink = Callable[[str, dict[str, Any]], None]  # (event type, fields) for the chat stream
+
+
+class Cancelled(Exception):
+    """The question was stopped. `trace` holds the tool calls that ran before."""
+
+    def __init__(self, trace: list[ToolTrace]) -> None:
+        super().__init__("cancelled")
+        self.trace = trace
 
 
 @dataclass(frozen=True)
@@ -146,6 +163,22 @@ class _Run:
     trace: list[ToolTrace] = field(default_factory=list)
     searched: bool = False  # something was really looked up, so abstaining is meaningful
     model: str | None = None
+    emit: EventSink = lambda kind, fields: None
+    cancel: threading.Event | None = None
+    abort: "_Failure | None" = None  # raised by a tool, ends the SDK run
+    stop: Callable[[], None] = lambda: None  # cancels the current SDK run
+    segments: "_Segments | None" = None
+
+    _lock: asyncio.Lock | None = None
+
+    def cancelled(self) -> bool:
+        return self.cancel is not None and self.cancel.is_set()
+
+    @property
+    def lock(self) -> asyncio.Lock:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
 
     def add(self, items: Sequence[EvidenceItem]) -> list[Citation]:
         """Number new clips; a clip seen again keeps its id and gains later verification."""
@@ -161,6 +194,7 @@ class _Run:
                 changes = {
                     "found_by": list(dict.fromkeys([*known.found_by, *item.found_by])),
                     "caption": known.caption or item.caption,
+                    "candidate_id": known.candidate_id or item.candidate_id,
                 }
                 if item.verified is not None:
                     changes["verified"] = item.verified
@@ -187,18 +221,25 @@ def system_prompt() -> str:
 
 
 class AnswerAgent:
+    """One SDK agent run per question; no session or conversation is kept between them."""
+
     def __init__(
         self,
-        llm: ChatLLM,
+        model: Model,
         *,
         limits: AgentLimits | None = None,
         calibration: Calibration | None = None,
         clock: Callable[[], float] = time.monotonic,
+        model_settings: ModelSettings | None = None,
     ) -> None:
-        self.llm = llm
+        self.model = model
         self.limits = limits or AgentLimits()
         self.calibration = calibration
         self.clock = clock
+        # One tool at a time: tools share the deadline and the numbered evidence.
+        self.model_settings = model_settings or ModelSettings(
+            temperature=0, parallel_tool_calls=False
+        )
 
     def answer(
         self,
@@ -212,6 +253,8 @@ class AnswerAgent:
         cameras: Mapping[UUID, str] | None = None,
         timezone: str | None = None,
         progress: Callable[[AgentStep], None] = lambda step: None,
+        events: EventSink = lambda kind, fields: None,
+        cancel: threading.Event | None = None,
     ) -> Answer:
         """Answer from `ranked` (R05) and any extra evidence the model fetches with `tools`.
 
@@ -220,7 +263,41 @@ class AnswerAgent:
         `timezone` is the clock shown to the user when the plan has no period.
 
         With no tools this is the specification's single-call baseline.
+        `events` receives tool cards and checked text while the answer is written.
+        Setting `cancel` stops the run: no tool or model call starts afterwards and
+        `Cancelled` is raised. Runs its own event loop: call it from a worker thread.
         """
+        return asyncio.run(
+            self._answer(
+                query_id,
+                plan,
+                tools,
+                ranked,
+                captions,
+                overview=overview,
+                cameras=cameras,
+                timezone=timezone,
+                progress=progress,
+                events=events,
+                cancel=cancel,
+            )
+        )
+
+    async def _answer(
+        self,
+        query_id: UUID,
+        plan: QueryPlan,
+        tools: Sequence[Tool],
+        ranked: RankedResults | None,
+        captions: Mapping[UUID, str] | None,
+        *,
+        overview: Overview | None,
+        cameras: Mapping[UUID, str] | None,
+        timezone: str | None,
+        progress: Callable[[AgentStep], None],
+        events: EventSink,
+        cancel: threading.Event | None,
+    ) -> Answer:
         by_name = {tool.name: tool for tool in tools}
         if len(by_name) != len(tools):
             raise ValueError("Tool names must be unique.")
@@ -232,7 +309,12 @@ class AnswerAgent:
             cameras=cameras or {},
             progress=progress,
             zone=ZoneInfo(zone) if zone else None,
+            emit=events,
+            cancel=cancel,
         )
+        run.segments = _Segments(run)
+        if run.cancelled():
+            raise Cancelled(run.trace)
         if overview is not None and overview.items:
             run.searched = True
             run.add(overview.items)
@@ -250,7 +332,7 @@ class AnswerAgent:
             if run.plan_count == 0:  # SQL already answered; a model could only add doubt
                 status, text = AnswerStatus.NOT_FOUND, ""
             else:
-                status, text = self._loop(plan, by_name, ranked, run)
+                status, text = await self._loop(plan, by_name, ranked, run)
         except _Failure as error:
             if run.fallback is not None:
                 status, text = AnswerStatus.ANSWERED, run.fallback
@@ -264,6 +346,14 @@ class AnswerAgent:
             confidence = self._confidence(plan, text, evidence)
             if confidence is not None and confidence < self.calibration.abstain_below:
                 status, confidence = AnswerStatus.NOT_FOUND, None
+        stated = text if status == AnswerStatus.ANSWERED else ""
+        count = _answer_count(plan, status, stated, run)
+        if (
+            count is None
+            and status == AnswerStatus.ANSWERED
+            and plan.aggregation == Aggregation.COUNT
+        ):
+            status, confidence = AnswerStatus.NOT_FOUND, None  # a count with no SQL behind it
         if status != AnswerStatus.ANSWERED:
             text = MESSAGES[status][plan.language]
         elif overview is not None and overview.gaps:
@@ -278,6 +368,7 @@ class AnswerAgent:
             citations=[c for c in evidence if c.id in cited],
             other_evidence=[c for c in evidence if c.id not in cited],
             confidence=confidence,
+            count=count,
             failure=failure,
             tool_calls=run.trace,
             model=run.model,
@@ -293,33 +384,22 @@ class AnswerAgent:
         signals = Signals.of([c for c in evidence if c.id in ids])
         return None if signals is None else self.calibration.confidence(signals)
 
-    def _loop(
+    async def _loop(
         self, plan: QueryPlan, tools: dict[str, Tool], ranked: RankedResults | None, run: _Run
     ) -> tuple[AnswerStatus, str]:
-        messages = [
-            ChatMessage("system", system_prompt()),
-            ChatMessage("user", _question_message(plan, ranked, run)),
-        ]
-        specs = [
-            ToolSpec(tool.name, tool.description, tool.arguments.model_json_schema())
-            for tool in tools.values()
-        ]
+        agent = Agent(
+            name="recallcam-answer",
+            instructions=system_prompt(),
+            model=self.model,
+            model_settings=self.model_settings,
+            tools=[self._sdk_tool(tool, tools, run) for tool in tools.values()],
+        )
+        items: list = [{"role": "user", "content": _question_message(plan, ranked, run)}]
         corrections = 0
         run.progress(AgentStep.WRITING)
         while True:
-            # Every requested call is traced, even a refused one, so the loop terminates.
-            can_call = bool(specs) and len(run.trace) < self.limits.max_tool_calls
-            reply = self._ask(messages, specs if can_call else None, run)
-            if reply.tool_calls and can_call:
-                run.progress(AgentStep.LOOKING_CLOSER)
-                messages.append(ChatMessage("assistant", reply.text, reply.tool_calls))
-                for call in reply.tool_calls:
-                    content = self._call_tool(call, tools, run)
-                    messages.append(ChatMessage("tool", content, tool_call_id=call.call_id))
-                run.progress(AgentStep.WRITING)
-                continue
-
-            text = tidy(reply.text)
+            result = await self._stream(agent, items, tools, run)
+            text = tidy(str(result.final_output or ""))
             if _abstains(text):
                 problems = _abstention_problems(run)
                 if not problems:
@@ -333,31 +413,142 @@ class AnswerAgent:
             if corrections >= self.limits.max_corrections:
                 raise _Failure(AnswerFailure.INVALID_ANSWER)
             corrections += 1
+            run.segments.reset()  # the corrected answer replaces what was shown
             run.progress(AgentStep.CORRECTING)
-            messages.append(ChatMessage("assistant", reply.text))
-            messages.append(ChatMessage("user", _correction(problems)))
+            items = [
+                *result.to_input_list(),
+                {"role": "user", "content": _correction(problems)},
+            ]
 
-    def _ask(
-        self, messages: list[ChatMessage], specs: list[ToolSpec] | None, run: _Run
-    ) -> LLMReply:
+    async def _stream(self, agent: Agent, items: list, tools: dict[str, Tool], run: _Run):
+        """One SDK run until the model answers in text, with the deadline and cancellation."""
         remaining = run.deadline - self.clock()
         if remaining <= 0:
             raise _Failure(AnswerFailure.DEADLINE_EXCEEDED)
+        result = Runner.run_streamed(
+            agent,
+            input=items,
+            max_turns=self.limits.max_tool_calls + EXTRA_TURNS,
+            run_config=RUN_CONFIG,
+        )
+        run.stop = result.cancel
+        watcher = asyncio.create_task(_watch(run))
         try:
-            reply = self.llm.chat(messages, tools=specs, timeout=remaining)
-        except LLMError as error:
-            logger.warning("LLM call failed: %s (%s)", error, error.code.value)
-            if self.clock() >= run.deadline:
-                code = AnswerFailure.DEADLINE_EXCEEDED
-            elif error.code in (LLMErrorCode.UNAVAILABLE, LLMErrorCode.TIMEOUT):
-                code = AnswerFailure.LLM_UNAVAILABLE
-            else:
-                code = AnswerFailure.LLM_ERROR
+            async with asyncio.timeout(remaining):
+                async for event in result.stream_events():
+                    self._on_event(event, tools, run)
+        except TimeoutError as error:
+            result.cancel()
+            raise _Failure(AnswerFailure.DEADLINE_EXCEEDED) from error
+        except MaxTurnsExceeded as error:
+            raise _Failure(AnswerFailure.INVALID_ANSWER) from error
+        except (LLMError, openai.OpenAIError, AgentsException) as error:
+            code = self._failure_of(error, run)
+            logger.warning("Model call failed: %s (%s)", type(error).__name__, code.value)
             raise _Failure(code) from error
-        run.model = reply.model
-        return reply
+        finally:
+            watcher.cancel()
+            run.stop = lambda: None
+        if run.cancelled():
+            raise Cancelled(run.trace)
+        if run.abort is not None:
+            raise run.abort
+        return result
 
-    def _call_tool(self, call: ToolCall, tools: dict[str, Tool], run: _Run) -> str:
+    def _on_event(self, event: Any, tools: dict[str, Tool], run: _Run) -> None:
+        if event.type == "raw_response_event":
+            run.model = run.model or _model_name(self.model)
+            if event.data.type == "response.output_text.delta":
+                run.segments.feed(event.data.delta)
+        elif event.type == "run_item_stream_event" and event.name == "tool_called":
+            run.segments.discard()  # text written before a tool call is not the answer
+            name = getattr(event.item.raw_item, "name", "")
+            if name not in tools:  # the SDK answers the model itself; keep it in the audit
+                run.trace.append(
+                    ToolTrace(
+                        name=name.strip() or "unnamed",
+                        arguments=str(getattr(event.item.raw_item, "arguments", "")),
+                        outcome=ToolOutcome.UNKNOWN_TOOL,
+                        latency_ms=0,
+                    )
+                )
+
+    def _failure_of(self, error: Exception, run: _Run) -> AnswerFailure:
+        if self.clock() >= run.deadline:
+            return AnswerFailure.DEADLINE_EXCEEDED
+        if isinstance(error, LLMError):
+            unavailable = error.code in (LLMErrorCode.UNAVAILABLE, LLMErrorCode.TIMEOUT)
+        elif isinstance(error, openai.APIStatusError):
+            unavailable = error.status_code in (408, 429) or error.status_code >= 500
+        else:
+            unavailable = isinstance(error, openai.APIConnectionError)  # includes timeouts
+        return AnswerFailure.LLM_UNAVAILABLE if unavailable else AnswerFailure.LLM_ERROR
+
+    def _sdk_tool(self, tool: Tool, tools: dict[str, Tool], run: _Run) -> FunctionTool:
+        """An R09 tool for the SDK. The model only chooses arguments; the scope stays bound."""
+
+        async def invoke(context: ToolContext, arguments: str) -> str:
+            call = ToolCall(context.tool_call_id, tool.name, arguments)
+            card = context.tool_call_id or f"t{len(run.trace) + 1}"
+            async with run.lock:
+                if run.cancelled() or run.abort is not None:
+                    return json.dumps({"error": "The question was stopped."})
+                run.progress(AgentStep.LOOKING_CLOSER)
+                run.emit(
+                    "tool",
+                    {
+                        "call_id": card,
+                        "label": tool_label(tool.name),
+                        "state": ToolState.RUNNING.value,
+                    },
+                )
+                try:
+                    content, state, found = await asyncio.to_thread(
+                        self._call_tool, call, tools, run
+                    )
+                except _Failure as failure:
+                    run.abort = failure
+                    run.stop()
+                    content, state, found = (
+                        json.dumps({"error": "Time is up."}),
+                        ToolState.FAILED,
+                        None,
+                    )
+                if run.cancelled():
+                    state = ToolState.CANCELLED
+                    run.stop()  # before the SDK asks the model again
+                elif run.abort is None and self.clock() >= run.deadline:
+                    run.abort = _Failure(AnswerFailure.DEADLINE_EXCEEDED)  # no model call after
+                    run.stop()
+                run.emit(
+                    "tool",
+                    {
+                        "call_id": card,
+                        "label": tool_label(tool.name),
+                        "state": state.value,
+                        "found": found,
+                    },
+                )
+                run.progress(AgentStep.WRITING)
+                return content
+
+        def enabled(*_: object) -> bool:
+            # Tools are withdrawn once the budget is spent, so the model has to answer.
+            return len(run.trace) < self.limits.max_tool_calls and not run.cancelled()
+
+        return FunctionTool(
+            name=tool.name,
+            description=tool.description,
+            params_json_schema=tool.arguments.model_json_schema(),
+            on_invoke_tool=invoke,
+            strict_json_schema=False,
+            is_enabled=enabled,
+        )
+
+    def _call_tool(
+        self, call: ToolCall, tools: dict[str, Tool], run: _Run
+    ) -> tuple[str, ToolState, int | None]:
+        """Run one call in a worker thread: the content for the model and the card state."""
         started = self.clock()
         result, citations = None, []
         if len(run.trace) >= self.limits.max_tool_calls:
@@ -385,8 +576,8 @@ class AnswerAgent:
             )
         )
         if result is None:
-            return json.dumps({"error": error}, ensure_ascii=False)
-        return _tool_message(result, citations, run)
+            return json.dumps({"error": error}, ensure_ascii=False), ToolState.FAILED, None
+        return _tool_message(result, citations, run), ToolState.COMPLETED, len(citations)
 
     @staticmethod
     def _execute(
@@ -415,6 +606,62 @@ class AnswerAgent:
 
     def _elapsed_ms(self, started: float) -> int:
         return max(0, round((self.clock() - started) * 1000))
+
+
+class _Segments:
+    """Checked answer text for the chat. A sentence is shown once R11 accepts it.
+
+    A piece that fails waits for more text; it is never shown unchecked. `reset` withdraws
+    everything shown, for a correction; the final answer always replaces the streamed text.
+    """
+
+    def __init__(self, run: _Run) -> None:
+        self.run = run
+        self.version = 1
+        self.shown = ""
+        self.pending = ""
+
+    def feed(self, delta: str) -> None:
+        self.pending += delta
+        ends = list(_SEGMENT_END.finditer(self.pending))
+        if not ends:
+            return
+        piece = self.pending[: ends[-1].end()]
+        if not segment_ok(tidy(piece), self.run.facts()):
+            return
+        self.pending = self.pending[len(piece) :]
+        self.shown += piece
+        self.run.emit(
+            "text",
+            {
+                "version": self.version,
+                "delta": piece,
+                "citations": list(dict.fromkeys(CITATION_MARKER.findall(piece))),
+            },
+        )
+
+    def discard(self) -> None:
+        """The model went on to call a tool: what it wrote is not the answer."""
+        self.reset()
+
+    def reset(self) -> None:
+        self.pending = ""
+        if self.shown:
+            self.shown = ""
+            self.version += 1
+            self.run.emit("reset", {"version": self.version})
+
+
+async def _watch(run: _Run) -> None:
+    """Stop the SDK run as soon as the question is cancelled."""
+    while not run.cancelled():
+        await asyncio.sleep(0.05)
+    run.stop()
+
+
+def _model_name(model: Model) -> str | None:
+    name = getattr(model, "model", None)
+    return name if isinstance(name, str) and name else None
 
 
 def _evidence_view(citation: Citation, run: _Run) -> dict:
@@ -450,6 +697,22 @@ def _question_message(plan: QueryPlan, ranked: RankedResults | None, run: _Run) 
     if ranked is not None and ranked.count is not None:
         message["sql_count"] = ranked.count
     return json.dumps(message, ensure_ascii=False)
+
+
+def _answer_count(plan: QueryPlan, status: AnswerStatus, text: str, run: _Run) -> int | None:
+    """SQL count reported with a counting answer: the plan count, else the one the text states."""
+    if plan.aggregation != Aggregation.COUNT:
+        return None
+    if status == AnswerStatus.NOT_FOUND:
+        return 0 if run.plan_count == 0 else None
+    if run.plan_count is not None or status != AnswerStatus.ANSWERED:
+        return run.plan_count
+    if not run.counts:
+        return None
+    stated = {
+        int(n) for n in re.findall(r"(?<![\d.:])\d+(?![\d.:])", CITATION_MARKER.sub(" ", text))
+    }
+    return next((c.value for c in reversed(run.counts) if c.value in stated), run.counts[-1].value)
 
 
 def _tool_message(result: ToolResult, citations: list[Citation], run: _Run) -> str:

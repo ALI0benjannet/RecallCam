@@ -21,9 +21,11 @@ from test_hybrid_retrieval import CAM, OTHER_CAM, T0, VIDEO
 from test_investigation import QUESTION, TEXT, PlannerLLM, ScriptedLLM, investigator
 
 from recallcam_backend.main import create_app
+from recallcam_backend.query.investigation import InvestigationRequest
 from recallcam_backend.routes import queries
 from recallcam_backend.security import TokenService
 from recallcam_backend.services import evidence_export, query_history
+from recallcam_shared.contracts.answer import ToolOutcome, ToolTrace
 from recallcam_shared.database.models import (
     AuditEvent,
     Camera,
@@ -158,6 +160,26 @@ def test_rejections_and_failures_are_recorded(api):
     assert outcome["rejection"]["code"] == "SENSITIVE_ATTRIBUTE"
     with api.factory() as session:
         assert not any("secret" in (t or "") for t in session.scalars(select(QueryLog.text)))
+
+
+def test_a_stopped_question_keeps_its_tools_but_no_text(api):
+    trace = ToolTrace(
+        name="search_chunks",
+        arguments='{"text": "red"}',
+        outcome=ToolOutcome.OK,
+        evidence_ids=[],
+        latency_ms=3,
+    )
+    with api.factory() as session:
+        query_id = query_history.open_question(
+            session, InvestigationRequest(**BODY), api.users["operator"].user_id
+        )
+    query_history.close_question(api.factory, query_id, query_history.Stopped("Stopped.", [trace]))
+    item = api("operator", "GET").json()["items"][0]
+    assert item["status"] == "CANCELLED"
+    detail = api("supervisor", "GET", f"/{query_id}").json()
+    assert detail["outcome"] == {"type": "cancelled", "message": "Stopped."}
+    assert [t["name"] for t in detail["tool_calls"]] == ["search_chunks"]
 
 
 def test_no_answer_is_shown_when_it_cannot_be_logged(api, monkeypatch):

@@ -1,5 +1,6 @@
 """R13 durable questions: log, history, feedback. No clip is shown before it is logged."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from recallcam_backend.query.investigation import InvestigationRequest
 from recallcam_backend.security import Principal
 from recallcam_backend.services.audit import record_audit
 from recallcam_shared.contracts.access import ROLE_PERMISSIONS, Permission
-from recallcam_shared.contracts.answer import Answer
+from recallcam_shared.contracts.answer import Answer, ToolTrace
 from recallcam_shared.contracts.history import (
     FeedbackInput,
     QuestionDetail,
@@ -56,15 +57,26 @@ def open_question(session: Session, request: InvestigationRequest, user_id: UUID
     return row.query_id
 
 
+@dataclass(frozen=True)
+class Stopped:
+    """A question stopped by its user. Only the tool calls that ran are kept, no draft text."""
+
+    message: str
+    tool_calls: list[ToolTrace]
+
+
 def close_question(
-    factory: sessionmaker, query_id: UUID, result: Answer | QueryRejection | str
+    factory: sessionmaker, query_id: UUID, result: Answer | QueryRejection | Stopped | str
 ) -> None:
-    """Save the result. A string is an error message."""
+    """Save the checked outcome. A string is an error message."""
     with factory() as session:
         row = session.get(QueryLog, query_id, with_for_update=True)
         row.finished_at = datetime.now(UTC)
         if isinstance(result, str):
             row.status, row.text = "ERROR", result
+        elif isinstance(result, Stopped):
+            row.status, row.text = "CANCELLED", result.message
+            _save_tool_calls(session, row, result.tool_calls)
         elif isinstance(result, QueryRejection):
             row.status, row.text = "REJECTED", result.message
             row.rejection_code = result.code.value
@@ -92,6 +104,7 @@ def _save_answer(session: Session, row: QueryLog, answer: Answer) -> None:
     row.producer_version = answer.producer_version
     row.plan = answer.plan.model_dump(mode="json")
     row.confidence = answer.confidence
+    row.answer_count = answer.count
     row.failure = answer.failure.value if answer.failure else None
     row.model = answer.model
     row.prompt_version = answer.prompt_version
@@ -114,7 +127,11 @@ def _save_answer(session: Session, row: QueryLog, answer: Answer) -> None:
                 record=clip.model_dump(mode="json"),
             )
         )
-    for position, call in enumerate(answer.tool_calls):
+    _save_tool_calls(session, row, answer.tool_calls)
+
+
+def _save_tool_calls(session: Session, row: QueryLog, calls: list[ToolTrace]) -> None:
+    for position, call in enumerate(calls):
         session.add(
             QueryToolCall(
                 query_id=row.query_id,
@@ -279,6 +296,8 @@ def stored_outcome(row: QueryLog, clips: list[QueryClip]) -> dict | None:
         }
     if row.status == "ERROR":
         return {"type": "error", "message": row.text}
+    if row.status == "CANCELLED":
+        return {"type": "cancelled", "message": row.text}
     records = [(clip.cited, clip.record or _bare_clip(clip)) for clip in clips]
     return {
         "type": "answer",
@@ -291,6 +310,7 @@ def stored_outcome(row: QueryLog, clips: list[QueryClip]) -> dict | None:
             "citations": [record for cited, record in records if cited],
             "other_evidence": [record for cited, record in records if not cited],
             "confidence": row.confidence,
+            "count": row.answer_count,
             "failure": row.failure,
             "model": row.model,
             "prompt_version": row.prompt_version,

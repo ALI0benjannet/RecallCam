@@ -1,7 +1,7 @@
-"""R01 draft query contracts: query plans, ranked candidates and grounded moments.
+"""R01 query contracts: query plans, ranked candidates and grounded moments.
 
-Draft 0.1, owned by Boutheina (R01). The answer/citation shape is agreed with Ons
-(R08/R11) before this draft is frozen. Evidence reuses the P01 ClipReference.
+Version 1.0, owned by Boutheina (R01), frozen on 18 December 2026 together with the answer
+contract agreed with Ons (R08/R11). Evidence reuses the P01 ClipReference.
 These models define data only; no planner, retriever or grounding model runs here.
 """
 
@@ -31,7 +31,7 @@ TIME_TOLERANCE_SECONDS = 0.001
 class QueryRecord(Contract):
     """Independent query-side record. Versioned separately from processing v1."""
 
-    schema_version: Literal["0.1"] = "0.1"
+    schema_version: Literal["1.0"] = "1.0"
     producer_version: NonEmptyStr
 
 

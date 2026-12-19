@@ -5,6 +5,7 @@ It connects R02, R04, R05, R08, R09 and R11. Everything it needs from the index 
 reports the workflow as unavailable instead of answering from nothing.
 """
 
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from recallcam_backend.query.agent import AgentStep, AnswerAgent
+from recallcam_backend.query.agent import AgentStep, AnswerAgent, Cancelled, EventSink
 from recallcam_backend.query.authorization import AccessDenied, Caller, Catalogue, build_scope
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable
@@ -119,8 +120,14 @@ class Investigator:
         caller: Caller,
         progress: Callable[[Step], None] = lambda step: None,
         query_id: UUID | None = None,
+        events: EventSink = lambda kind, fields: None,
+        cancel: threading.Event | None = None,
     ) -> Answer | QueryRejection:
-        """LLMError from the planner reaches the caller; the agent turns its own into a status."""
+        """LLMError from the planner reaches the caller; the agent turns its own into a status.
+
+        `events` receives tool cards and checked answer text. Setting `cancel` stops the
+        work: `agent.Cancelled` is raised before any further tool or model call.
+        """
         progress(Step.PLANNING)
         known = self.cameras()
         # The planner only sees the chosen cameras, so it cannot pick another one.
@@ -147,6 +154,8 @@ class Investigator:
                 return _reject(plan, QueryErrorCode.UNRESOLVED_TIME, _OUTSIDE_PERIOD)
             plan = plan.model_copy(update={"time_range": limited})
 
+        if cancel is not None and cancel.is_set():
+            raise Cancelled([])
         progress(Step.SEARCHING)
         query_id = query_id or uuid4()
         toolkit = Toolkit(
@@ -181,6 +190,8 @@ class Investigator:
             cameras={cid: info.name for cid, info in known.items()},
             timezone=self.default_timezone,
             progress=lambda step: progress(Step(step.value)),
+            events=events,
+            cancel=cancel,
         )
 
     def _period(

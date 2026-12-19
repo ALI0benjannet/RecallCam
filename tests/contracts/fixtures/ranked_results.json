@@ -1,9 +1,9 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "1.0",
   "producer_version": "fixture/0.1",
   "query_id": "77777777-7777-4777-8777-777777777771",
   "plan": {
-    "schema_version": "0.1",
+    "schema_version": "1.0",
     "producer_version": "fixture/0.1",
     "question": "Quand est-ce qu'une personne avec un sac à dos rouge est entrée ce matin ?",
     "language": "fr",
@@ -37,7 +37,7 @@
   },
   "candidates": [
     {
-      "schema_version": "0.1",
+      "schema_version": "1.0",
       "producer_version": "fixture/0.1",
       "t_start": 0,
       "t_end": 10,

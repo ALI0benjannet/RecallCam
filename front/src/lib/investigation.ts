@@ -26,6 +26,8 @@ export type Answer = {
   citations: EvidenceClip[];
   other_evidence: EvidenceClip[];
   confidence: number | null;
+  /** SQL count of a counting (Q2) question, absent for other questions. */
+  count?: number | null;
 };
 export type Recording = {
   title: string;
@@ -39,7 +41,16 @@ export type Outcome =
   | { type: "answer"; answer: Answer; recordings: Record<string, Recording> }
   | { type: "rejection"; rejection: Rejection }
   | { type: "error"; message: string }
-  | { type: "stopped" };
+  | { type: "stopped"; message?: string };
+/** One tool card. Completed means the call finished; `found` may be 0. */
+export type ToolCard = {
+  call_id: string;
+  label: string;
+  state: "running" | "completed" | "failed" | "cancelled";
+  found: number | null;
+};
+/** Checked answer text received so far, for one answer version. */
+export type Draft = { version: number; text: string };
 export type Limits = {
   camera_ids: string[];
   t_start_abs: string | null;
@@ -77,6 +88,8 @@ export type Turn = {
   question: string;
   step: Step | null;
   outcome: Outcome | null;
+  tools?: ToolCard[];
+  draft?: Draft | null;
 };
 
 export const allClips = (answer: Answer) => [...answer.citations, ...answer.other_evidence];
@@ -89,11 +102,21 @@ export const statusLabels = {
   FAILED: "Failed",
   REJECTED: "Refused",
   ERROR: "Error",
+  CANCELLED: "Stopped",
 };
+
+type ServerOutcome = Outcome | { type: "cancelled"; message: string };
+/** The server says "cancelled"; the page calls it "stopped", as when the user stops it. */
+export const toOutcome = (outcome: ServerOutcome): Outcome =>
+  outcome.type === "cancelled" ? { type: "stopped", message: outcome.message } : outcome;
 
 export const questions = (params: URLSearchParams) =>
   request<Page<QuestionSummary>>(`/api/queries?${params}`);
-export const storedQuestion = (id: string) => request<QuestionDetail>(`/api/queries/${id}`);
+export const storedQuestion = (id: string) =>
+  request<QuestionDetail>(`/api/queries/${id}`).then((detail) => ({
+    ...detail,
+    outcome: detail.outcome && toOutcome(detail.outcome as ServerOutcome),
+  }));
 export const sendVerdict = (id: string, target: string, verdict: Verdict | null) =>
   request<void>(`/api/queries/${id}/feedback`, {
     method: "PUT",
@@ -117,12 +140,29 @@ export const stepLabels: Record<Step, string> = {
 export const investigationStatus = (signal?: AbortSignal) =>
   request<{ available: boolean; message: string | null }>("/api/queries/status", { signal });
 
-/** Read newline-delimited events. Resolves with the final one, always sent by the server. */
+type StreamEvent = { query_id: string; seq: number } & (
+  | { type: "progress"; step: Step }
+  | ({ type: "tool" } & ToolCard)
+  | { type: "text"; version: number; delta: string; citations: string[] }
+  | { type: "reset"; version: number }
+  | ServerOutcome
+);
+
+/**
+ * Read newline-delimited events (stream 0.1). Resolves with the final one, always sent by
+ * the server. Text is already checked by the server; a reset withdraws earlier versions.
+ */
 export async function ask(
   question: string,
   purpose: string,
   limits: Limits,
-  options: { signal: AbortSignal; onStep: (step: Step) => void },
+  options: {
+    signal: AbortSignal;
+    onStep: (step: Step) => void;
+    onTool?: (card: ToolCard) => void;
+    onText?: (version: number, delta: string) => void;
+    onReset?: (version: number) => void;
+  },
 ): Promise<Outcome> {
   const response = await openStream("/api/queries", {
     method: "POST",
@@ -132,6 +172,8 @@ export async function ask(
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let outcome: Outcome | null = null;
+  let queryId: string | null = null;
+  let last = -1;
   for (;;) {
     const { done, value } = await reader.read();
     buffer += value ?? "";
@@ -139,9 +181,18 @@ export async function ask(
     buffer = done ? "" : (lines.pop() ?? "");
     for (const line of lines) {
       if (!line.trim()) continue;
-      const event = JSON.parse(line) as Outcome | { type: "progress"; step: Step };
+      const event = JSON.parse(line) as StreamEvent;
+      // One stream is one question: ignore repeated, late or foreign lines.
+      queryId ??= event.query_id;
+      if (event.query_id !== queryId || event.seq <= last || outcome) continue;
+      last = event.seq;
       if (event.type === "progress") options.onStep(event.step);
-      else outcome = event;
+      else if (event.type === "tool") {
+        const { call_id, label, state, found } = event;
+        options.onTool?.({ call_id, label, state, found: found ?? null });
+      } else if (event.type === "text") options.onText?.(event.version, event.delta);
+      else if (event.type === "reset") options.onReset?.(event.version);
+      else outcome = toOutcome(event);
     }
     if (done) break;
   }

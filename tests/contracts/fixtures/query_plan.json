@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "1.0",
   "producer_version": "fixture/0.1",
   "question": "Quand est-ce qu'une personne avec un sac à dos rouge est entrée ce matin ?",
   "language": "fr",

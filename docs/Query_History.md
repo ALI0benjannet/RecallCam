@@ -6,12 +6,12 @@ Owner: Ons Alouini. Every question from the [investigation chat](Investigation_C
 
 | Table | Content |
 | --- | --- |
-| `queries` | User, time, reason, question, chosen limits, plan, result, confidence, model, prompt version and latency |
+| `queries` | User, time, reason, question, chosen limits, plan, result, confidence, the counted number of a Q2 answer (`answer_count`), model, prompt version and latency |
 | `query_clips` | Every clip returned, cited or not: recording, camera, index revision, times and the R08 citation |
 | `query_tool_calls` | The agent's tool calls: arguments, outcome, evidence IDs, count and latency |
 | `query_feedback` | One verdict (`correct` or `wrong`) per user on the answer or on a clip |
 
-Migration `0009_query_history` creates them. It follows the P15 catalogue migration (`0008_publication_catalogue`).
+Migration `0009_query_history` creates them. It follows the P15 catalogue migration (`0008_publication_catalogue`). Migration `0010_cancelled_questions` adds the `CANCELLED` status and `answer_count` (R01 1.0); going back turns `CANCELLED` rows into `ERROR`.
 
 1. The question is committed as `RUNNING` **before** the search. If the database is unavailable, nothing is searched.
 2. The result and its clips are committed **before** they are sent. If that fails, the user gets an error and no clip.
@@ -59,12 +59,14 @@ There is no automatic deletion of the history itself. How long to keep it is a t
 
 `query_feedback` joined with `query_clips` gives the question, the clip, its rank and the verdict. R15 and re-ranker tuning can read it; nothing is trained automatically.
 
-## Streaming extension (pending)
+## Streamed answers
 
-The [agreed SDK and streaming direction](Agent_Runtime_and_Streaming.md) does not change what is stored: only the **final checked outcome** is saved as the answer, never a partial draft. Once R08/R12 stream checked segments and tool cards, R13 will also store each tool card's final state (started, finished, failed, cancelled) and mark an interrupted question as cancelled instead of `RUNNING`. The existing `query_tool_calls` table already keeps the arguments for the audit; tool cards on the screen never show them.
+With [streaming](Investigation_Chat.md#stream), only the **final checked outcome** is saved as the answer, never the streamed text. A question stopped by its user, or whose browser left, is saved as `CANCELLED` ("Stopped" on the page) with its message and the tool calls that ran; its streamed text is not kept. Each tool call row keeps its outcome (`OK`, `NO_MATCH`, `FAILED`, ...), which is the final state of its card; the card label is derived from the tool name. Cards never show arguments; supervisors see them in the audit.
 
 ## Status
 
 **Partial**, 17 December 2026. Passed: the test suite with a temporary PostgreSQL 16 (migration up, down and up again, model check), FFmpeg cutting on a generated video, and a browser check at 1440 px and 375 px with the real API, a temporary database and scripted models. The check covered the reason, feedback, history, search steps, an exported ZIP, a refusal, an Arabic question, an operator refused on export and audit, and a deleted recording.
 
-Not tested: a real model, a real index, real footage and real object storage. Questions stay unavailable until P15 and `LLM_MODEL_ID` are ready, so the history is empty until then. The answer contract (R08, draft 0.1) still needs the R01 agreement.
+19 December 2026 · Migration `0010` passed up, down, up and the model check on PostgreSQL 16; a [stopped question](../tests/test_query_history.py) is stored as `CANCELLED` with its tool calls, and a Q2 count is read back unchanged. Full suite: 761 passed, 33 skipped.
+
+Not tested: a real model, a real index, real footage and real object storage. Questions stay unavailable until P15 and `LLM_MODEL_ID` are ready, so the history is empty until then. The stream events (draft 0.1) still need Boutheina's agreement (R01).

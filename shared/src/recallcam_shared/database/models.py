@@ -443,7 +443,7 @@ class QueryLog(VersionedRecord, Base):
     __table_args__ = (
         CheckConstraint(
             "status IN ('RUNNING','ANSWERED','NOT_FOUND','EVIDENCE_ONLY','FAILED','REJECTED',"
-            "'ERROR')",
+            "'ERROR','CANCELLED')",
             name="status_values",
         ),
         Index("ix_queries_asked_at", "asked_at"),
@@ -466,6 +466,7 @@ class QueryLog(VersionedRecord, Base):
     text: Mapped[str | None] = mapped_column(Text)
     rejection_code: Mapped[str | None] = mapped_column(String(40))
     confidence: Mapped[float | None] = mapped_column(Float)
+    answer_count: Mapped[int | None] = mapped_column(Integer)  # R01 Answer.count (Q2)
     failure: Mapped[str | None] = mapped_column(String(40))
     model: Mapped[str | None] = mapped_column(String(200))
     prompt_version: Mapped[str | None] = mapped_column(String(80))

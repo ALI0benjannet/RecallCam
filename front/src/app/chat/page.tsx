@@ -73,18 +73,39 @@ export default function InvestigatePage() {
     const controller = new AbortController();
     running.current = controller;
     const id = crypto.randomUUID();
-    const update = (change: Partial<Turn>) =>
+    const change = (next: (turn: Turn) => Partial<Turn>) =>
       setLiveTurns((turns) =>
-        turns.map((turn) => (turn.id === id ? { ...turn, ...change } : turn)),
+        turns.map((turn) => (turn.id === id ? { ...turn, ...next(turn) } : turn)),
       );
+    const update = (values: Partial<Turn>) => change(() => values);
     setBusy(true);
     setQuestion("");
-    setLiveTurns((turns) => [...turns, { id, question: text, step: null, outcome: null }]);
+    setLiveTurns((turns) => [
+      ...turns,
+      { id, question: text, step: null, outcome: null, tools: [], draft: null },
+    ]);
     let outcome: Outcome;
     try {
       outcome = await ask(text, purpose, limits, {
         signal: controller.signal,
         onStep: (step) => update({ step }),
+        onTool: (card) =>
+          change((turn) => {
+            const tools = turn.tools ?? [];
+            const known = tools.some((item) => item.call_id === card.call_id);
+            return {
+              tools: known
+                ? tools.map((item) => (item.call_id === card.call_id ? card : item))
+                : [...tools, card],
+            };
+          }),
+        onText: (version, delta) =>
+          change(({ draft }) => {
+            if (draft && version < draft.version) return {}; // withdrawn text arriving late
+            const text = draft?.version === version ? draft.text + delta : delta;
+            return { draft: { version, text } };
+          }),
+        onReset: (version) => change(() => ({ draft: { version, text: "" } })),
       });
       if (outcome.type === "error") notifyError(new Error(outcome.message));
     } catch (error) {

@@ -1,18 +1,19 @@
 """Investigation API: questions (R12), then history, feedback and evidence export (R13).
 
-A question streams its progress, then one checked result, as newline-delimited JSON. Draft
-answer text is never sent: R11 checks the text only once it is complete, so an unchecked
-sentence could otherwise reach the screen.
+A question streams newline-delimited JSON events (`contracts.stream`): progress, tool cards,
+answer text that R11 has checked sentence by sentence, resets, then exactly one final
+outcome. Unchecked model text never leaves the server. If the browser goes away, the run
+is cancelled: no further tool or model call starts.
 """
 
-import json
+import asyncio
+import itertools
 import logging
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
-from queue import Queue
-from threading import BoundedSemaphore, Thread
+from threading import BoundedSemaphore, Event, Thread
 from typing import Literal
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.background import BackgroundTask
 
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
+from recallcam_backend.query.agent import Cancelled
 from recallcam_backend.query.authorization import Caller
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.security import require_permission
@@ -37,6 +39,7 @@ from recallcam_shared.contracts.history import (
     QuestionPage,
 )
 from recallcam_shared.contracts.query import QueryRejection
+from recallcam_shared.contracts.stream import STREAM_EVENT
 from recallcam_shared.inference.llm import LLMError
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
@@ -50,6 +53,8 @@ UNAVAILABLE = (
 LLM_UNAVAILABLE = "The language model could not be reached. Try again in a moment."
 UNEXPECTED = "The question could not be processed. Try again."
 EVIDENCE_DELETED = "A recording used for this answer was just deleted. Ask the question again."
+STOPPED = "The question was stopped before the answer was checked."
+DISCONNECT_CHECK_SECONDS = 0.5
 # Tool arguments are audit details, shown only with audit:read.
 HIDDEN = {"tool_calls"}
 _exports = BoundedSemaphore(1)  # copying and encoding originals is heavy: one at a time
@@ -85,28 +90,44 @@ def ask_question(
     )
 
 
-def _events(
+async def _events(
     investigator: Investigator,
     body: InvestigationRequest,
     caller: Caller,
     request: Request,
     query_id: UUID,
-) -> Iterator[str]:
-    """The work runs in a thread, so each step is sent when it starts.
+) -> AsyncIterator[str]:
+    """The work runs in a thread; each event is sent as soon as it happens.
 
-    It finishes and is logged even if the browser stops listening.
+    The outcome is logged before it is sent, even if the browser stops listening. A
+    browser that goes away cancels the run.
     """
     factory = request.app.state.session_factory
-    events: Queue[dict | None] = Queue()
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue[dict | None] = asyncio.Queue()
+    cancel = Event()
+
+    def put(event: dict | None) -> None:
+        try:
+            loop.call_soon_threadsafe(events.put_nowait, event)
+        except RuntimeError:  # nobody listens any more; the outcome is logged anyway
+            pass
+
+    def send(kind: str, fields: dict) -> None:
+        put({"type": kind, **fields})
 
     def report(step: Step) -> None:
-        events.put({"type": "progress", "step": step.value})
+        send("progress", {"step": step.value})
 
     def work() -> None:
         try:
-            result = investigator.run(body, caller, report, query_id)
+            result = investigator.run(body, caller, report, query_id, events=send, cancel=cancel)
             history.close_question(factory, query_id, result)  # logged before it is shown
-            events.put(_result_event(result, request) | {"query_id": str(query_id)})
+            final = _result_event(result, request)
+            send(final.pop("type"), final)
+        except Cancelled as stopped:
+            close(history.Stopped(STOPPED, stopped.trace))
+            send("cancelled", {"message": STOPPED})
         except history.EvidenceDeleted:
             fail(EVIDENCE_DELETED)
         except LLMError as error:
@@ -116,18 +137,38 @@ def _events(
             logger.exception("Investigation failed")
             fail(UNEXPECTED)
         finally:
-            events.put(None)
+            put(None)
+
+    def close(result: history.Stopped | str) -> None:
+        try:
+            history.close_question(factory, query_id, result)
+        except SQLAlchemyError:
+            logger.warning("The question could not be updated.")  # it stays RUNNING
 
     def fail(message: str) -> None:
-        events.put({"type": "error", "message": message, "query_id": str(query_id)})
-        try:
-            history.close_question(factory, query_id, message)
-        except SQLAlchemyError:
-            logger.warning("The failed question could not be updated.")  # it stays RUNNING
+        close(message)
+        send("error", {"message": message})
 
     Thread(target=work, name="investigation", daemon=True).start()
-    while (event := events.get()) is not None:
-        yield json.dumps(event, ensure_ascii=False) + "\n"
+    numbers = itertools.count()
+    finished = False
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(events.get(), DISCONNECT_CHECK_SECONDS)
+            except TimeoutError:
+                if await request.is_disconnected():
+                    return
+                continue
+            if event is None:
+                finished = True
+                return
+            event |= {"query_id": str(query_id), "seq": next(numbers)}
+            checked = STREAM_EVENT.validate_python(event)  # never send an unknown shape
+            yield checked.model_dump_json() + "\n"
+    finally:
+        if not finished:
+            cancel.set()  # stops the agent; the thread still logs the outcome
 
 
 def _result_event(result: Answer | QueryRejection, request: Request) -> dict:

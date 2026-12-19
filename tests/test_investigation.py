@@ -10,12 +10,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from chat_model import chat_model
 from pydantic import ValidationError
 from test_agent_tools import CALLER, Captions, ScriptedLLM, catalogue
 from test_hybrid_retrieval import CAM, OTHER_CAM, T0, TZ, VIDEO, build_search
 
 from recallcam_backend.main import create_app
-from recallcam_backend.query.agent import AnswerAgent
+from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.query.planner import CameraInfo, QueryPlanner
 from recallcam_backend.query.ranking import Ranker
@@ -33,6 +34,10 @@ CAMERAS = {
 }
 QUESTION = "When did a person with a red backpack enter?"
 TEXT = "A person with a red backpack enters at 10:00:00 [c1]."
+
+
+def AnswerAgent(llm, **options):  # noqa: N802 - the SDK agent, driven by a scripted chat fake
+    return SdkAnswerAgent(chat_model(llm), **options)
 
 
 class PlannerLLM:
