@@ -122,7 +122,10 @@ def _dump(result: ChunkVisualEmbedding) -> dict[str, Any]:
 
 def load_manifest(path: Path) -> list[ChunkVisualEmbedding]:
     """Read a batch manifest back, for P13 indexing and R06 grounding."""
-    document = json.loads(path.read_text(encoding="utf-8"))
+    return parse_manifest(json.loads(path.read_text(encoding="utf-8")))
+
+
+def parse_manifest(document: dict) -> list[ChunkVisualEmbedding]:
     results = []
     for item in document["embeddings"]:
         reference = EmbeddingReference.model_validate(item["reference"])
