@@ -368,10 +368,14 @@ def test_migration_backfills_only_staged_metadata_for_legacy_jobs(database):
     migration = runpy.run_path(
         str(Path(__file__).parents[1] / "migrations/versions/0008_publication_catalogue.py")
     )
+    cleanup = runpy.run_path(
+        str(Path(__file__).parents[1] / "migrations/versions/0014_index_cleanup.py")
+    )
     connection = database.kw["bind"]
     context = MigrationContext.configure(connection, opts={"target_metadata": Base.metadata})
     # DDL stays inside the fixture's outer rollback, restoring the original schema after the test.
     with Operations.context(context):
+        cleanup["downgrade"]()
         migration["downgrade"]()
         job_id, video_id = make_job(database)
         with database.begin() as session:
@@ -379,6 +383,7 @@ def test_migration_backfills_only_staged_metadata_for_legacy_jobs(database):
             job.status = "succeeded"
             revision_id = job.index_revision_id
         migration["upgrade"]()
+        cleanup["upgrade"]()
     with database() as session:
         assert session.get(IndexRevision, revision_id).state == "staged"
         assert session.get(PublishedIndex, video_id) is None

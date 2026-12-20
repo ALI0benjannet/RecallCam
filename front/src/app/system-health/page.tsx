@@ -15,6 +15,7 @@ import {
 import { PageHeading, LoadError, LoadingRows } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ProcessingHistory } from "@/components/processing-history";
 import { bytes, useSystemHealth, waiting } from "@/lib/system-health";
 
 function Meter({
@@ -212,7 +213,7 @@ export default function SystemHealthPage() {
                 })}
               </div>
             </section>
-            <div className="space-y-6">
+            <div className="min-w-0 space-y-6">
               <section className="panel">
                 <div className="panel-header">
                   <div>
@@ -305,6 +306,7 @@ export default function SystemHealthPage() {
           </div>
         </>
       )}
+      <ProcessingHistory />
     </>
   );
 }

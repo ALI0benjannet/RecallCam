@@ -1,6 +1,6 @@
 # Perception: detection, tracking and attributes (P08)
 
-Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). The stage is not registered in `STAGES`. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
+Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). [`configured_perception_stage`](#configured-stage) builds it from a job's captured settings; it is not registered in `STAGES` until every stage and P15 publication exist. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
 
 P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
 
@@ -12,7 +12,8 @@ P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-per
 | [`tracking.py`](../worker/src/recallcam_worker/tracking.py) | ByteTrack: Kalman filter, two-pass association with low-score recovery, Hungarian assignment, JSON state. |
 | [`colours.py`](../worker/src/recallcam_worker/colours.py) | HSV naming of the eleven P01 colours, region sampling and per-track votes. |
 | [`yolo_detector.py`](../worker/src/recallcam_worker/yolo_detector.py) | YOLO adapter (Ultralytics) implementing `Detector`. |
-| [`stages/perception.py`](../worker/src/recallcam_worker/stages/perception.py) | `PerceptionStage`: P03 batches, manifests, resume. |
+| [`stages/perception.py`](../worker/src/recallcam_worker/stages/perception.py) | `PerceptionStage`: P03 batches, manifests, resume. `configured_perception_stage`: the job-bound factory. |
+| [`cv_weights.py`](../worker/src/recallcam_worker/cv_weights.py) | Resolves and verifies the weights pinned by `cv_model`. |
 | [`contracts/track_observations.py`](../shared/src/recallcam_shared/contracts/track_observations.py) | `TrackObservation`: the trajectory handoff to P09. |
 
 ## Detection
@@ -28,7 +29,25 @@ PyTorch/torchvision in the worker lock/image. Its [offline runtime and full loca
 passed on 19 December 2026 (889 tests, one opt-in skip). The `perception` extra selects
 this headless distribution; install only one Ultralytics/OpenCV variant per environment. `YoloDetector` disables
 sync before model construction, including with an existing settings/cache file. A
-different detector can still implement the same port. Stage registration stays pending.
+different detector can still implement the same port.
+
+### Configured stage
+
+`configured_perception_stage(factory, storage, settings)` returns the P03 stage handler, built the same way as the [P11 caption stage](VLM_Captions.md). For each job it:
+
+1. binds the job's captured runtime policy with `writer.execution_settings`, so `CV_DEVICE` is the value captured at admission, not the current deployment value;
+2. resolves the weights named by the job's `cv_model` in `CV_WEIGHTS_DIR` and checks their hash;
+3. loads the detector once for the video and runs `PerceptionStage`, with the recording looked up in PostgreSQL as P06 does. Manifest uploads go through `FencedStorage`, so they take the P03 video lock like P11 and P13 writes: a writer that lost its claim, or a stage that is no longer active, cannot upload.
+
+**Pinning.** `cv_model.model_id` is a bare file name (`.pt`, `.onnx`, `.engine` or `.torchscript`). `cv_model.model_version` is `sha256:<64 lowercase hex>` of that file. Paths, other version formats, a missing file or a different hash fail the job before any footage is read. Detection IDs already include `model_id@model_version`, so the hash makes them identify the exact weights. Nothing is downloaded at run time; the worker image runs Ultralytics offline.
+
+`CV_WEIGHTS_DIR` defaults to `models/cv` (ignored by Git). In Compose it is `/home/app/.cache/recallcam/cv`, on the `model_cache` volume. To install YOLO11n:
+
+```powershell
+docker compose cp yolo11n.pt worker:/home/app/.cache/recallcam/cv/yolo11n.pt
+```
+
+Then set `"cv_model": {"model_id": "yolo11n.pt", "model_version": "sha256:0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"}` in the processing profile.
 
 ## Tracking
 
@@ -86,4 +105,8 @@ On resume, the stage reloads `state` from the last committed manifest and replay
   - `zidane.jpg`: two people on all 40 frames without identity changes, black trousers recognised (0.81, 0.68). Mixed shirt/jacket regions were correctly left unset.
   - CPU speed including decoding: 4.5–8.1 frames/s, about real time at 5 FPS. A camera-day therefore needs a GPU or a smaller delivered resolution to finish well within its duration.
 
-Not yet verified: YOLO detection quality on real surveillance footage, CPU/GPU detector speed, colour accuracy under real lighting and the M2 acceptance targets (entry/exit count error ≤ 10 %, colour accuracy per colour and lighting). These need real weights and P05 annotated camera-days.
+**Configured stage (20 Dec 2026).** `tests/test_perception_factory.py` (12): valid pins; refused paths, suffixes, unpinned versions, placeholders, missing and altered files; altered weights fail before the detector or footage is touched; the captured `cv_device` wins over the deployment value; every manifest upload is fenced; a full run through real FFmpeg decoding. With the real YOLO11n pinned by hash, the factory ran 20 s of CITIC-MTMC HallWide on CPU: 100 CV frames, 75 detections, 3 tracks, 1 event and 2 chunks in 8.6 s.
+
+**Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
+
+Not yet verified: detection precision against box annotations, colour accuracy under real lighting, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.

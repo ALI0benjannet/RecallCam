@@ -23,6 +23,7 @@ from recallcam_shared.media_queue import (
 )
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL
 from recallcam_shared.settings import Settings
+from recallcam_worker.index_cleanup import run_index_cleanup
 from recallcam_worker.indexing_outbox import run_indexing_outbox
 from recallcam_worker.indexing_service import run_indexing_consumer
 from recallcam_worker.retention import run_retention
@@ -125,6 +126,13 @@ def run_media_worker(settings: Settings) -> None:
     telemetry = Thread(
         target=run_system_health, args=(settings, stopped), name="system-health", daemon=True
     )
+    cleanup = Thread(
+        target=run_index_cleanup,
+        args=(factory, settings, stopped),
+        name="index-cleanup",
+        daemon=True,
+    )
+    cleanup.start()
     telemetry.start()
     consumer.start()
     thread.start()
@@ -150,4 +158,5 @@ def run_media_worker(settings: Settings) -> None:
         indexing.join(timeout=15)
         consumer.join(timeout=15)
         telemetry.join(timeout=15)
+        cleanup.join(timeout=15)
         engine.dispose()

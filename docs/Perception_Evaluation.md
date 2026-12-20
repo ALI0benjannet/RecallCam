@@ -1,0 +1,83 @@
+# Perception and event evaluation on CITIC-MTMC (P08/P09)
+
+Owner: Ali. Code: [`recallcam_worker.perception_eval`](../worker/src/recallcam_worker/perception_eval/). Tests: [`tests/test_perception_eval.py`](../tests/test_perception_eval.py).
+
+This is the first measurement of [P08 tracking](Perception.md), [P09 events](Events.md) and [P09 selection](Activity_Selection.md) on real surveillance footage with a real detector. It runs the unchanged perception stage on the CITIC-MTMC videos and compares its outputs with the dataset's annotations.
+
+## Dataset
+
+[CITIC-MTMC](https://doi.org/10.5281/zenodo.17512043) (release 2025-11-03, CC BY-NC-SA 4.0) was recorded inside the CITIC research centre. Five synchronized indoor cameras (*HallWide*, *HallSeg*, *PC*, *PF*, *Showroom*) record three captures of 164 to 198 s at 25 FPS. Two people carrying smartphones walk a route from the entrance hall through the passageways and the showroom and back.
+
+The annotations are **floor positions in metres** on the building map for each annotated person and frame. They come from floor waypoints and are interpolated between them, so they can lead or lag the person slightly. There are no image boxes. *HallWide*, *PC* and *PF* have a full calibration (intrinsics and extrinsics) and a visible floor polygon. *HallSeg* has only a homography and *Showroom* no extrinsics, so they are not scored.
+
+Footage stays local under `data/footage/citic-mtmc/`, which git ignores. The release's `paths.csv` and `timesyncs.csv` contain the researchers' e-mail addresses: never commit or share them.
+
+## Method
+
+1. **Line.** A counting line is drawn on the floor in map metres and projected into the image as the job's P07 line. It is placed where the route crosses the camera's view:
+
+   | Camera | Line (map metres) | Image line |
+   | --- | --- | --- |
+   | HallWide | (24.2, 8.5) → (30.2, 8.5), across the hall | (0.36, 0.56) → (0.86, 0.87) |
+   | PC | (7.0, 5.4) → (7.0, 7.2), across the passageway | (0.49, 0.65) → (0.73, 0.74) |
+   | PF | (0.0, 8.0) → (1.8, 8.0), across the passageway | (0.49, 0.60) → (0.70, 0.64) |
+
+2. **Run.** The real `PerceptionStage` (P06 CV stream at 5 FPS, P08 ByteTrack, P09 events and selection) runs on each video with YOLO11n. Production chunking applies: 10 s chunks every 8 s. Storage and the database are replaced by local stand-ins.
+3. **Ground truth through the same rules.** Annotated positions are sampled on the CV frame grid and kept where the camera sees the floor point. They are projected into the image and fed, one track per person, to the P09 `EventExtractor` with the same camera configuration. Expected crossings therefore use exactly the same segment, direction and hysteresis as predicted ones.
+4. **Scores.**
+   - **People**: each frame, annotated people are matched greedily to predicted person ground points within 0.1 frame height. Reported: recall, identity switches and tracks per annotated person.
+   - **Unmatched predictions**: a predicted person matching nobody can be a false detection or an unannotated person, so these are counted separately, not as errors.
+   - **Events**: entry/exit counts, and matches of the same type within 2 s. The count error is |predicted − true| / true, the M2 metric.
+   - **Selection**: chunks where an annotated person moves should receive VLM frames. Chunks without annotated people are reported with their static share.
+
+```sh
+python -m recallcam_worker.perception_eval citic --root data/footage/citic-mtmc --capture 1 \
+  --camera HallWide --line 24.2,8.5,30.2,8.5 --weights yolo11n.pt --output out/c1-HallWide
+python -m recallcam_worker.perception_eval summarize out/*/report.json
+```
+
+Run it in the worker image, which has Ultralytics and OpenCV. Mount the repository, the footage and the weights read-only, and disable networking (`YOLO_OFFLINE=true`).
+
+## Results
+
+20 December 2026. YOLO11n (`yolo11n.pt` v8.3.0, SHA-256 `0ebbc80d…644ee1`), Ultralytics 8.4.248 on CPU in the worker image, networking disabled. Nine runs: three captures × *HallWide*, *PC*, *PF*, 8,016 CV frames (26.7 min of footage) in 12.1 min.
+
+| Measure | Result |
+| --- | --- |
+| **Entry/exit count error (M2)** | **0 %**: 36 true crossings, 36 predicted, every run exact |
+| Crossings matched within 2 s | 36 of 36. Time offsets −0.8 to +0.8 s, 29 of them within 0.4 s |
+| Annotated-person recall (per frame) | 84.0 % overall: *HallWide* 86–97 %, *PF* 89–90 %, *PC* 71–86 % |
+| Identity switches | 32 for 18 person-captures. A person seen across a camera is typically split into 2–4 tracks |
+| Chunks with annotated movement that got VLM frames | 95.9 % (94 of 98) |
+| Chunks without annotated people kept `static` | 90.5 % |
+| VLM keyframes | 396 of 999 candidates (40 %) |
+| Speed (decode + YOLO11n + P08/P09, CPU) | 8.6–14.0 frames/s, faster than real time at 5 FPS |
+
+**Recall by distance from the camera** (all captures):
+
+| Distance | *HallWide* | *PC* | *PF* |
+| --- | --- | --- | --- |
+| 0–4 m | 70 % | 76 % | 57 % |
+| 4–16 m | 95–98 % | 99–100 % | 95–100 % |
+| 16–20 m | | 88 % | |
+| 20–24 m | | 38 % | |
+| 24–28 m | | 0 % | |
+
+Findings:
+
+- **Counting is reliable where the line is placed in the 4–16 m band.** Every true crossing was found at the right second, with no extra crossing. The line hysteresis absorbed ID switches: a switch away from the line never creates a crossing.
+- **Missed detections come from distance.** Beyond about 20 m (the far end of *PC*, which looks into the hall) people are under 30 pixels tall after YOLO's 640-pixel resize. Close to the camera, people are cut by the frame edge and the box's bottom is no longer the feet. All four movement chunks without VLM frames are such cases: a person only at the far end of *PC* or *PF*. Remedies to evaluate: a larger `image_size` (e.g. 960 or 1280) or a larger model on GPU, and lines placed in the reliable band (a P07 guidance note).
+- **Unmatched predictions are real people.** In capture 1 of *HallWide* every unmatched track was checked on the image. They were people at the lower-left edge outside the annotated floor area, or near the far door where interpolated positions lag. No false detection was found there.
+- **Identity is not stable across a long passage.** Tracks split when a person is small or occluded, typically 2–3 tracks per pass. Counts and events are unaffected, but "how long did this person stay" answers would need re-identification (P13/R08 scope).
+- **P06 edge case (for Gheith Mahmoud).** *PC* of capture 3 has an audio track 18 ms longer than its video. `plan_cv_batches` then plans a CV frame at 163.8 s from the container duration, `iter_cv_frames` decodes only 69 of 70 frames of the last batch, and the job fails with "damaged or irregular frame timing". The run here used a copy without audio (`-an -c:v copy`, video unchanged, `--video`). Real recordings with audio can hit this. Planning from the video stream's duration (or the last frame time) would fix it.
+
+## Limits
+
+- **Small sample.** Each line sees about four crossings per capture. The count error is exact on this footage but has wide uncertainty: these runs cannot show an error below a few percent.
+- **No box annotations.** Detection precision is not measured. Unmatched predictions were checked visually instead.
+- **Indoor, well lit, two people.** These clips have no crowds, vehicles, bags or night scenes. The M2 targets must still be measured on P05 camera-days.
+- **Development use.** The licence is non-commercial with share-alike. `approved_by` for CITIC-MTMC is still empty in the P05 and SurvQA manifests.
+
+## Verification
+
+`tests/test_perception_eval.py` (10): MOT15 parsing, projection and visible floor, CV-grid sampling, oracle events through the P09 line rules, frame matching with identity switches, event matching, selection scores, report summary, and the real stage on an FFmpeg clip. Full local gate after the change (`python scripts/check.py`): PASS, 1038 passed, one pre-existing opt-in skip.

@@ -96,8 +96,11 @@ def test_planner_scoring():
     summary, results = evaluate_planner(QueryPlanner(llm, max_attempts=1), chosen, setup)
     assert results[0].exact
     assert results[1].fields["cameras"] is False and sum(results[1].fields.values()) == 5
+    assert results[1].actual["cameras"] == ["parking"]  # failures show what the planner said
+    assert results[1].actual["time_expression"] == "this morning"
     assert results[2].error and not results[2].exact
     assert results[3].exact  # sensitive question refused before the LLM
+    assert results[3].actual["rejection"] == "SENSITIVE_ATTRIBUTE"
     assert summary["cases"] == 4 and summary["errors"] == 1
     assert summary["rejection_accuracy"] == 100.0
     assert summary["plan_accuracy"] == 50.0
@@ -105,7 +108,7 @@ def test_planner_scoring():
 
 def test_seed_planner_cases_load():
     setup, cases = load_cases(ROOT / "planner_cases.v0.1.jsonl")
-    assert len(cases) >= 18 and set(setup.cameras) == {"entrance", "parking"}
+    assert len(cases) >= 150 and set(setup.cameras) == {"entrance", "parking", "lobby"}
     assert all((c.expected is None) == (c.reject is not None) for c in cases)
 
 

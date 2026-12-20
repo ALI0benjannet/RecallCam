@@ -76,4 +76,6 @@ Each [perception manifest](Perception.md#outputs-and-checkpoints) now also conta
 
   The VLM would see 9 of 25 candidate keyframes; the two static chunks need no request. Speed including decoding: 250 frames in 20.7 s (12.1 frames/s).
 
-Not yet verified: selection quality on real surveillance footage (missed events, caption usefulness, request volume) and threshold tuning. These need P05 annotated camera-days.
+- Real footage (20 Dec 2026), nine CITIC-MTMC runs: 94 of 98 chunks where an annotated person moves received VLM frames. The four misses showed a person only at the far end of a passageway, beyond the detector's range. 90.5 % of chunks without annotated people stayed `static`, and 396 of 999 candidate keyframes went to the VLM. See [Perception evaluation](Perception_Evaluation.md).
+
+Not yet verified: caption usefulness, request volume on long camera-days and threshold tuning.

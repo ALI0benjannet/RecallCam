@@ -33,11 +33,17 @@ The [effective configuration extension](Processing_Configuration.md#verification
 
 ## P15 foundation
 
-[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback once live P14 validation and external index cleanup are implemented. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
+Use `FencedStorage(storage, writer)` for every production stage’s uploads. P03
+`artifact_write` rejects stale claims/stages and shares the recording lock with
+deletion. P13 additionally registers destinations and uses `FencedIndex`; see
+[cleanup and the remaining factory handoffs](Index_Cleanup.md).
+
+[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback when the available P14/cleanup components, remaining factory fences and source-clock settings are integrated and accepted. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
 
 ## P17 measurement observer
 
 The consumer wraps admitted attempts with the [P17 observer](Processing_Metrics.md).
 It logs accepted-work deltas, stage timings and sampled worker RSS. Resumed baselines
 come from durable progress; replays do not inflate counts. Waiting jobs stay unmeasured.
-This does not enable indexing/publication. Persistence and the UI dashboard remain pending.
+The worker also persists [durable per-attempt snapshots](Processing_Metrics.md#durable-attempt-history)
+for the System Health history section. These do not enable indexing/publication.

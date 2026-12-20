@@ -41,7 +41,7 @@ THIS_NIGHT = r"\bcette\s+nuit\b|الليلة"
 NIGHT = r"\b(?:night|nuit)\b|الليل|ليلا"
 DAY_PARTS = (
     (r"\b(?:matin(?:ee)?|morning)\b|الصباح|صباحا", 6, 12),
-    (r"\b(?:apres[- ]midi|afternoon)\b|بعد الظهر|العصر", 12, 18),
+    (r"\b(?:apres[- ]midi|afternoon)\b|بعد\s*(?:ال)?ظهر|العصر", 12, 18),  # بعد ظهر أمس
     (r"\b(?:soir(?:ee)?|evening|tonight)\b|المساء|مساء", 18, 24),
 )
 WEEKDAYS = (

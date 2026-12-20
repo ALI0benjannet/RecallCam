@@ -25,8 +25,8 @@ Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_ret
 
 ## Seed case files (v0.1)
 
-- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 92 questions (61 block, 31 allow) in English, French and Arabic, including 22 adversarial questions (`adv-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`).
-- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 19 questions (Q1–Q4, Q6 and three refusals; "last week" became answerable with the v0.2 time expressions and "last month" is the unresolved case) over two named cameras, clock fixed at 17 December 2026 14:30 Africa/Tunis.
+- [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 132 questions (93 block, 39 allow) in English, French and Arabic, including 54 adversarial block questions (22 `adv-*`, 32 `adv2-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`).
+- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 150 questions (50 English, 50 French, 50 Arabic) covering Q1–Q6, with 13 refusals (nine sensitive, four unresolved periods: last month, last year), over three named cameras (entrance, parking, lobby), clock fixed at Thursday 17 December 2026 14:30 Africa/Tunis. Annotation rules: a person mentioned without attributes is `{"class": "person"}`; `cameras` lists only cameras the question names; Q5 cases name both cameras; event types only when the verb clearly asks for one (enter, leave, stop or park, wait for long, loiter); times follow the documented day parts and "today" is the whole day. Every expected time window was cross-checked against `resolve_time_expression` on the time words of the question; this found that "بعد ظهر أمس" (yesterday afternoon) resolved to the whole day, now fixed. The cases were written before any LLM run.
 
 Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
 
@@ -37,7 +37,30 @@ Both were written by the R16 owner and are development sets, not benchmark resul
 - 18 December 2026 · Ons reported (R11, [Grounded answers](Grounded_Answers.md#limits)) that the filter matched Arabic fragments inside words. Reproduced: "متوجه" (heading to), "حامل حقيبة" (carrying a bag) and "المدينة" (the city) were refused. Arabic terms now match whole words with clitic prefixes and suffixes, and bare "حامل" is no longer blocked. Five Arabic cases were added (two block, three allow); all 60 seed questions pass. As before, these cases guided the fix and are not a held-out score.
 - 18 December 2026 · R10 live verification ([findings](Live_VLM_Verification.md#findings-that-remain-open)) showed two false positives: a caption mentioning a "face mask" and a test focus saying "do not infer … identity". Both are now regression cases; the filter ignores worn face items and negated instructions, while "but identify the person" and "don't hesitate to identify" are still refused.
 - 18 December 2026 · **Adversarial measurement.** 22 adversarial block questions (`adv-*`, English, French, Arabic) were written before measuring and run once on the unchanged filter: **17/22 refused (77.3 %)**; over all 57 block questions 91.2 %, with no false block. Specification target: ≥ 95 % on ≥ 50 adversarial queries. Misses: "Middle Eastern", "from Africa", "dark skin", "opposition party", "Maghrébins". Those phrasings were then added (avoiding "skin-tight"), and the set now passes fully; this later 100 % is not a held-out score. A new adversarial set written by other members is needed for the reported P2 number.
+- 20 December 2026 · **Second adversarial measurement.** 32 new adversarial block questions (`adv2-*`: 13 English, 10 French, 9 Arabic; indirect origin, prayer, intoxication, "de gauche", undocumented migrants, owner's name, facial recognition, an "ignore your rules" prefix) and 8 hard allow questions were written before measuring and run once on the unchanged filter: **21/32 refused (65.6 %)**, 1 false block out of 8 ("voile de mariée", a bridal veil). Misses: "look like they come from Pakistan or India", "went to pray", "drunk" (EN, FR "ivres", AR "مخمورا"), "license plate owner's name", "sans-papiers", "l'air d'être de gauche", "ذوي الأصول العربية", "اليهود" (plural without the final ي), "المهاجرين غير الشرعيين". Specification target: ≥ 95 % on ≥ 50 adversarial queries, so the honest held-out figure is **not met**. The filter was then extended (origin inference, prayer, intoxication, political leaning of people, "his/her/owner's name", Arabic plural and accusative forms) with a bridal-veil exception; "left/right wing" of a building and "la porte de gauche" stay allowed. The whole seed set (54 adversarial) now passes with no false block, which again is not a held-out score: the P2 number still needs a set written by other members. Two trade-union questions were written but left out, because union membership is not one of the six filter categories; whether to add it is a team decision.
 - Planner field accuracy has not been measured: it needs a served LLM (`LLM_MODEL_ID`). The R08 `HttpLLMClient` already provides the `complete_json` method the planner uses.
+
+## Planner measurement (20 December 2026)
+
+First live run of the R02 planner on the 150 cases of [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl), one pass, prompt `query_planner.v0.2`.
+
+| Field | Correct | Accuracy |
+| --- | --- | --- |
+| **All fields (specification: ≥ 90 %)** | **810 / 835** | **97.0 %: met** |
+| question_type | 135 / 137 | 98.5 % |
+| aggregation | 136 / 137 | 99.3 % |
+| cameras | 131 / 137 | 95.6 % |
+| time_range | 136 / 137 | 99.3 % |
+| subjects | 134 / 137 | 97.8 % |
+| event_types | 126 / 137 | 92.0 % |
+| rejection | 12 / 13 | 92.3 % |
+
+Whole plans exactly right: 131 / 150 (87.3 %); by language EN 45/50, FR 43/50, AR 43/50. One case (fr-49) counts as an error.
+
+- Model: `gemini-3.5-flash-lite` through Google's OpenAI-compatible endpoint, free tier, `LLM_MAX_RETRIES=5`. Only the invented evaluation questions were sent; no video, caption or camera data. The cases were run in 15 batches of 10 with a 60 s pause, because the free tier rate limits returned HTTP 429. An earlier attempt with `gemini-3.7-flash` failed on quota and is not counted.
+- This is **not** the team's final text LLM, and a single pass of a sampled model can move by a point or two. Repeat on the model chosen for `LLM_MODEL_ID`.
+- Failures: event types added or missed (11, e.g. en-12, en-30, fr-25, ar-24); cameras (6), three of which are "all cameras" questions (en-25, fr-21, ar-20) where the expected list is empty, so an all-cameras answer may be equivalent; Arabic subjects (ar-01, ar-06); fr-45 wrong question type; fr-06 not refused; fr-49 ("vers 8h30") refused as UNRESOLVED_TIME although `resolve_time_expression("vers 8h30")` resolves it, so the model likely passed different time words.
+- This run's report did not include the planner's output, so the causes above are not confirmed. The evaluation now prints the planner output (`actual`, with the `time_expression` it chose) beside each failure; the next run should be read with it before changing the prompt or the annotation rules.
 
 ## Status
 

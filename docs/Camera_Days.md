@@ -74,7 +74,7 @@ The UCF-Crime and CITIC rows repeat Ons's reading of 17 December 2026 in the Sur
 ## Pending and proposals
 
 - **Footage and clip choice.** No UCF-Crime clip is downloaded or recorded yet. Choosing 5–8 scene groups of 2–8 hours each (≥ 20 h) needs the footage and team agreement.
-- **CITIC-MTMC.** The shared development release is not yet described in the manifest. Its sources can be added with `scan --dataset citic-mtmc` once the release files are available.
+- **CITIC-MTMC.** Five synchronized development camera-days (8 min 54 s, `--allow-short`) are built from a separate manifest in `configs/footage/citic-dev/`: see [CITIC development footage](CITIC_Development_Footage.md). `scan` names sources by file stem, and the three captures reuse the same five names, so they are not yet in the main manifest.
 - **UCF-Crime temporal anomaly annotations.** Only UCA is re-timed so far.
 - **Proposal: optional source clock in `CameraDayMapping`.** The P01 contract requires absolute times on the source side, but dataset clips carry no capture time. The tool uses a nominal origin (`1970-01-01T00:00:00Z` plus the source offset). Making `source.t_start_abs` optional is a contract change for Mohamed Elgheith to approve.
 - **SurvQA manifest.** The `survqa.json` records are ready for Ons to copy into the R15 manifest once that branch is merged.

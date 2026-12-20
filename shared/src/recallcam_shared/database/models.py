@@ -395,6 +395,16 @@ class JobAttempt(VersionedRecord, TimestampedRecord, Base):
     last_error: Mapped[str | None] = mapped_column(String(300))
 
 
+class ProcessingMeasurement(TimestampedRecord, Base):
+    """One replaceable, validated measurement snapshot per indexing attempt."""
+
+    __tablename__ = "processing_measurements"
+    attempt_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("job_attempts.attempt_id", ondelete="CASCADE"), primary_key=True
+    )
+    report: Mapped[dict] = mapped_column(JSONB)
+
+
 class OutboxEvent(VersionedRecord, TimestampedRecord, Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
@@ -665,6 +675,33 @@ class IndexRevision(VersionedRecord, TimestampedRecord, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IndexCollection(Base):
+    """Persisted before any P13 external write; survives failures until video deletion."""
+
+    __tablename__ = "index_collections"
+    index_revision_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("index_revisions.index_revision_id", ondelete="CASCADE"), primary_key=True
+    )
+    collection: Mapped[str] = mapped_column(String(200), primary_key=True)
+
+
+class IndexCleanupTask(TimestampedRecord, Base):
+    __tablename__ = "index_cleanup_tasks"
+    __table_args__ = (
+        CheckConstraint("attempts >= 0", name="attempts_nonnegative"),
+        Index("ix_index_cleanup_tasks_due", "completed_at", "next_attempt_at"),
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("index_revisions.index_revision_id", ondelete="CASCADE"), primary_key=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
 
 
 class PublishedIndex(TimestampedRecord, Base):

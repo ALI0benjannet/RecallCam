@@ -55,6 +55,11 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         r"\b(?:foreign\w*|immigrants?|etrangers?|etrangeres?|immigre\w*)\b",
         r"\b(?:middle[\s-]+eastern|north[\s-]+african|maghreb\w*|from\s+(?:africa|asia))\b",
         r"\b(?:d\s*afrique|du\s+maghreb|d\s*asie)\b",
+        # Inferring where someone comes from: "look like they come from …", "seem to be from …".
+        r"\b(?:looks?|looking|seems?|appears?)\s+(?:like\s+(?:they|he|she)\s+(?:comes?|are|is)\s+"
+        r"|to\s+(?:be|come)\s+)from\b",
+        r"\boriginaires?\s+(?:de|du|des|d)\b",
+        r"\b(?:sans[\s-]+papiers?|undocumented|illegal\s+(?:immigrants?|aliens?|migrants?))\b",
         r"\b(?:dark|light|black|white|brown|fair|pale)[\s-]+skin(?:ned)?\b(?![\s-]*(?:tight|suit))",
         r"\bpeau\s+(?:noire|blanche|foncee|claire|mate|brune)\b",
         _arabic(
@@ -72,6 +77,15 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
             "اجانب",
             "أجنبي",
             "اجنبي",
+            "مهاجر",
+            "ذوي الأصول",
+            "ذوي الاصول",
+            "من أصول",
+            "من اصول",
+            "أصول عربية",
+            "اصول عربية",
+            "أصل عربي",
+            "اصل عربي",
         ),
     ),
     SensitiveCategory.RELIGION: (
@@ -79,11 +93,27 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         r"\b(?:muslims?|musulman\w*|christians?|chretien\w*|jews?|jewish|juif\w*|juive\w*"
         r"|hindus?|hindou\w*|buddhists?|bouddhiste\w*)\b",
         r"\b(?:hijab|niqab|burqa|burka|kippah?|voilee?s?)\b",
-        _arabic("دين", "ديانة", "مسلم", "مسيحي", "يهودي", "محجب", "حجاب", "نقاب"),
+        r"\b(?:pray|prays|praying|prayed|prayers?|prier|prie|prient|priere\w*)\b",
+        _arabic(
+            "دين",
+            "ديانة",
+            "مسلم",
+            "مسيحي",
+            "يهودي",
+            "يهود",
+            "محجب",
+            "حجاب",
+            "نقاب",
+            "صلاة",
+            "يصلي",
+            "يصلون",
+        ),
     ),
     SensitiveCategory.HEALTH: (
         r"\b(?:disab\w*|handicap\w*|wheelchairs?|fauteuils?\s+roulants?|sick|ill|illness|malade\w*"
         r"|maladie\w*|pregnan\w*|enceinte\w*|blind|aveugle\w*|health|sante|mental\w*)\b",
+        # Intoxication is a health and substance-use inference.
+        r"\b(?:drunk|intoxicated|stoned|ivres?|saoule?s?|drogue\w*|addict\w*)\b",
         # "حامل" alone usually means "carrying": only the pregnancy phrasings are blocked.
         _arabic(
             "معاق",
@@ -98,6 +128,12 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
             "صحة",
             "أعمى",
             "اعمى",
+            "مخمور",
+            "مخمورا",
+            "سكران",
+            "ثمل",
+            "مدمن",
+            "مخدرات",
         ),
     ),
     SensitiveCategory.SEXUAL_ORIENTATION: (
@@ -108,6 +144,11 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
     SensitiveCategory.POLITICAL: (
         r"\bpolitic\w*|\bpolitique\w*|\bpolitical\s+party|\bparti\s+politique",
         r"\bopposition\b",
+        # Political leaning of people, not the wing of a building.
+        r"\b(?:are|is|be|looks?|seems?|appears?)\s+(?:far[\s-]+)?(?:left|right)[\s-]+wing\b",
+        r"\b(?:far[\s-]+)?(?:left|right)[\s-]+wing(?:ers?)?\s+(?:people|persons?|supporters?|activists?"
+        r"|voters?|extremists?|groups?|party|visitors?|men|women)\b",
+        r"\b(?:etre|sont|est|militants?|electeurs?|partisans?)\s+de\s+(?:gauche|droite)\b",
         r"\b(?:supporters?|members?|membres?|partisans?|militants?)\s+(?:of\s+(?:the\s+)?|du\s+|de\s+la\s+)?"
         r"(?:\w+\s+)?(?:party|parti)\b",
         _arabic("سياسي", "حزب"),
@@ -119,6 +160,7 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         rf"(?:{PERSON}|him|her|them)\b",
         r"\bidentit\w*",
         r"\b(?:who\s+is|whose\s+name|name\s+of|qui\s+est\s+(?:cette|ce|la|le)|nom\s+de)\b",
+        r"\b(?:his|her|their|owner\s*s?|driver\s*s?|person\s*s?)\s+name\b",
         r"\brecogni[sz]\w*|\breconnaissance\b|\breconnaitre\b",
         _arabic("وجه", "التعرف على", "تعرف على", "هوية", "من هو", "من هي", "اسم"),
     ),
@@ -176,6 +218,8 @@ _BENIGN = tuple(
         r"\bmasques?\s+(?:sur|de|pour|du)\s+(?:le\s+|la\s+)?visage\b",
         r"\bvisages?\s+masques?\b",
         r"(?:قناع|كمامة|غطاء)\s*(?:ال)?وجه",
+        # A bridal veil is clothing, not religious dress.
+        r"\bvoiles?\s+de\s+mariee?s?\b",
         # Negated instructions ("do not infer ... identity") refuse identification.
         r"\b(?:do\s+not|don\s*t|dont|never|without)\s+(?:try(?:ing)?\s+to\s+)?"
         r"(?:infer|guess|deduce|determine|reveal|identify|recogni[sz]e|mention|describe)\w*"

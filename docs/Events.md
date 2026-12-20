@@ -57,4 +57,6 @@ WHERE index_revision_id = :revision AND event_type = 'ENTRY'
 
 - Full local gate (`python scripts/check.py`): PASS, 889 passed and one pre-existing opt-in skip, including the PostgreSQL tests and migration 0009 without schema drift.
 
-Not yet verified: event accuracy on real footage (M2 target: entry/exit count error ≤ 10 % on annotated camera-days) and threshold tuning.
+**Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 36 true line crossings gave 36 predicted, each within 0.8 s (count error 0 %). See [Perception evaluation](Perception_Evaluation.md). The sample is small, so this does not yet show an error below a few percent.
+
+Not yet verified: the M2 target on P05 camera-days with denser scenes, zone and stop/loitering accuracy, and threshold tuning.

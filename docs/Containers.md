@@ -236,3 +236,7 @@ The isolated validation runner overrides the two model flags to false.
 ## Processing profile
 
 `PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; supplying a profile does not enable the unbound stage registry.
+
+## Index cleanup maintenance
+
+Migration 0014 adds [P15 index destination/cleanup records](Index_Cleanup.md). The media worker scans eligible work at `INDEX_CLEANUP_INTERVAL_SECONDS=10`, independently of opt-in recording expiry. This enables no AI indexing. Indexed manual deletion can return 202 while the worker finishes physical cleanup. Recreate backend/worker after environment changes.
