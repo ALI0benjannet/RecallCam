@@ -62,9 +62,14 @@ class CameraDay(Record):
     simulated_timeline: bool
     sources: list[str] = Field(min_length=1)  # source clips, to keep splits apart
     split: Split | None = None
+    # Development footage (outside the specification target): pilot and tuning only,
+    # never split, counted or frozen.
+    development: bool = False
 
     @model_validator(mode="after")
     def valid_period(self) -> Self:
+        if self.development and self.split is not None:
+            raise ValueError("a development camera-day has no split")
         try:
             ZoneInfo(self.timezone)
         except (ZoneInfoNotFoundError, ValueError) as error:
@@ -173,6 +178,14 @@ class Benchmark:
     def split_of(self, question: Question) -> Split | None:
         return self.days[question.camera_days[0]].split
 
+    @property
+    def benchmark_days(self) -> list[CameraDay]:
+        """Camera-days that count for the specification and the splits."""
+        return [day for day in self.manifest.camera_days if not day.development]
+
+    def is_development(self, question: Question) -> bool:
+        return self.days[question.camera_days[0]].development
+
 
 # --- CSV --------------------------------------------------------------------
 
@@ -245,8 +258,8 @@ def _question(data: Benchmark, author: str) -> Callable[[dict[str, str]], None]:
         days = tuple(row["camera_days"].split())
         if not days or len(set(days)) != len(days) or set(days) - data.days.keys():
             raise ValueError("camera_days must list known camera-days, separated by spaces")
-        if len({data.days[d].split for d in days}) > 1:
-            raise ValueError("camera_days belong to different splits")
+        if len({(data.days[d].split, data.days[d].development) for d in days}) > 1:
+            raise ValueError("camera_days belong to different splits or mix development days")
         _choice(row, "language", "en", "fr", "ar")
         _choice(row, "type", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6")
         _choice(row, "difficulty", "single_hop", "multi_hop", "long_range")

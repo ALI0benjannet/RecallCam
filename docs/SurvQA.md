@@ -32,6 +32,8 @@ A camera-day in `manifest.json`:
 
 `sources` lists every original clip used, so that the same clip never appears in both splits.
 
+`"development": true` marks development footage outside the specification target, such as the [CITIC-MTMC development camera-days](CITIC_Development_Footage.md). Such a day has no split. It serves the pilot and tuning only: `split` and `freeze` ignore it and its questions, `status` counts them apart, and they never reach the validation or test export. A development day must not share a source with a test day, and a question cannot mix development and benchmark days.
+
 ## 1. Write a question
 
 Watch the footage first. A question from a template, a UCA sentence or a language model is only a draft: check its answer and times on the video.
@@ -106,7 +108,7 @@ docker compose exec backend python -m recallcam_backend.query.evaluation.survqa 
 | `agreement` | Same answers, Cohen's kappa on answerable or not, and interval IoU, before any resolution |
 | `split` | Proposed splits |
 | `freeze` | Fixes the test split |
-| `export --split validation --output FILE` | Verified questions as JSON lines with absolute times. `test` works only after `freeze` |
+| `export --split validation --output FILE` | Verified questions as JSON lines with absolute times. `test` works only after `freeze`; `development` gives the pilot questions, never reported as results |
 
 The test suite also checks the committed files, so an invalid row is found before a merge.
 
@@ -138,5 +140,7 @@ SurvQA labels do not depend on how an answer is shown. With the [agreed SDK and 
 18 December 2026. Merged with `main`: a camera-day written by the P05 tools loads in the SurvQA format (`tests/test_survqa.py`).
 
 20 December 2026. Pilot started on four [CITIC-MTMC development camera-days](CITIC_Development_Footage.md) (8 min 54 s each, outside the footage target): Ali's 10 questions pass `check` and wait for `assign`.
+
+20 December 2026. The four days are marked `development` (Ons): `split` and `freeze` ignore them, and `export --split development` gives their questions. Tested in `tests/test_survqa.py`.
 
 Next: the first camera-day from P05 (Gheith Mahmoud), then a pilot of about ten questions per person to test this guide. Scoring the system's answers belongs to R17: see [Answer evaluation](Answer_Evaluation.md). For R16, retrieval cases must also compare the camera: `RetrievalCase.relevant_windows` holds only times, so a clip from another camera at the same time would count as right (Boutheina).

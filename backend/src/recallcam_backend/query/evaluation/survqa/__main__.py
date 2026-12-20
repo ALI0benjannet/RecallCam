@@ -32,7 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--split", choices=("validation", "test"), default="validation")
+    parser.add_argument(
+        "--split", choices=("validation", "test", "development"), default="validation"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
