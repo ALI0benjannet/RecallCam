@@ -36,7 +36,7 @@ Chunk payload facts come from P08: classes of the tracks overlapping the chunk a
 | Visual queries | The P10 SigLIP text tower ([Visual embeddings](Visual_Embeddings.md)). |
 | Lexical | BM25 with k1 = 1.2, b = 0.75 and a fixed average length of 40 tokens. Tokens are case- and accent-folded words, so `velo` finds `vélo`. Qdrant computes the IDF over the collection. |
 
-`model_version` is the pinned Hugging Face revision. Both encoders need the optional `embeddings` extra (see the [P10 proposal](Visual_Embeddings.md#dependencies)).
+`model_version` is the pinned Hugging Face revision. Both encoders need the `embeddings` runtime, which the worker Docker target installs from [`requirements-worker.lock`](../requirements-worker.lock) (see [P10 dependencies](Visual_Embeddings.md#dependencies)). The backend `app` image does not have it yet: R03 query encoding needs either that runtime in the backend or an encoding service, to be agreed with Boutheina and Mohamed Elgheith.
 
 The BM25 IDF is computed over all recordings in the lexical collection, not only over the searcher's scope. Scores therefore compare well within one search, not across collections. The fixed average length keeps a document's weights independent of indexing order. Both choices are tied to `bm25-v1`; a change means a new lexical collection.
 
@@ -64,9 +64,22 @@ LexicalRetriever(QdrantLexicalIndex(index))                 # kind="summary" for
 
 The encoders load their weights once; keep one instance per process. Use the configuration of the published revisions being searched.
 
+## Stored inputs
+
+[`index_sources.py`](../worker/src/recallcam_worker/index_sources.py) reads only committed stages of the same job, through the P11 loader for the P06/P09 handoff (which checks job, recording, clock and stage ownership):
+
+| Stage | Reads |
+| --- | --- |
+| P10, `StoredVisualSource` | Final chunks, their `FrameSelection`, and the selected frame JPEGs from `videos/{id}/indexes/{rev}/frames/`, each downloaded once into a scratch folder under `DATA_DIR/visual` that is removed after the call. |
+| P13, `StoredIndexSource` | The same handoff with tracks and events, every P10 batch manifest in order, P11 caption outputs (a caption or an explicit skip per chunk) and P12 summaries from PostgreSQL. The captions and summaries stages must have succeeded. |
+
+P13 refuses to run when visual embeddings or caption outputs do not cover exactly the final chunks, a chunk has two visual embeddings, or a P10 batch is missing or reordered.
+
+`configured_visual_stage(factory, storage, settings)` and `configured_text_stage(factory, storage, settings)` build the stages with SigLIP or E5 from the job's configuration on `EMBEDDING_DEVICE`, and the configured Qdrant, like `configured_caption_stage`. They are **not** in `STAGES`: registration waits for every stage and P15 publication.
+
 ## Stage, batches and checkpoints
 
-The stage creates the four collections if needed, then writes chunk batches (`chunks_per_batch`, 64 by default) and then summary batches (64). Captions and summaries go to the encoder `ProcessingConfig.batch_size` at a time. Each batch upserts its points with `wait=true`, then writes a manifest at `videos/{video_id}/indexes/{revision}/text_embeddings/{batch:06d}.json`, with the point IDs per collection and the caption and summary `EmbeddingReference` records. A resumed job skips committed batches; a replayed batch overwrites the same point IDs, so nothing is duplicated. Progress counts chunks plus summaries.
+The stage creates the four collections if needed, then writes chunk batches (`chunks_per_batch`, 64 by default) and then summary batches (64). Captions and summaries go to the encoder `ProcessingConfig.batch_size` at a time. Each batch upserts its points with `wait=true`, then writes a manifest at `videos/{video_id}/indexes/{revision}/text_embeddings/{batch:06d}.json`, with the point IDs per collection and the caption and summary `EmbeddingReference` records. A resumed job skips committed batches; a replayed batch overwrites the same point IDs, so nothing is duplicated. Progress counts chunks plus summaries, in `records`.
 
 Inputs are checked before anything is written. The stage fails explicitly when:
 
@@ -84,7 +97,8 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 
 ## Pending
 
-- **Stage registration.** `sources` must load P06 chunks, P10 manifests, P08 tracks and events, P11 captions and P12 summaries for the revision.
+- **Stage registration.** The stored inputs and configured runs exist; registration in `STAGES` waits for the other stages and P15.
+- **Query encoders in the backend** (see Models).
 - **Deletion wiring** above.
 - **P14** validates these collections against the manifests before P15 publishes.
 - **Quality.** Model and BM25 parameters are unevaluated on surveillance captions; that needs R16 and SurvQA.
