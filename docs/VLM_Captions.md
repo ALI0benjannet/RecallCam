@@ -66,6 +66,11 @@ Cross-chunk similarity reuse is still rejected.
 video, reuses it sequentially and closes it on every exit. It is ready to bind to P03
 when full-pipeline admission becomes available; it is not inserted into `STAGES` yet.
 
+The factory uses `writer.execution_settings(settings)` to combine the job's
+[captured model and HTTP limits](Processing_Configuration.md) with current
+deployment endpoint/credentials. A later environment change cannot silently alter
+the attempted job's VLM model ID, frame limits or timeout/retry/output policy.
+
 - Upstream stages must be `succeeded` with matching job/revision/config checkpoints.
   Only the committed batch range is read, using canonical stage keys, without scanning
   unfinished objects. Missing/conflicting chunks, selections, scopes and frames fail.

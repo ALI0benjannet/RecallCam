@@ -109,6 +109,8 @@ export const api = {
   processVideo: (id: string) =>
     request<IndexingJob>(`/api/videos/${id}/process`, { method: "POST" }),
   retryJob: (id: string) => request<IndexingJob>(`/api/jobs/${id}/retry`, { method: "POST" }),
+  resolveJobConfiguration: (id: string) =>
+    request<IndexingJob>(`/api/jobs/${id}/configuration`, { method: "POST" }),
   retentionPolicy: (signal?: AbortSignal) => request<RetentionPolicy>("/api/retention", { signal }),
   retentionPreview: (days: number, page: number) =>
     request<RetentionPreview>(`/api/retention/preview?retention_days=${days}&page=${page}`),

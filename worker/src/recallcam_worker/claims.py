@@ -12,6 +12,7 @@ from recallcam_shared.contracts.jobs import JobContext
 from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.models import IndexingJob, JobAttempt, JobStage, OutboxEvent, Video
+from recallcam_shared.processing_profiles import FORMAT, RuntimePolicy, validate_configuration
 from recallcam_worker.indexing_outbox import INDEXING_QUEUE, WAITING, queue_member
 
 LEASE = timedelta(seconds=60)
@@ -32,6 +33,7 @@ class Claim:
     settings: ProcessingConfig
     camera: CameraConfiguration
     member: str
+    runtime: RuntimePolicy | None = None
 
 
 def locked_job(session: Session, video_id: UUID, job_id: UUID):
@@ -146,13 +148,16 @@ def claim_next(factory, client, worker_id: str, *, enabled: bool) -> Claim | str
         if key not in (member, member.encode()) or score != job.enqueue_order:
             return "waiting_for_dispatch"
         snapshot = job.config_snapshot
-        if snapshot.get("execution_ready") is not True:
+        if snapshot.get("execution_ready") is not True or snapshot.get("format_version") != FORMAT:
             return "waiting_for_configuration"
         try:
-            settings = ProcessingConfig.model_validate(snapshot.get("processing_config"))
-            camera = CameraConfiguration.model_validate(snapshot.get("camera_configuration"))
+            captured = validate_configuration(snapshot, job.config_revision)
+            settings = captured.processing_config
+            camera = captured.camera_configuration
             if (
-                settings.config_revision != job.config_revision
+                settings is None
+                or camera is None
+                or settings.config_revision != job.config_revision
                 or camera.camera_id != video.camera_id
                 or job.source_sha256 != video.sha256
                 or event.payload["job_id"] != str(job.job_id)
@@ -197,4 +202,4 @@ def claim_next(factory, client, worker_id: str, *, enabled: bool) -> Claim | str
                 started_at=now,
             )
         )
-        return Claim(context, token, number, settings, camera, member)
+        return Claim(context, token, number, settings, camera, member, captured.runtime)

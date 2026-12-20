@@ -31,3 +31,4 @@ front/src/*
 !front/src/lib/
 front/src/lib/*
 !front/src/lib/sample-investigation.json
+configs/processing.local.json

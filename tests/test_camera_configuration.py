@@ -108,8 +108,8 @@ def test_snapshot_captures_p01_record_and_changes_revision():
     record = CameraConfiguration.model_validate(json.loads(FIXTURE.read_text()))
     bare_revision, bare = indexing_jobs.configuration_snapshot(settings)
     revision, snapshot = indexing_jobs.configuration_snapshot(settings, record)
-    assert "camera configuration revision" in bare["pending"]
-    assert "camera configuration revision" not in snapshot["pending"]
+    assert "camera_missing" in bare["pending"]
+    assert "camera_missing" not in snapshot["pending"]
     assert not snapshot["execution_ready"]
     # P03 admission validates exactly this key as the P01 record.
     assert CameraConfiguration.model_validate(snapshot["camera_configuration"]) == record

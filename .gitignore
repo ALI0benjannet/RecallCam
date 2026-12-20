@@ -21,3 +21,4 @@ output/
 models/
 *.log
 
+configs/processing.local.json

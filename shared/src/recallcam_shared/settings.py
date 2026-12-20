@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
+    processing_config_path: Path | None = None
+
+    @field_validator("processing_config_path", mode="before")
+    @classmethod
+    def empty_profile_path(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("indexing_concurrency", mode="before")
     @classmethod

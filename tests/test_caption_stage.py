@@ -14,7 +14,8 @@ from test_indexing_worker import Queue, enqueue, expire
 
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import StageName
-from recallcam_shared.contracts.perception import Event, Track
+from recallcam_shared.contracts.perception import CameraConfiguration, Event, Track
+from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.captions import (
     load_caption_outputs,
     load_captions,
@@ -23,6 +24,7 @@ from recallcam_shared.database.captions import (
 from recallcam_shared.database.models import CaptionOutputRecord, IndexingJob, JobStage, Video
 from recallcam_shared.database.perception import save_perception
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMError
+from recallcam_shared.processing_profiles import capture_configuration
 from recallcam_shared.recording_deletion import mark_for_deletion, purge_marked_recording
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
@@ -69,7 +71,15 @@ def setup(database):
     with database.begin() as session:
         # JSONB changes must be assigned to mark the snapshot dirty.
         row = session.get(IndexingJob, job_id)
-        row.config_snapshot = dict(row.config_snapshot, processing_config=config)
+        row.config_revision, row.config_snapshot = capture_configuration(
+            Settings(
+                _env_file=None,
+                vlm_model_id=config["vlm_model"]["model_id"],
+                llm_model_id=config["llm_model"]["model_id"],
+            ),
+            CameraConfiguration.model_validate(row.config_snapshot["camera_configuration"]),
+            ProcessingConfig.model_validate(config),
+        )
     claim = claim_next(database, queue, "caption-test", enabled=True)
     ctx = claim.context
     store = DurableCheckpoints(database, claim, None)

@@ -33,7 +33,7 @@ docker run --rm python:3.12-slim-bookworm python -c "import secrets; print(secre
 
 Copy the result into the private `.env`; the example deliberately has no usable signing key. The existing local environment already has a generated key. Its service URLs were updated for container routing while credentials/model choices and remote endpoints were preserved.
 
-Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access.
+Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access. [Processing profiles](docs/Processing_Configuration.md) capture versioned job settings; an optional `PROCESSING_CONFIG_PATH` leaves incomplete jobs visibly pending until explicitly resolved.
 
 ## Start the application
 

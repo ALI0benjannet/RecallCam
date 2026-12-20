@@ -181,6 +181,9 @@ export type IndexingJob = {
   unit: string | null;
   position: number | null;
   attempts: number;
+  configuration_ready: boolean;
+  configuration_pending: string[];
+  configuration_profile: string | null;
   last_error: string | null;
   created_at: string;
   updated_at: string;

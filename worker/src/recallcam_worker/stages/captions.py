@@ -41,9 +41,10 @@ def configured_caption_stage(factory: sessionmaker, storage: CaptionStorage, set
     """Reuse one HTTP client for the video, closing it on every exit path."""
 
     def run(context: JobContext, writer: BatchWriter) -> None:
-        with HttpVLMClient(settings) as client:
+        effective = writer.execution_settings(settings)
+        with HttpVLMClient(effective) as client:
             CaptionStage(
-                ManifestCaptionSource(factory, storage), storage, factory, client, settings
+                ManifestCaptionSource(factory, storage), storage, factory, client, effective
             )(context, writer)
 
     return run

@@ -10,6 +10,7 @@ from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.indexing import IndexValidationResult
 from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName, StageProgress
 from recallcam_shared.database.models import JobAttempt, JobStage
+from recallcam_shared.settings import Settings
 from recallcam_worker.claims import PRODUCER, Claim, owned
 
 Publisher = Callable[[Session, JobContext, IndexValidationResult], bool]
@@ -54,6 +55,11 @@ class Batches:
     @property
     def camera(self):
         return self.claim.camera
+
+    def execution_settings(self, deployment: Settings) -> Settings:
+        if self.claim.runtime is None:
+            raise ValueError("Missing captured runtime policy.")
+        return self.claim.runtime.bind(deployment, self.claim.settings)
 
     def save(
         self,

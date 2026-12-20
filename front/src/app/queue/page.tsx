@@ -47,7 +47,7 @@ const stageLabels: Record<string, string> = {
 const consumerMessages: Record<JobPage["consumer"], [string, string]> = {
   waiting_for_stages: [
     "Worker connected · indexing paused",
-    "Video preparation and the remaining indexing stages are unavailable. Recordings keep their place in the queue.",
+    "The full indexing pipeline and publication are not connected yet. Recordings keep their place in the queue.",
   ],
   waiting_for_configuration: [
     "Waiting for processing settings",
@@ -93,6 +93,8 @@ export default function QueuePage() {
   const [updated, setUpdated] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const retryLock = useRef(false);
+  const [configuring, setConfiguring] = useState<string | null>(null);
+  const configurationLock = useRef(false);
 
   useEffect(() => {
     if (!allowed) return;
@@ -149,6 +151,25 @@ export default function QueuePage() {
     } finally {
       retryLock.current = false;
       setRetrying(null);
+    }
+  }
+  async function resolveConfiguration(job: IndexingJob) {
+    if (configurationLock.current) return;
+    configurationLock.current = true;
+    setConfiguring(job.job_id);
+    try {
+      const updatedJob = await api.resolveJobConfiguration(job.job_id);
+      if (updatedJob.configuration_ready) {
+        toast.success("Processing settings captured. Pipeline readiness is checked separately.");
+      } else {
+        toast.info("Configuration saved. Complete the listed settings, then resolve again.");
+      }
+      setRevision((value) => value + 1);
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      configurationLock.current = false;
+      setConfiguring(null);
     }
   }
   if (!allowed) return null;
@@ -265,6 +286,7 @@ export default function QueuePage() {
                   <TableHead>Camera & capture time</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Stage & progress</TableHead>
+                  <TableHead>Processing settings</TableHead>
                   <TableHead className="pr-5 text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
@@ -360,6 +382,23 @@ export default function QueuePage() {
                         </p>
                       )}
                     </TableCell>
+                    <TableCell className="max-w-xs text-xs">
+                      <p className="font-medium">
+                        {job.configuration_ready ? "Settings captured" : "Configuration pending"}
+                      </p>
+                      {job.configuration_profile && (
+                        <p className="mt-1 break-words text-[11px] text-muted-foreground">
+                          Profile: {job.configuration_profile}
+                        </p>
+                      )}
+                      {job.configuration_pending.length > 0 && (
+                        <ul className="mt-2 space-y-1 text-[11px] leading-5 text-muted-foreground">
+                          {job.configuration_pending.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </TableCell>
                     <TableCell className="pr-5 text-right">
                       {job.status === "failed" ? (
                         <Button
@@ -370,6 +409,18 @@ export default function QueuePage() {
                         >
                           <RefreshCw className="size-3.5" />
                           {retrying === job.job_id ? "Retrying…" : "Retry"}
+                        </Button>
+                      ) : !job.configuration_ready &&
+                        job.attempts === 0 &&
+                        (job.status === "queued" || job.status === "pending_publication") ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={configuring !== null}
+                          onClick={() => void resolveConfiguration(job)}
+                        >
+                          <RefreshCw className="size-3.5" />
+                          {configuring === job.job_id ? "Resolving…" : "Resolve settings"}
                         </Button>
                       ) : (
                         <Button asChild variant="ghost" size="icon">
