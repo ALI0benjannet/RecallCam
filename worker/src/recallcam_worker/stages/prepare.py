@@ -1,6 +1,8 @@
 """P06 stage: probe the original, then checkpoint candidate frames in bounded batches.
 
-Not registered in `STAGES` yet: live admission needs every stage and P15 publication.
+`configured_prepare_stage` builds it for a job: the captured runtime settings, the recording
+looked up in PostgreSQL and every upload fenced by the P03 video lock. It is not registered
+in `STAGES` yet: live admission needs every stage and P15 publication.
 Chunk and frame records are written to per-batch object-storage manifests; PostgreSQL
 tables for them are a pending proposal (see docs/Video_Preparation.md).
 """
@@ -21,6 +23,7 @@ from recallcam_shared.contracts.preparation import Chunk, FrameReference, VideoS
 from recallcam_shared.database.models import Video
 from recallcam_shared.media import probe_video
 from recallcam_shared.settings import Settings
+from recallcam_worker.fenced_index import FencedStorage
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.preparation import (
     PRODUCER,
@@ -51,11 +54,30 @@ def recording_from_database(factory: sessionmaker) -> Callable[[JobContext], Sto
     def lookup(context: JobContext) -> StoredRecording:
         with factory() as session:
             video = session.get(Video, context.video_id)
-            if video is None or video.camera_id != context.camera_id or not video.byte_size:
+            if (
+                video is None
+                or video.camera_id != context.camera_id
+                or not video.byte_size
+                or video.upload_state == "deleting"
+                or (video.source_bucket, video.object_key)
+                != (context.source.bucket, context.source.key)
+            ):
                 raise PreparationError("The recording is unavailable for preparation.")
             return StoredRecording(video.recording_start, video.byte_size)
 
     return lookup
+
+
+def configured_prepare_stage(factory: sessionmaker, storage: ObjectStorage, settings: Settings):
+    """P06 for one job: captured runtime settings, and frame and manifest uploads fenced."""
+
+    def run(context: JobContext, writer: BatchWriter) -> None:
+        effective = writer.execution_settings(settings)
+        PrepareStage(FencedStorage(storage, writer), recording_from_database(factory), effective)(
+            context, writer
+        )
+
+    return run
 
 
 @dataclass
