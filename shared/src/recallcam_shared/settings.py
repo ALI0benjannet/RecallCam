@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MAX_LLM_ROUTES = 5
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -67,12 +69,45 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_max_output_tokens: int = Field(default=2048, ge=64, le=32768)
+    # R08 router (off by default): up to MAX_LLM_ROUTES authorized credentials, each tied to
+    # the quota project it bills. See docs/LLM_Router.md.
+    llm_router_enabled: bool = False
+    llm_external_provider_approved: bool = False  # team approval to send query data out
+    llm_router_max_switches: int = Field(default=2, ge=0, le=MAX_LLM_ROUTES - 1)
+    llm_router_cooldown_seconds: float = Field(default=60, gt=0, le=3600)  # 429 without delay
+    llm_route_1_project: str = ""
+    llm_route_1_api_key: SecretStr = SecretStr("")
+    llm_route_1_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_1_model_id: str = ""  # default: LLM_MODEL_ID
+    llm_route_2_project: str = ""
+    llm_route_2_api_key: SecretStr = SecretStr("")
+    llm_route_2_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_2_model_id: str = ""  # default: LLM_MODEL_ID
+    llm_route_3_project: str = ""
+    llm_route_3_api_key: SecretStr = SecretStr("")
+    llm_route_3_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_3_model_id: str = ""  # default: LLM_MODEL_ID
+    llm_route_4_project: str = ""
+    llm_route_4_api_key: SecretStr = SecretStr("")
+    llm_route_4_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_4_model_id: str = ""  # default: LLM_MODEL_ID
+    llm_route_5_project: str = ""
+    llm_route_5_api_key: SecretStr = SecretStr("")
+    llm_route_5_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_5_model_id: str = ""  # default: LLM_MODEL_ID
     query_max_tool_calls: int = Field(default=6, ge=0, le=20)
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
     processing_config_path: Path | None = None
+
+    @field_validator(
+        *(f"llm_route_{n}_base_url" for n in range(1, MAX_LLM_ROUTES + 1)), mode="before"
+    )
+    @classmethod
+    def empty_route_url(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("processing_config_path", mode="before")
     @classmethod

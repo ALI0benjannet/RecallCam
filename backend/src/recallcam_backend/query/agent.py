@@ -481,7 +481,11 @@ class AnswerAgent:
         if self.clock() >= run.deadline:
             return AnswerFailure.DEADLINE_EXCEEDED
         if isinstance(error, LLMError):
-            unavailable = error.code in (LLMErrorCode.UNAVAILABLE, LLMErrorCode.TIMEOUT)
+            unavailable = error.code in (
+                LLMErrorCode.UNAVAILABLE,
+                LLMErrorCode.TIMEOUT,
+                LLMErrorCode.RATE_LIMITED,
+            )
         elif isinstance(error, openai.APIStatusError):
             unavailable = error.status_code in (408, 429) or error.status_code >= 500
         else:

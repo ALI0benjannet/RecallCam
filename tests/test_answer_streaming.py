@@ -175,8 +175,11 @@ def test_traces_never_leave_and_the_server_is_explicit():
     )
     model, model_settings = answer_model(settings)
     assert model.model == "local-model"
-    assert str(model._client.base_url).rstrip("/") == "http://127.0.0.1:1234/v1"
-    assert model._client.max_retries == 1
+    inner = model.models["route-1"]
+    assert str(inner._client.base_url).rstrip("/") == "http://127.0.0.1:1234/v1"
+    # Only the router retries: the client and the runner never multiply its attempts.
+    assert inner._client.max_retries == 0 and model.policy.limits.max_retries == 1
+    assert model_settings.retry is None
     assert model_settings.parallel_tool_calls is False and model_settings.temperature == 0
 
 

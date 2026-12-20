@@ -138,7 +138,11 @@ async def _events(
             fail(StreamErrorCode.EVIDENCE_DELETED, EVIDENCE_DELETED)
         except LLMError as error:
             logger.warning("Planning failed: %s", error.code.value)
-            down = error.code in (LLMErrorCode.UNAVAILABLE, LLMErrorCode.TIMEOUT)
+            down = error.code in (
+                LLMErrorCode.UNAVAILABLE,
+                LLMErrorCode.TIMEOUT,
+                LLMErrorCode.RATE_LIMITED,
+            )
             fail(
                 AnswerFailure.LLM_UNAVAILABLE if down else AnswerFailure.LLM_ERROR, LLM_UNAVAILABLE
             )
