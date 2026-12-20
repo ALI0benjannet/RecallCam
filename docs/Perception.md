@@ -86,4 +86,6 @@ On resume, the stage reloads `state` from the last committed manifest and replay
   - `zidane.jpg`: two people on all 40 frames without identity changes, black trousers recognised (0.81, 0.68). Mixed shirt/jacket regions were correctly left unset.
   - CPU speed including decoding: 4.5–8.1 frames/s, about real time at 5 FPS. A camera-day therefore needs a GPU or a smaller delivered resolution to finish well within its duration.
 
-Not yet verified: YOLO detection quality on real surveillance footage, CPU/GPU detector speed, colour accuracy under real lighting and the M2 acceptance targets (entry/exit count error ≤ 10 %, colour accuracy per colour and lighting). These need real weights and P05 annotated camera-days.
+**Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
+
+Not yet verified: detection precision against box annotations, colour accuracy under real lighting, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.
