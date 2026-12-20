@@ -167,7 +167,7 @@ def test_long_retry_after_fails_instead_of_exceeding_the_timeout():
     llm, requests = client(httpx.Response(429, headers={"retry-after": "30"}))
     with pytest.raises(LLMError) as caught:
         llm.chat(USER, timeout=5)
-    assert caught.value.code == LLMErrorCode.UNAVAILABLE and len(requests) == 1
+    assert caught.value.code == LLMErrorCode.RATE_LIMITED and len(requests) == 1
 
 
 @pytest.mark.parametrize(
