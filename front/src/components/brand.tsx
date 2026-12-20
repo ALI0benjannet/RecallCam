@@ -1,6 +1,14 @@
 import Image from "next/image";
 import { cn } from "@/lib/utils";
-export function Brand({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
+export function Brand({
+  light = false,
+  compact = false,
+  iconOnly = false,
+}: {
+  light?: boolean;
+  compact?: boolean;
+  iconOnly?: boolean;
+}) {
   return (
     <span className="inline-flex items-center gap-3">
       <span
@@ -18,21 +26,23 @@ export function Brand({ light = false, compact = false }: { light?: boolean; com
           priority
         />
       </span>
-      <span className={cn("text-left", light ? "text-sidebar-foreground" : "text-foreground")}>
-        <span className="block text-[21px] font-bold leading-6 tracking-[-0.035em]">
-          RecallCam<span className={light ? "text-highlight" : "text-primary"}>.</span>
-        </span>
-        {!compact && (
-          <span
-            className={cn(
-              "mt-1 block text-[10px] font-medium tracking-wide",
-              light ? "text-sidebar-muted" : "text-muted-foreground",
-            )}
-          >
-            Video intelligence workspace
+      {!iconOnly && (
+        <span className={cn("text-left", light ? "text-sidebar-foreground" : "text-foreground")}>
+          <span className="block text-[21px] font-bold leading-6 tracking-[-0.035em]">
+            RecallCam<span className={light ? "text-highlight" : "text-primary"}>.</span>
           </span>
-        )}
-      </span>
+          {!compact && (
+            <span
+              className={cn(
+                "mt-1 block text-[10px] font-medium tracking-wide",
+                light ? "text-sidebar-muted" : "text-muted-foreground",
+              )}
+            >
+              Video intelligence workspace
+            </span>
+          )}
+        </span>
+      )}
     </span>
   );
 }

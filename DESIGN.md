@@ -79,9 +79,19 @@ Descriptions use a readable 24–28px line height and constrained measure. Use t
 
 ## Layout
 
-`AppShell` provides a fixed **252px forest sidebar at 1024px and above**, an **82px account/breadcrumb header**, a flexible content region and a restrained footer. Content has a 1540px maximum width and 20/32/40px responsive side gutters. Group navigation into Workspace and Management, hiding unauthorized links. The sidebar's short context note is guidance, never fabricated service status.
+`AppShell` provides a fixed **252px forest sidebar at 1024px and above**, collapsible to a
+**76px icon-only rail** from a desktop header toggle, an **82px account/breadcrumb header**,
+a flexible content region and a restrained footer. The selected width persists in browser
+storage; expanded is the default and the preference is per browser. Content has a 1540px
+maximum width and 20/32/40px responsive side gutters. Group navigation into Workspace and
+Management, hiding unauthorized links. The sidebar's short context note is guidance, never
+fabricated service status. Interactive sign-out from the sidebar or account menu opens a
+shared confirmation dialog before clearing the session.
 
-Below 1024px, the navigation opens in the shared Radix/shadcn dialog with keyboard dismissal and focus management. Keep the account link accessible from the header. Forms stack and data tables scroll within their own containers; the page must not overflow horizontally.
+Below 1024px, the navigation opens in the shared Radix/shadcn dialog with keyboard dismissal
+and focus management. The drawer stays full-width and ignores the collapsed desktop
+preference. Keep the account link accessible from the header. Forms stack and data tables
+scroll within their own containers; the page must not overflow horizontally.
 
 The overview combines a sage orientation banner, a real active-camera preview, permission-aware shortcuts, the current role description and shared header service indicators. Camera totals come from the existing paginated API; do not invent recording counts, processed hours, progress or service health.
 
@@ -172,4 +182,4 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 
 ## Shared shell refinement (UI01)
 
-[The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinement. Preserve its central route metadata, sidebar scroll/footer separation, Radix account menu and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
+[The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinements. Preserve its central route metadata, collapsible desktop icon rail, sidebar scroll/footer separation, Radix account menu, confirmed sign-out dialog and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
