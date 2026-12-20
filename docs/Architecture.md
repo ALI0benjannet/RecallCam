@@ -231,4 +231,4 @@ Compose packages all application and infrastructure services, while LLM/VLM serv
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
 
-[P11 captioning](VLM_Captions.md) supplies the standalone image HTTP adapter and caption logic. Real worker registration remains pending P06/P09 handoffs. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.
+[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. Global registration remains pending effective settings, the remaining stages and validated publication. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.

@@ -119,3 +119,13 @@ Video deletion must coordinate PostgreSQL records, object artifacts, vector/lexi
 ## P15 implementation
 
 [Migration 0008](Index_Publication.md) adds `index_revisions` and `published_indexes`, with a frozen source/configuration/timeline snapshot and database-enforced revision ownership. Process stages metadata only. Publication stays unregistered pending real P14 validation; a succeeded legacy job is not automatically searchable.
+
+
+## P11 caption coverage
+
+Migration `0012_caption_outputs` adds private `caption_outputs`, keyed by
+`(index_revision_id, chunk_id)`. Each JSON record contains a validated final chunk,
+selection, optional caption and effective model/input provenance. A nullable unique
+caption ID distinguishes generated captions from explicit static skips. Video deletion
+cascades these rows; the existing private prefix deletion removes their manifests/cache.
+The stage writes rows only in the fenced checkpoint transaction. See [P11](VLM_Captions.md#stored-manifest-stage).

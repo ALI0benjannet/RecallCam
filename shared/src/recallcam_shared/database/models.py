@@ -475,6 +475,28 @@ class EventRecord(VersionedRecord, Base):
     record: Mapped[dict] = mapped_column(JSONB)
 
 
+class CaptionOutputRecord(VersionedRecord, Base):
+    """One generated caption or explicit static skip for each final chunk."""
+
+    __tablename__ = "caption_outputs"
+    __table_args__ = (
+        CheckConstraint("t_end_abs > t_start_abs", name="period_valid"),
+        Index("ix_caption_outputs_video_id", "video_id"),
+        Index("ix_caption_outputs_revision_start", "index_revision_id", "t_start_abs"),
+    )
+    index_revision_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    chunk_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    video_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"))
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    caption_id: Mapped[UUID | None] = mapped_column(Uuid, unique=True)
+    t_start_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    t_end_abs: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    record: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SummaryRecord(VersionedRecord, Base):
     """One P12 summary of an index revision. `record` is the P01 Summary contract."""
 
