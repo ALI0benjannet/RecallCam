@@ -58,11 +58,22 @@ Each [perception manifest](Perception.md#outputs-and-checkpoints) now also conta
 
 ## Verification
 
-19 December 2026, on `feat/p09-activity-selection` based on `origin/main` at `f7f47b9`:
+19–20 December 2026, on `feat/p09-activity-selection`:
 
 - `tests/test_selection.py` (13), on rendered 5 FPS scenes. The cases are: an empty corridor, a parked car, a person crossing a line (keyframes before and after), a person standing still, a bag left behind, a scene change without detections, fallback checks, redundancy and the VLM cap, resume from JSON state at every batch, refusal of other settings or plans, signatures, and **acceptance by the P10 `ordered_frames` and P11 `prepare` functions**.
 - `tests/test_perception_stage.py`: on a real FFmpeg clip, the figure crossing a line yields one final chunk, `active` with `new_track`, `line_crossing` and `motion`, citing the `ENTRY` event, with 1–4 VLM keyframes. After a crash and resume, the manifests are byte-identical.
 
-- Full local gate (`python scripts/check.py`): PASS, 902 passed and one pre-existing opt-in skip.
+- Full local gate (`python scripts/check.py`): PASS, 902 passed and one pre-existing opt-in skip. After merging `origin/main` at `9802fb5` (R01, R03, R08, R13, R15, R17): PASS, 1024 passed and the same skip.
+- Real YOLO11n (same `yolo11n.pt` v8.3.0 file as [P08](Perception.md#verification), SHA-256 `0ebbc80d…644ee1`), through the full stage in the rebuilt worker image (Ultralytics 8.4.248, CPU, networking disabled). The 50 s, 640 × 480 clip uses the fixture configuration (10 s chunks without overlap). Ultralytics' bundled `bus.jpg` slides in over an empty yard at 12–18 s, stays still until 36 s, then slides out by 42 s. A vertical line at x = 0.75 counts leftward movement as entry.
 
-Not yet verified: selection quality on real footage (missed events, caption usefulness, request volume) and threshold tuning. A run with real YOLO weights was done for P08 only.
+  | Chunk | Scene | Result |
+  | --- | --- | --- |
+  | 0–10 s | Empty yard | `static`, `unchanged_scene`, 0 VLM frames, 4 of 5 keyframes removed |
+  | 10–20 s | Three people and the bus come in | `active` (`new_track`, `line_crossing`, `motion`, `scene_change`), 3 `ENTRY` events, 4 VLM frames |
+  | 20–30 s | Everyone still | `static` with `dwell`, `equivalent_view`, 0 VLM frames, 4 of 5 removed |
+  | 30–40 s | They leave | `active` (`line_crossing`, `motion`, `object_change`, `scene_change`, `dwell`), 3 `EXIT` events and the closed `STOP`, 3 VLM frames |
+  | 40–50 s | Last person leaves, then empty | `active` (`motion`, `object_change`, `scene_change`), 2 VLM frames |
+
+  The VLM would see 9 of 25 candidate keyframes; the two static chunks need no request. Speed including decoding: 250 frames in 20.7 s (12.1 frames/s).
+
+Not yet verified: selection quality on real surveillance footage (missed events, caption usefulness, request volume) and threshold tuning. These need P05 annotated camera-days.
