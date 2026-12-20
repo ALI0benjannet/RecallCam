@@ -1,0 +1,92 @@
+# R08 LLM router (partial)
+
+Owner: Ons (R08). Code: [`inference/llm_router.py`](../shared/src/recallcam_shared/inference/llm_router.py).
+One routing policy serves both text-LLM paths:
+
+| Path | Used by | Code |
+| --- | --- | --- |
+| HTTP client | R02 planner, P12 summaries, evaluation CLI | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) `HttpLLMClient` |
+| OpenAI Agents SDK model | R08 answering agent | [`query/answer_model.py`](../backend/src/recallcam_backend/query/answer_model.py) `RoutedChatModel` |
+
+**Off by default.** With `LLM_ROUTER_ENABLED=false`, the single `LLM_BASE_URL` server is
+used as before (one route, project `local`). The VLM, LM Studio readiness, the planner's
+logic and the frozen contracts are unchanged.
+
+## Routes and projects
+
+A route is one authorized credential on one OpenAI-compatible endpoint: `LLM_ROUTE_<n>_*`,
+up to five. Each route names the **quota project** it bills. Google applies Gemini API rate
+limits per project, not per API key ([rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)),
+so a rate limit blocks the whole project: two keys of one project are never two capacities.
+Use only credentials the team is authorized to use, and keep each project's own limits.
+The router is for failover, not for adding free quota.
+
+| Variable | Meaning |
+| --- | --- |
+| `LLM_ROUTER_ENABLED` | Turns the router on |
+| `LLM_EXTERNAL_PROVIDER_APPROVED` | Required when a route leaves the deployment (any host that is not loopback, private or `host.docker.internal`). Questions, captions and summaries would then reach that provider. Set it only after the team approved the provider for this data ([AGENTS.md](../AGENTS.md)) |
+| `LLM_ROUTE_<n>_PROJECT` | The quota project of the key; required with the key |
+| `LLM_ROUTE_<n>_API_KEY` | The key. Server-side only |
+| `LLM_ROUTE_<n>_BASE_URL` | Default `https://generativelanguage.googleapis.com/v1beta/openai` (Gemini's [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)) |
+| `LLM_ROUTE_<n>_MODEL_ID` | Default `LLM_MODEL_ID` |
+| `LLM_ROUTER_MAX_SWITCHES` | Moves to another route within one call. Default 2 |
+| `LLM_ROUTER_COOLDOWN_SECONDS` | Cooldown after a 429 that gives no delay. Default 60 |
+| `LLM_MAX_RETRIES`, `LLM_TIMEOUT_SECONDS` | Unchanged: retries of one route, and the budget of one call |
+
+Gemini's free tier lets Google's reviewers read inputs and asks not to send personal data
+([terms](https://ai.google.dev/gemini-api/terms)). Surveillance questions and captions are
+personal data: approval should name a paid project or an equivalent agreement.
+
+## What happens on a failure
+
+| Failure | Action |
+| --- | --- |
+| 429, per-minute limit | The project cools down for `Retry-After`, else the `google.rpc.RetryInfo` delay, else `LLM_ROUTER_COOLDOWN_SECONDS`. The call moves to the next route of **another** project. With no other project, it waits once if the cooldown ends within its budget |
+| 429 with a `PerDay` quota ID | Daily quota spent: the project cools down until midnight Pacific time, when Google resets requests-per-day quotas. Never retried; the short `RetryInfo` delay is ignored |
+| 401, 403 | This key is skipped for the call, without cooling the project; another key may work |
+| 408, 5xx, timeout, connection | Same route again with backoff (0.5 s, 1 s…, at most 8 s), up to `LLM_MAX_RETRIES`, then another route |
+| Other 4xx | The request is wrong: no retry anywhere |
+| Nothing eligible | `LLMError(RATE_LIMITED)` at once, with no request sent. The agent reports `LLM_UNAVAILABLE` |
+
+A call never waits past its own budget and never moves more than `LLM_ROUTER_MAX_SWITCHES`
+times. The OpenAI client in the SDK path has `max_retries=0` and the runner's opt-in
+`ModelSettings.retry` stays off, so only the router retries.
+
+## Streaming, tools and cancellation
+
+- A model call is one turn. The SDK runs the tools between turns and sends their results
+  with the next turn, so moving to another route never repeats a tool: the new route
+  continues with the results.
+- A stream moves to another route only **before its first event**. The SDK sends the
+  request before it yields anything, so no text was shown. Once an event arrived, a
+  failure ends the turn: the agent returns `EVIDENCE_ONLY` or `FAILED` with
+  `LLM_UNAVAILABLE`, and the final stream line replaces any text shown.
+- Cancellation (Stop, a closed page, the question deadline) is never retried.
+- `Answer.model` names the model of the route that answered.
+
+## Shared cooldowns
+
+With the router on, cooldowns are shared through Redis (`REDIS_URL`) by every backend
+process and the worker. A key `recallcam:llm:cooldown:<hash>` holds the hash of the project
+name, the end time and the kind, with a TTL; no credential and no project name. A later end
+always wins. If Redis is unreachable, each process keeps its own cooldowns and logs one
+warning. Nothing runs in the background: entries expire by themselves.
+
+Errors and logs name the route (`route-2`), never the key, the project or the provider's
+error body. Job snapshots are unchanged and hold no router setting.
+
+## Status
+
+- 20 December 2026 · [`tests/test_llm_router.py`](../tests/test_llm_router.py) (36 tests)
+  with mocked provider responses and scripted SDK models: success, project-scoped cooldowns,
+  per-minute and daily 429s, `Retry-After` and `RetryInfo`, exhausted routes, bounded
+  switches, refused keys, timeouts, concurrent calls, Redis sharing and fallback,
+  streaming failures before and after the first event, tool continuity and cancellation.
+  No request reached Google and no real key was used.
+- 20 December 2026 · `python scripts/check.py` passed on this branch merged with main
+  (lint, formatting, integration, PostgreSQL/Redis suite, frontend build).
+- Not verified: Gemini's real 429 bodies on the OpenAI-compatible endpoint (the parser
+  also accepts a list-wrapped body), and Gemini's support for `parallel_tool_calls`,
+  streamed tool calls and `response_format` through that endpoint. Check them with an
+  approved key before use.
+- LM Studio readiness still checks `LLM_BASE_URL` only; it says nothing about routes.

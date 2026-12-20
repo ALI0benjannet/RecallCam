@@ -1,13 +1,39 @@
 """The SDK model for the R08 answering agent, from the `LLM_*` settings.
 
-Always an explicit OpenAI-compatible chat-completions model on the configured server: the
-SDK never falls back to OpenAI's default endpoint or model, and needs no OpenAI cloud key
-for a local server. Streaming and tool calls must be checked per server.
+Always an explicit OpenAI-compatible chat-completions model on the configured server(s):
+the SDK never falls back to OpenAI's default endpoint or model, and needs no OpenAI cloud
+key for a local server. Every model call goes through the same routing policy as the
+HTTP client (`recallcam_shared.inference.llm_router`). The OpenAI client does no retries
+of its own and the runner's opt-in retries stay off, so one failure is retried once, by
+the router, within the call's budget.
+
+A model call is one turn; the SDK runs tools between turns and sends their results with
+the next one. Moving to another route therefore never repeats a tool. A stream is only
+moved before its first event: once anything was received, a failure ends the call and
+the agent reports it.
 """
 
+import asyncio
+import time
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+import openai
 from agents import ModelSettings, OpenAIChatCompletionsModel
+from agents.models.interface import Model
 from openai import AsyncOpenAI
 
+from recallcam_shared.inference.llm_router import (
+    Attempts,
+    Failure,
+    LLMError,
+    LLMErrorCode,
+    Route,
+    RoutePolicy,
+    failure_of_status,
+    policy_for,
+    transient,
+)
 from recallcam_shared.settings import Settings
 
 LOCAL_PLACEHOLDER_KEY = "not-needed"  # local servers ignore it; the client requires a value
@@ -17,24 +43,120 @@ class AnswerModelUnavailable(ValueError):
     """The settings cannot run the agent."""
 
 
-def answer_model(settings: Settings) -> tuple[OpenAIChatCompletionsModel, ModelSettings]:
+class RoutedChatModel(Model):
+    """An SDK `Model` that sends each turn to an eligible route of the shared policy."""
+
+    def __init__(
+        self,
+        policy: RoutePolicy,
+        *,
+        budget_seconds: float,
+        models: dict[str, Model] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Any] = asyncio.sleep,
+    ) -> None:
+        self.policy = policy
+        self.budget = budget_seconds
+        self.models = models or {
+            route.name: _sdk_model(route, budget_seconds) for route in policy.routes
+        }
+        self.model = policy.routes[0].model_id  # updated to the route that answered
+        self._clock = clock
+        self._sleep = sleep
+
+    async def get_response(self, *args: Any, **kwargs: Any) -> Any:
+        attempts = self.policy.start(self.budget, self._clock)
+        route = attempts.first()
+        while True:
+            try:
+                response = await self.models[route.name].get_response(*args, **kwargs)
+            except Exception as error:  # noqa: BLE001 - classified below; others re-raised
+                failure = _failure(error)
+                if failure is None:
+                    raise
+                route = await self._next(attempts, failure)
+                continue
+            self.model = route.model_id
+            return response
+
+    async def stream_response(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        attempts = self.policy.start(self.budget, self._clock)
+        route = attempts.first()
+        while True:
+            started = False
+            try:
+                async for event in self.models[route.name].stream_response(*args, **kwargs):
+                    if not started:
+                        started = True
+                        self.model = route.model_id
+                    yield event
+                return
+            except Exception as error:  # noqa: BLE001
+                failure = _failure(error)
+                if failure is None or started:
+                    # Something reached the agent already: never restart it silently.
+                    raise
+                route = await self._next(attempts, failure)
+
+    async def _next(self, attempts: Attempts, failure: Failure) -> Route:
+        try:
+            route, delay = attempts.after(failure)
+        except LLMError as final:
+            raise final from None  # sanitized; the provider's error body stays behind
+        if delay:
+            await self._sleep(delay)
+        return route
+
+    async def close(self) -> None:
+        for model in self.models.values():
+            await model.close()
+
+
+def _sdk_model(route: Route, budget: float) -> OpenAIChatCompletionsModel:
+    client = AsyncOpenAI(
+        base_url=route.base_url,
+        api_key=route.api_key.get_secret_value() or LOCAL_PLACEHOLDER_KEY,
+        timeout=budget,
+        max_retries=0,  # the router retries; never multiply both
+    )
+    return OpenAIChatCompletionsModel(model=route.model_id, openai_client=client)
+
+
+def _failure(error: Exception) -> Failure | None:
+    """What the router should do with an OpenAI client error; None for anything else."""
+    if isinstance(error, openai.APIStatusError):
+        response = getattr(error, "response", None)
+        try:
+            body = response.json() if response is not None else error.body
+        except Exception:  # noqa: BLE001 - a non-JSON error body
+            body = error.body
+        return failure_of_status(error.status_code, getattr(response, "headers", None), body)
+    if isinstance(error, openai.APITimeoutError):
+        return transient(LLMErrorCode.TIMEOUT, "The LLM did not answer in time.")
+    if isinstance(error, openai.APIConnectionError):
+        return transient(LLMErrorCode.UNAVAILABLE, "Cannot reach the LLM service.")
+    return None
+
+
+def answer_model(
+    settings: Settings, policy: RoutePolicy | None = None
+) -> tuple[RoutedChatModel, ModelSettings]:
     if settings.llm_api_style != "openai-compatible":
         raise AnswerModelUnavailable(
             "The answering agent needs LLM_API_STYLE=openai-compatible (LM Studio serves it "
             "under /v1)."
         )
-    if not settings.llm_model_id:
+    if not settings.llm_router_enabled and not settings.llm_model_id:
         raise AnswerModelUnavailable("Set LLM_MODEL_ID to the served text model.")
-    client = AsyncOpenAI(
-        base_url=str(settings.llm_base_url).rstrip("/"),
-        api_key=settings.llm_api_key.get_secret_value() or LOCAL_PLACEHOLDER_KEY,
-        timeout=settings.llm_timeout_seconds,
-        max_retries=settings.llm_max_retries,
-    )
-    model = OpenAIChatCompletionsModel(model=settings.llm_model_id, openai_client=client)
+    try:
+        policy = policy or policy_for(settings)
+    except LLMError as error:  # the routes are incomplete or not approved
+        raise AnswerModelUnavailable(str(error)) from None
+    model = RoutedChatModel(policy, budget_seconds=settings.llm_timeout_seconds)
     model_settings = ModelSettings(
         temperature=0,
         max_tokens=settings.llm_max_output_tokens,
         parallel_tool_calls=False,
+        # retry stays None: the runner's opt-in model retries would multiply the router's.
     )
     return model, model_settings

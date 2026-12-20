@@ -24,6 +24,8 @@ runs the model and the tool calls (`Runner.run_streamed`); RecallCam keeps the t
 - **Streaming:** text is shown sentence by sentence once R11 accepts it. See
   [Investigation chat](Investigation_Chat.md#stream).
 - The planner (R02) and P12 summaries still use `HttpLLMClient`; only R08 moved.
+- **Routing:** both paths use the [LLM router](LLM_Router.md). The SDK model is a
+  `RoutedChatModel`; its OpenAI clients do no retries of their own. Off by default.
 
 | Part | Code |
 | --- | --- |
@@ -38,7 +40,7 @@ runs the model and the tool calls (`Runner.run_streamed`); RecallCam keeps the t
 
 `HttpLLMClient` speaks the OpenAI-compatible chat protocol. `chat()` serves the agent and can serve P12 summaries. `complete_json()` is the `LLMClient` port that the R02 planner already expects. `LLM_API_STYLE=lmstudio-native` is refused for the text LLM, because only the OpenAI-compatible adapter exists; LM Studio also serves that protocol under `/v1`.
 
-Every failure is an `LLMError` with a code. Connection errors, timeouts and HTTP 408/429/5xx are retried. Other statuses are not. Messages never contain prompts, response bodies or the API key. Callers of the planner must handle `LLMError`.
+Every failure is an `LLMError` with a code. Connection errors, timeouts and HTTP 408/5xx are retried; a 429 cools down its quota project and may move the call to another route ([LLM router](LLM_Router.md)). Other statuses are not retried. Messages never contain prompts, response bodies or the API key. Callers of the planner must handle `LLMError`.
 
 ## Loop
 
