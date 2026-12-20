@@ -102,7 +102,7 @@ class TextIndexStage:
                 self.index.upsert(collection, points)
             manifest = self._manifest(context, index, len(plan), batch)
             processed += size
-            writer.save(index, manifest, processed=processed, total=total, unit="items")
+            writer.save(index, manifest, processed=processed, total=total, unit="records")
 
     def _manifest(
         self, context: JobContext, index: int, count: int, batch: IndexBatch

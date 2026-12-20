@@ -299,9 +299,9 @@ def test_stage_indexes_chunks_then_summaries_and_resumes(tmp_path):
 
     prefix = f"videos/{VIDEO}/indexes/{REVISION}/text_embeddings"
     assert writer.saved == [
-        (0, f"{prefix}/000000.json", 1, 3, "items"),
-        (1, f"{prefix}/000001.json", 2, 3, "items"),
-        (2, f"{prefix}/000002.json", 3, 3, "items"),
+        (0, f"{prefix}/000000.json", 1, 3, "records"),
+        (1, f"{prefix}/000001.json", 2, 3, "records"),
+        (2, f"{prefix}/000002.json", 3, 3, "records"),
     ]
     assert sorted(index.collections) == [
         "caption_fixture_text_space_v1",
