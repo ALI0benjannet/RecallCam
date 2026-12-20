@@ -6,7 +6,7 @@ payload is a P01 `IndexPayload` plus provenance, with indexed scope fields so ca
 revision, time and kind are always applied as hard filters.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -206,6 +206,29 @@ class QdrantIndex:
                 found[UUID(item["id"])] = item
         return found
 
+    def chunk_payload(
+        self, collection: str, video_id: UUID, revision_id: UUID, chunk_id: str
+    ) -> IndexPayload | None:
+        """The stored payload of one chunk of a revision, or None when it is not indexed."""
+        if not self._exists(collection):
+            return None
+        body = {
+            "filter": {
+                "must": [
+                    {"key": "video_id", "match": {"value": str(video_id)}},
+                    {"key": "index_revision_id", "match": {"value": str(revision_id)}},
+                    {"key": "chunk_id", "match": {"value": chunk_id}},
+                    {"key": "kind", "match": {"value": "chunk"}},
+                ]
+            },
+            "limit": 1,
+            "with_payload": True,
+            "with_vector": False,
+        }
+        points = self._call("POST", f"/collections/{collection}/points/scroll", json=body)
+        found = points["result"]["points"]
+        return payload_from(found[0]["payload"]) if found else None
+
     def delete(self, collection: str, *, video_id: UUID, revision_id: UUID | None = None) -> None:
         """Remove a recording's points, or only one of its revisions."""
         must = [{"key": "video_id", "match": {"value": str(video_id)}}]
@@ -245,6 +268,26 @@ class QdrantIndex:
         }
         points = self._call("POST", f"/collections/{collection}/points/query", json=body)
         return [(payload_from(p["payload"]), p["score"]) for p in points["result"]["points"]]
+
+
+def qdrant_chunk_lookup(
+    index: QdrantIndex, collections: Sequence[str]
+) -> Callable[[UUID, UUID, str], IndexPayload | None]:
+    """R03 `ChunkLookup` over P13 chunk points, so `PostgresEventStore` groups events by the
+    chunk holding their instant without a PostgreSQL chunk table. Collections are tried in
+    order; the visual collection holds every final chunk, captions only captioned ones."""
+    names = tuple(collections)
+    if not names:
+        raise ValueError("A chunk lookup needs at least one collection.")
+
+    def lookup(video_id: UUID, revision_id: UUID, chunk_id: str) -> IndexPayload | None:
+        for name in names:
+            payload = index.chunk_payload(name, video_id, revision_id, chunk_id)
+            if payload is not None:
+                return payload
+        return None
+
+    return lookup
 
 
 class QdrantLexicalIndex:

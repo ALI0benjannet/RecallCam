@@ -64,6 +64,20 @@ LexicalRetriever(QdrantLexicalIndex(index))                 # kind="summary" for
 
 The encoders load their weights once; keep one instance per process. Use the configuration of the published revisions being searched.
 
+**Chunk lookup for `PostgresEventStore`.** Without a lookup, an event match shows the event's own span with a 5-second margin and cites every chunk of the event ([Hybrid retrieval](Hybrid_Retrieval.md)). `qdrant_chunk_lookup` reads the chunk payloads P13 already stored, so no PostgreSQL chunk table is needed for this:
+
+```python
+from recallcam_shared.indexes.qdrant import qdrant_chunk_lookup
+
+lookup = qdrant_chunk_lookup(index, [
+    collection_name("visual", config.visual_embedding_model.embedding_space),   # every chunk
+    collection_name("caption", config.text_embedding_model.embedding_space),
+])
+PostgresEventStore(session_factory, chunk_lookup=lookup)
+```
+
+It matches `video_id`, `index_revision_id`, `chunk_id` and `kind="chunk"` (summary points are never returned) and tries the collections in order. A chunk of an unpublished revision is found too: the event store's scope already limits events to published revisions. One Qdrant request per cited chunk; enough for the event counts R03 returns, to be measured on real camera-days.
+
 ## Stored inputs
 
 [`index_sources.py`](../worker/src/recallcam_worker/index_sources.py) reads only committed stages of the same job, through the P11 loader for the P06/P09 handoff (which checks job, recording, clock and stage ownership):
@@ -104,6 +118,8 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 - **Quality.** Model and BM25 parameters are unevaluated on surveillance captions; that needs R16 and SurvQA.
 
 ## Status
+
+21 December 2026 · `qdrant_chunk_lookup`: one test against the Compose Qdrant with throwaway visual and caption collections (collection order and fallback, other revision, other recording, unknown chunk, a summary point citing the chunk, absent collection) and one for the empty collection list.
 
 18 December 2026, on `feat/p13-text-embeddings-indexes`, based on main `c72de28`:
 
