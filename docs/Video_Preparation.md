@@ -24,6 +24,8 @@ The chunk duration and the chunk step must be multiples of the keyframe interval
 
 Each batch is one FFmpeg run. It seeks accurately to the batch, decodes the span and keeps only the requested frames. The decoded timestamps come from FFmpeg `showinfo`, not from the plan. Every frame must fall within one frame period after its target. Otherwise, or if any frame is missing or FFmpeg fails, the batch fails with a safe message that contains no paths. The same demuxer and protocol whitelists as the upload probe apply.
 
+**Video shorter than its container.** When another track, usually audio, runs longer than the pictures, the container duration overshoots the last frame. FFprobe's video stream duration (or the Matroska/WebM `DURATION` tag) gives `MediaInfo.video_end`. Both stages pass it as `video_end` to `plan_preparation` and `plan_cv_batches`, so frames and CV slots are planned only where pictures exist. Chunks still span the whole recording, so the timeline and chunk IDs do not change. Without a stream duration the container duration is used, as before. Ali found the case on a CITIC capture: an audio track 18 ms longer than the video ([Perception_Evaluation.md](Perception_Evaluation.md)).
+
 `source_frame_index` is nominal (`round(t × average rate)`): exact for constant-rate originals. Variable-rate originals with gaps longer than one frame period fail explicitly instead of receiving shifted timestamps.
 
 ## CV frame stream for perception (P08)
@@ -32,7 +34,8 @@ Each batch is one FFmpeg run. It seeks accurately to the batch, decodes the span
 
 ```python
 batches = plan_cv_batches(source, video_start=info.relative_video_start,
-                          cv_fps=config.cv_fps, frames_per_batch=150)
+                          video_end=info.video_end, cv_fps=config.cv_fps,
+                          frames_per_batch=150)
 for batch in batches[resume_from:]:
     for frame in iter_cv_frames(original, source, batch, settings, cv_fps=config.cv_fps,
                                 timeout_seconds=600, scale_width=None, pixel_format="bgr24"):
@@ -72,6 +75,8 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 - missing and undecodable frames;
 - the stage over the P03 writer interface with fake storage, including resume after a checkpoint.
 - the CV stream: slot alignment, one frame per slot compared pixel for pixel with a full decode, shared IDs with candidate frames, non-integer and slower source rates, downscaling, missing and undecodable frames, and early consumer exit.
+
+20 December 2026 · Audio longer than the video: generated MP4 and MKV clips with audio 0.5 s longer than the pictures. Planned from the container duration, the CV stream fails as on the CITIC capture; with `video_end`, every planned CV frame and candidate frame is decoded and the chunks still end at the recording's end. The 6 new tests are in `tests/test_preparation.py`, 37 in all.
 
 The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 590 tests, 37 contracts, migrations, service checks and cleanup.
 

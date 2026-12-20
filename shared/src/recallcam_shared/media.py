@@ -31,6 +31,29 @@ class MediaInfo:
     codec: str
     relative_video_start: float = 0.0
     container_start: float = 0.0
+    # End of the video stream on the container timeline, when the stream reports its own
+    # duration. Shorter than `duration` when another track (usually audio) runs longer.
+    video_end: float | None = None
+
+
+def _clock(value: object) -> float:
+    """Seconds from a stream duration or a Matroska `DURATION` tag (`HH:MM:SS.fffffffff`)."""
+    text = str(value).strip()
+    if ":" not in text:
+        return float(text)
+    hours, minutes, seconds = text.split(":")
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def _stream_end(stream: dict, relative_start: float, duration: float) -> float | None:
+    raw = stream.get("duration") or (stream.get("tags") or {}).get("DURATION")
+    try:
+        end = relative_start + _clock(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    if end is None or not math.isfinite(end) or end <= relative_start:
+        return None
+    return min(end, duration)
 
 
 def probe_video(path: Path, settings: Settings) -> MediaInfo:
@@ -49,7 +72,8 @@ def probe_video(path: Path, settings: Settings) -> MediaInfo:
                 "-analyzeduration",
                 "5000000",
                 "-show_entries",
-                "format=duration,start_time:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,start_time:stream_disposition=attached_pic",
+                "format=duration,start_time:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,start_time:stream_disposition=attached_pic"
+                ":stream_tags=DURATION",
                 "-of",
                 "json",
                 str(path),
@@ -98,6 +122,7 @@ def probe_video(path: Path, settings: Settings) -> MediaInfo:
             str(stream.get("codec_name", "unknown"))[:80],
             relative_start if math.isfinite(relative_start) else 0.0,
             container_start,
+            _stream_end(stream, relative_start if math.isfinite(relative_start) else 0.0, duration),
         )
     except (ValueError, KeyError, TypeError, StopIteration) as error:
         raise InvalidMedia(

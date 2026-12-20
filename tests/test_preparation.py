@@ -509,3 +509,90 @@ def test_cv_stream_stops_ffmpeg_when_the_consumer_stops_early(tmp_path):
     frames = iter_cv_frames(clip, src, batch, settings(tmp_path), cv_fps=5, timeout_seconds=60)
     assert next(frames).reference.t == 0
     frames.close()  # runs the generator cleanup: FFmpeg is killed and reaped
+
+
+# --- audio longer than the video ---------------------------------------------
+
+
+def clip_with_long_audio(path: Path, *, video=3.0, audio=3.5) -> Path:
+    """Video ends before its audio track, so the container outlasts the pictures."""
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=160x90:rate=25:d={video}",
+            "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:d={audio}",
+            "-c:v", "libx264", "-g", "50", "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("suffix", ["mp4", "mkv"])
+def test_probe_reports_where_the_video_stream_ends(tmp_path, suffix):
+    info = probe_video(clip_with_long_audio(tmp_path / f"clip.{suffix}"), settings(tmp_path))
+    assert info.duration == pytest.approx(3.5, abs=0.05)
+    assert info.video_end == pytest.approx(3.0, abs=0.05)
+    silent = probe_video(make_clip(tmp_path / f"silent.{suffix}", seconds=3), settings(tmp_path))
+    assert silent.video_end == pytest.approx(silent.duration, abs=0.05)
+
+
+@needs_ffmpeg
+def test_frames_stop_at_the_video_end_while_chunks_span_the_recording(tmp_path):
+    clip = clip_with_long_audio(tmp_path / "clip.mp4")
+    info = probe_video(clip, settings(tmp_path))
+    src = describe_source(Recording(VIDEO, CAMERA, REVISION, START, SOURCE_REF), info)
+    options = {"video_start": 0, "cv_fps": 5, "frames_per_batch": 4}
+
+    # Planned from the container duration, the last slot has no picture (the bug seen
+    # on a CITIC capture): the stream ends early and the batch is refused.
+    with pytest.raises(PreparationError):
+        for item in plan_cv_batches(src, **options):
+            list(iter_cv_frames(clip, src, item, settings(tmp_path), cv_fps=5, timeout_seconds=60))
+
+    batches = plan_cv_batches(src, video_end=info.video_end, **options)
+    frames = [
+        frame
+        for item in batches
+        for frame in iter_cv_frames(
+            clip, src, item, settings(tmp_path), cv_fps=5, timeout_seconds=60
+        )
+    ]
+    assert len(frames) == sum(b.expected for b in batches) == 15
+    assert batches[-1].t_end <= info.video_end + 1e-6
+
+    prepared = plan_preparation(
+        src,
+        video_start=0,
+        video_end=info.video_end,
+        chunk_seconds=2,
+        overlap_seconds=1,
+        keyframe_interval=0.5,
+        frames_per_batch=64,
+    )
+    assert prepared.chunks[-1].t_end == pytest.approx(info.duration)  # recording timeline
+    assert all(f.target < info.video_end for f in prepared.frames)
+    (tmp_path / "frames").mkdir()
+    decoded = extract_frames(
+        clip, prepared.frames, src.frame_rate, tmp_path / "frames", settings(tmp_path),
+        timeout_seconds=60,
+    )  # fmt: skip
+    assert len(decoded) == len(prepared.frames) == 6
+
+
+@pytest.mark.parametrize("end", [0.0, -1.0])
+def test_video_end_before_its_start_is_refused(end):
+    with pytest.raises(PreparationError):
+        plan_cv_batches(source(), video_start=0, video_end=end, cv_fps=5, frames_per_batch=5)
+    with pytest.raises(PreparationError):
+        plan_preparation(
+            source(), video_start=0, video_end=end, chunk_seconds=10, overlap_seconds=2,
+            keyframe_interval=2, frames_per_batch=8,
+        )  # fmt: skip
+
+
+def test_video_end_past_the_recording_is_capped():
+    capped = plan_cv_batches(source(duration=12), video_start=0, video_end=50, cv_fps=5,
+                             frames_per_batch=25)  # fmt: skip
+    assert capped == plan_cv_batches(source(duration=12), video_start=0, cv_fps=5,
+                                     frames_per_batch=25)  # fmt: skip

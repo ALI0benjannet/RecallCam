@@ -126,6 +126,7 @@ class PerceptionStage:
             batches = plan_cv_batches(
                 source,
                 video_start=info.relative_video_start,
+                video_end=info.video_end,
                 cv_fps=config.cv_fps,
                 frames_per_batch=self.frames_per_batch,
             )
@@ -133,6 +134,7 @@ class PerceptionStage:
             chunks = plan_preparation(
                 source,
                 video_start=info.relative_video_start,
+                video_end=info.video_end,
                 chunk_seconds=config.chunk_duration_seconds,
                 overlap_seconds=config.chunk_overlap_seconds,
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
