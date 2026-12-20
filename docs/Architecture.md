@@ -236,3 +236,11 @@ The initial scaffold realizes these folder/service boundaries without implementi
 ### Effective job inputs
 
 [Processing configuration](Processing_Configuration.md) captures P01 settings, exact P07 geometry and runtime limits when registering a job. Its content-derived revision survives retries. Administrators can explicitly resolve incomplete inputs only before any attempt or saved work. Endpoints/credentials stay deployment-owned; stage writers bind them to captured processing policy. This does not activate the seven-stage registry or publisher.
+
+### Index retirement maintenance
+
+[P15](Index_Cleanup.md) inventories external index destinations before writes and
+uses the recording lock to fence active producers against deletion. A worker-only
+maintenance scan cleans retired/deleting revisions and retries provider failures.
+The backend can return 202 for pending indexed deletion and never issues Qdrant
+cleanup requests. The normal indexing queue and live publication gates are unchanged.

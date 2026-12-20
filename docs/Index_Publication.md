@@ -58,7 +58,7 @@ A recording is searchable only when it is ready and has a published revision who
 
 The [shared deletion path](../shared/src/recallcam_shared/recording_deletion.py) revokes publication while holding the recording lock, in the same transaction as deletion intent. This applies to manual deletion and worker retention. Storage failure cannot make the recording searchable again after that intent commits. Removing the recording cascades through jobs, revision metadata and publication pointers.
 
-This foundation adds no external index artifacts. Original footage, preparation frames and manifests under the recording prefix continue through the existing prefix deletion. P13/P14/P15 still need to integrate deletion of visual/text vectors, lexical entries and any artifacts outside that prefix before live publication. Revoking a pointer alone does not satisfy that future physical cleanup requirement.
+The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. Remaining production factories need upload fencing when registered. Live P14 validation/publication stay pending; a revoked pointer alone never counts as physical cleanup.
 
 ## Verification
 

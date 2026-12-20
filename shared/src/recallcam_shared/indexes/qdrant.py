@@ -109,10 +109,22 @@ class QdrantIndex:
             raise QdrantError(f"Qdrant is unreachable: {type(error).__name__}.") from error
         if response.status_code >= 400:
             raise QdrantError(f"Qdrant {method} {path} failed with HTTP {response.status_code}.")
-        return response.json()
+        try:
+            body = response.json()
+            if not isinstance(body, dict):
+                raise ValueError("Invalid response")
+            return body
+        except ValueError:
+            raise QdrantError("Qdrant returned an invalid response.") from None
+
+    def close(self) -> None:
+        self._client.close()
 
     def _exists(self, collection: str) -> bool:
-        return self._call("GET", f"/collections/{collection}/exists")["result"]["exists"]
+        result = self._call("GET", f"/collections/{collection}/exists").get("result")
+        if not isinstance(result, dict) or type(result.get("exists")) is not bool:
+            raise QdrantError("Qdrant collection existence could not be confirmed.")
+        return result["exists"]
 
     def _metadata(self, collection: str) -> dict[str, Any]:
         result = self._call("GET", f"/collections/{collection}")["result"]
@@ -187,7 +199,11 @@ class QdrantIndex:
             must.append({"key": "index_revision_id", "match": {"value": str(revision_id)}})
         if self._exists(collection):
             body = {"filter": {"must": must}}
-            self._call("POST", f"/collections/{collection}/points/delete?wait=true", json=body)
+            result = self._call(
+                "POST", f"/collections/{collection}/points/delete?wait=true", json=body
+            ).get("result")
+            if not isinstance(result, dict) or result.get("status") != "completed":
+                raise QdrantError("Qdrant deletion completion could not be confirmed.")
 
     # --- R03 VectorIndex -------------------------------------------------------------
 

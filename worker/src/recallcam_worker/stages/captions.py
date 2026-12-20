@@ -30,6 +30,7 @@ from recallcam_worker.captioning import (
     system_prompt,
     validate_text,
 )
+from recallcam_worker.fenced_index import FencedStorage
 from recallcam_worker.pipeline import BatchWriter
 
 
@@ -44,7 +45,11 @@ def configured_caption_stage(factory: sessionmaker, storage: CaptionStorage, set
         effective = writer.execution_settings(settings)
         with HttpVLMClient(effective) as client:
             CaptionStage(
-                ManifestCaptionSource(factory, storage), storage, factory, client, effective
+                ManifestCaptionSource(factory, storage),
+                FencedStorage(storage, writer),
+                factory,
+                client,
+                effective,
             )(context, writer)
 
     return run

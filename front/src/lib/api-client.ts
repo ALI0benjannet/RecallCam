@@ -128,7 +128,8 @@ export const api = {
     request<Video>("/api/videos", { method: "POST", body: JSON.stringify(body) }),
   updateVideo: (id: string, body: { title: string; description: string | null }) =>
     request<Video>(`/api/videos/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  deleteVideo: (id: string) => request<void>(`/api/videos/${id}`, { method: "DELETE" }),
+  deleteVideo: (id: string) =>
+    request<{ status: "pending" } | undefined>(`/api/videos/${id}`, { method: "DELETE" }),
   playback: (id: string) => request<Playback>(`/api/videos/${id}/playback`, { method: "POST" }),
   playbackPreparation: (id: string, signal?: AbortSignal) =>
     request<PlaybackPreparation>(`/api/videos/${id}/playback-preparation`, { signal }),

@@ -98,3 +98,7 @@ MPEG support update: MPG/MPEG filename validation, MIME mapping, shared probing/
 Player update: the React player dependency and lockfile, shared component/skin styling and detail-page integration were added. Source formatting only; runtime playback, renewal/restoration, shortcuts, responsive controls and browser capability behavior remain for the developer to verify. Rebuild/recreate the frontend image for its new dependency, as documented in [front/README.md](../front/README.md#recording-player).
 
 Explicit conversion update: migration 0003, RQ/JSON media transport, durable outbox/recovery, worker conversion, preference for ready playback copies and the error/status/request/retry UI are implemented in source. No tests, image build, migration, FFmpeg run or runtime check was performed. See [Playback preparation](Playback_Preparation.md) for commands and limitations.
+
+## Indexed deletion
+
+[Registered index destinations](Index_Cleanup.md) must be removed before metadata purge. An accepted indexed deletion returns 202 and the UI reports worker cleanup in progress; unindexed deletion retains its 204 completion behavior. Deleting recordings remain hidden from viewers/search, and the worker retries failures.

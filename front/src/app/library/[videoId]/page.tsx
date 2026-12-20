@@ -300,8 +300,12 @@ export default function RecordingPage() {
     if (!video) return;
     setDeleteBusy(true);
     try {
-      await api.deleteVideo(video.video_id);
-      toast.success("Recording and stored files deleted.");
+      const result = await api.deleteVideo(video.video_id);
+      if (result?.status === "pending") {
+        toast.info("Deletion requested. The worker is removing search indexes and stored files.");
+      } else {
+        toast.success("Recording and stored files deleted.");
+      }
       router.replace("/library");
     } catch (err) {
       notifyError(err);
@@ -477,7 +481,7 @@ export default function RecordingPage() {
                 </h3>
                 <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">
                   {video.upload_state === "deleting"
-                    ? "Files stay hidden until deletion finishes. An administrator can retry deletion if storage was unavailable."
+                    ? "Deletion is pending. Files and search results stay hidden while the worker finishes cleanup. Temporary failures are retried automatically."
                     : video.last_error ||
                       "The recording is registered, but its video bytes have not finished saving."}
                 </p>
