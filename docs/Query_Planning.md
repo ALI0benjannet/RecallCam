@@ -40,5 +40,6 @@ Rule-based lists for ethnicity/skin colour, religion (including religious clothi
 
 - The HTTP LLM adapter belongs to R08 (Ons). The planner accepts any client with `complete_json(system, user, json_schema)`. `LLM_MODEL_ID` is not configured in the shared environment, so no live planning has run.
 - 18 December 2026 · Extended time expressions and follow-up questions; `tests/test_query_planner.py` passed (116 tests) with a scripted fake LLM; full suite 748 passed, 53 skipped outside Docker.
+- 20 December 2026 · Arabic afternoon without the article ("بعد ظهر أمس") resolves to 12–18 instead of the whole day; found while annotating the 150 R16 planner cases.
 - Not yet covered: months and other long periods, named camera matching beyond the LLM, follow-up cases in the R16 planner evaluation.
 - 17 December 2026 · `tests/test_query_planner.py` passed (62 tests) with a scripted fake LLM, outside Docker. Ruff and Black passed for the planner files. Planner field accuracy (≥ 90 % on 150 questions) is not measured.

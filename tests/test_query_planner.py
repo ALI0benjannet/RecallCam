@@ -58,6 +58,8 @@ def local(day: int, hour: int, minute: int = 0) -> datetime:
         ("last 2 hours", local(17, 12, 30), local(17, 14, 30)),
         ("les 30 dernières minutes", local(17, 14), local(17, 14, 30)),
         ("آخر 3 ساعات", local(17, 11, 30), local(17, 14, 30)),
+        ("بعد ظهر أمس", local(16, 12), local(16, 18)),
+        ("يوم الأحد بعد الظهر", local(13, 12), local(13, 18)),
     ],
 )
 def test_resolves_expression(expression, start, end):
