@@ -169,3 +169,7 @@ success is shown separately. Amber denotes unloaded/warming/deferred states and 
 unavailable/failed checks. LLM green means its server is reachable, not that a model is
 selected or answering. Preserve ten-second visible-tab polling, stale/unknown states,
 manual-refresh toasts and the distinction between Playback presence and indexing readiness.
+
+## Shared shell refinement (UI01)
+
+[The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinement. Preserve its central route metadata, sidebar scroll/footer separation, Radix account menu and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.

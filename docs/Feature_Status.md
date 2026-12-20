@@ -16,6 +16,7 @@ The [P01 synthetic recording](../tests/contracts/fixtures/) is available for iso
 
 | Feature | State | Scope and evidence |
 | --- | --- | --- |
+| Shared layout (UI01) | Verified · scoped checks | Mohamed Elgheith · [shared shell refinement](Shared_Layout.md): modular sidebar/header, account and service menus, mobile drawer. Pages and palette unchanged. 20 Dec 2026: full local gate passed (1,152 tests, two skips); fixture browser checks at 320–1440px covered menus, keyboard/mobile navigation, service colors, role guards and sign-out. Native Safari/Windows rendering unverified. |
 | Accounts and roles | Implemented | [JWT login](../backend/src/recallcam_backend/routes/auth.py), [permissions](../backend/src/recallcam_backend/middleware.py), [user administration](../front/src/app/admin/users/page.tsx) and [account settings](../front/src/app/account/page.tsx). |
 | Cameras and audit | Implemented | [Camera metadata](../backend/src/recallcam_backend/routes/cameras.py) and [administrative audit](../front/src/app/audit/page.tsx). Lines and zones are P07 (`camera.configuration_created`); questions and returned clips are audited by [R13](Query_History.md). |
 | Recording library | Implemented | [Upload, metadata, thumbnail and private playback](Recording_Library.md). Upload alone creates no processing job. |
