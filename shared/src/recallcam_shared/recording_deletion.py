@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from recallcam_shared.database.models import (
     AuditEvent,
+    IndexCleanupTask,
     IndexingJob,
+    IndexRevision,
     JobAttempt,
     JobStage,
     QueryClip,
@@ -103,6 +105,15 @@ def purge_marked_recording(
     video = session.scalar(query.with_for_update(skip_locked=retention_only))
     if video is None:
         return False
+
+    pending = session.scalar(
+        select(IndexCleanupTask.index_revision_id)
+        .join(IndexRevision)
+        .where(IndexRevision.video_id == video_id, IndexCleanupTask.completed_at.is_(None))
+        .limit(1)
+    )
+    if pending is not None:
+        return False  # Worker must remove registered external points before metadata disappears.
 
     # Current artifacts (original, thumbnail and playback copy) live in this prefix.
     # Extend this shared path before enabling indexing and its other representations.

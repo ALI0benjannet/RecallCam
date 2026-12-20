@@ -26,6 +26,7 @@ from recallcam_worker.caption_sources import (
     read_document,
 )
 from recallcam_worker.captioning import CaptionInputError
+from recallcam_worker.fenced_index import FencedIndex, FencedStorage
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.revision_validation import RevisionRecords
 from recallcam_worker.stages.finalize import FinalizeStage
@@ -210,7 +211,7 @@ def configured_visual_stage(factory: sessionmaker, storage: CaptionStorage, sett
             writer.settings.visual_embedding_model, device=effective.embedding_device
         )
         with visual_source(factory, storage, effective.data_dir / "visual") as source:
-            VisualEmbeddingStage(source, encoder, storage)(context, writer)
+            VisualEmbeddingStage(source, encoder, FencedStorage(storage, writer))(context, writer)
 
     return run
 
@@ -223,10 +224,17 @@ def configured_text_stage(factory: sessionmaker, storage: CaptionStorage, settin
 
         effective = writer.execution_settings(settings)
         encoder = E5Encoder(writer.settings.text_embedding_model, device=effective.embedding_device)
+        writer.register_index_targets()
         index = QdrantIndex.from_settings(effective)
-        TextIndexStage(StoredIndexSource(factory, storage), encoder, index, storage)(
-            context, writer
-        )
+        try:
+            TextIndexStage(
+                StoredIndexSource(factory, storage),
+                encoder,
+                FencedIndex(index, writer),
+                FencedStorage(storage, writer),
+            )(context, writer)
+        finally:
+            index.close()
 
     return run
 
@@ -281,8 +289,11 @@ def configured_finalize_stage(factory: sessionmaker, storage: CaptionStorage, se
     def run(context: JobContext, writer: BatchWriter):
         effective = writer.execution_settings(settings)
         index = QdrantIndex.from_settings(effective)
-        return FinalizeStage(StoredRevisionSource(factory, storage), index, storage)(
-            context, writer
-        )
+        try:
+            return FinalizeStage(
+                StoredRevisionSource(factory, storage), index, FencedStorage(storage, writer)
+            )(context, writer)
+        finally:
+            index.close()
 
     return run

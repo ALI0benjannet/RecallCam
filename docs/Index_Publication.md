@@ -4,7 +4,7 @@
 
 This delivers staged revision metadata, a transactional publisher and a PostgreSQL implementation of R04's existing `Catalogue` interface. It uses the unchanged P01 `IndexValidationResult` and P03 publication callback. It introduces no public publish endpoint, provider requests, model inference, scheduler or environment flag for bypassing validation.
 
-**Live publication remains pending P14.** Gheith Mahmoud must implement validation of the actual P13 index entries, source records, summaries and evidence for the exact revision. The foundation checks the supplied result, identities, source snapshot, job claim and stage state. It does not inspect Qdrant or BM25 itself and cannot establish their completeness from a caller's assertions. The real validator and artifact cleanup must be connected and checked before enabling publication.
+**Live publication integration remains pending.** Gheith Mahmoud’s [P14 validator](Index_Validation.md) now checks stored P13 entries, source records, summaries and evidence. The publisher itself checks the supplied result, identities, source snapshot, job claim and stage state; it does not inspect Qdrant/BM25. All production factories, upload fences, effective settings and the real validator still need to be registered and accepted together before activation.
 
 `PUBLISH_REVISION` stays `None` in the [consumer](../worker/src/recallcam_worker/indexing_service.py), and the [finalize stage](../worker/src/recallcam_worker/stages/finalize.py) remains unregistered. The API's investigator remains unavailable until live indexes, the authorized catalogue and the LLM are wired together. Test validation receipts and output manifests are synthetic and never installed into an application database by the tests.
 
@@ -58,7 +58,7 @@ A recording is searchable only when it is ready and has a published revision who
 
 The [shared deletion path](../shared/src/recallcam_shared/recording_deletion.py) revokes publication while holding the recording lock, in the same transaction as deletion intent. This applies to manual deletion and worker retention. Storage failure cannot make the recording searchable again after that intent commits. Removing the recording cascades through jobs, revision metadata and publication pointers.
 
-This foundation adds no external index artifacts. Original footage, preparation frames and manifests under the recording prefix continue through the existing prefix deletion. P13/P14/P15 still need to integrate deletion of visual/text vectors, lexical entries and any artifacts outside that prefix before live publication. Revoking a pointer alone does not satisfy that future physical cleanup requirement.
+The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. Remaining production factories need upload fencing when registered. Live validation/publication registration stays pending; a revoked pointer alone never counts as physical cleanup.
 
 ## Verification
 

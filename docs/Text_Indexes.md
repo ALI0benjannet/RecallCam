@@ -93,13 +93,13 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 
 ## Deletion and cleanup
 
-`QdrantIndex.delete(collection, video_id=..., revision_id=...)` removes a recording's points, or one revision's. **It is not yet called** by recording deletion, retention or revision replacement. Wiring it into the shared deletion path and the superseded-revision cleanup is to be agreed with Mohamed Elgheith (P15). Until then, deleted recordings stay out of results through R04's catalogue checks, but their points remain in Qdrant.
+`QdrantIndex.delete(collection, video_id=..., revision_id=...)` is now called by [P15 worker cleanup](Index_Cleanup.md) for inventoried destinations on deletion/retention and superseded revisions. The configured P13 factory registers targets and uses P03 fenced index/storage wrappers. Direct component tests stay independent. Global registration and live publication remain pending.
 
 ## Pending
 
 - **Stage registration.** The stored inputs and configured runs exist; registration in `STAGES` waits for the other stages and P15.
 - **Query encoders in the backend** (see Models).
-- **Deletion wiring** above.
+- **Cleanup integration:** remaining production stage uploads must be fenced before activation; see P15 above.
 - **P14** validates these collections against the manifests before P15 publishes.
 - **Quality.** Model and BM25 parameters are unevaluated on surveillance captions; that needs R16 and SurvQA.
 

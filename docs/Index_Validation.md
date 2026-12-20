@@ -48,7 +48,7 @@ An invalid result makes `completed` raise, so the stage fails with the generic p
 
 ## Pending
 
-- **Qdrant cleanup.** Points of failed or superseded revisions and of deleted recordings are not removed yet (see [P13 deletion](Text_Indexes.md#deletion-and-cleanup)). Validation counts only the revision's own points, so stale points of other revisions do not affect it.
+- **Cleanup/registration.** [P15](Index_Cleanup.md) now inventories and cleans superseded/deleting revisions. Failed staged work remains available for retries until retired or its recording is deleted. The configured finalize factory uses fenced uploads. Full live registration and source-clock agreement remain pending.
 - **Live registration** of all stages and `PUBLISH_REVISION`.
 
 ## Status
