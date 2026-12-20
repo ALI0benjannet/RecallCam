@@ -85,8 +85,14 @@ error body. Job snapshots are unchanged and hold no router setting.
   No request reached Google and no real key was used.
 - 20 December 2026 · `python scripts/check.py` passed on this branch merged with main
   (lint, formatting, integration, PostgreSQL/Redis suite, frontend build).
-- Not verified: Gemini's real 429 bodies on the OpenAI-compatible endpoint (the parser
-  also accepts a list-wrapped body), and Gemini's support for `parallel_tool_calls`,
-  streamed tool calls and `response_format` through that endpoint. Check them with an
-  approved key before use.
+- 21 December 2026 · one real request through `RoutedChatModel.stream_response` to
+  Gemini's OpenAI-compatible endpoint (`gemini-3.5-flash-lite`, free tier, one route), after
+  the team chose Gemini with one key per member. One invented question, one tool offered, no
+  footage, caption or camera data. The request with `parallel_tool_calls=false` was accepted,
+  the first event arrived after 5.4-5.8 s and the stream returned one `query_events` call
+  with valid arguments. A first try with `gemini-2.5-flash` returned HTTP 404 (the model is no
+  longer listed for this key) and the router reported it as a sanitized error.
+- Not verified: Gemini's real 429 bodies on that endpoint (the parser also accepts a
+  list-wrapped body), `response_format` for the planner and summaries, and a full agent run
+  with tool results and checked text.
 - LM Studio readiness still checks `LLM_BASE_URL` only; it says nothing about routes.
