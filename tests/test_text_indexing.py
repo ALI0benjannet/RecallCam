@@ -485,6 +485,9 @@ def test_qdrant_round_trip_through_the_r03_retrievers(qdrant):
         == payloads[CHUNKS[0].chunk_id]
     )
 
+    absent = f"test_p13_absent_{suffix}"
+    assert index.retrieve(absent, [uuid4()]) == {} and index.count(absent, REVISION) == 0
+    assert index.retrieve(caption, []) == {}
     index.delete(lexical, video_id=VIDEO, revision_id=REVISION)
     assert index.count(lexical, REVISION) == 0
     assert index.count(caption, REVISION) == 1  # other collections are untouched
