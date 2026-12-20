@@ -1,6 +1,6 @@
 # Recording retention
 
-This implements the configurable recording retention part of P6 in the [cahier des charges](RecallCam_Cahier_des_Charges.md). The present scope is stored recordings, their original objects, thumbnails and MP4 playback copies, and their PostgreSQL recording, artifact, playback and indexing job rows. Marking a recording for deletion invalidates active [indexing requests](Indexing_Queue.md). The worker removes stale Redis entries. AI indexing and its vector, lexical, caption and event stores are not implemented. Extend the shared deletion path to clean those representations before permitting deletion of indexed recordings.
+This implements the configurable recording retention part of P6 in the [cahier des charges](RecallCam_Cahier_des_Charges.md). The present scope is stored recordings, their original objects, thumbnails and MP4 playback copies, and their PostgreSQL recording, artifact, playback and indexing job rows. Marking a recording for deletion invalidates active [indexing requests](Indexing_Queue.md). The worker removes stale Redis entries. [P15 cleanup](Index_Cleanup.md) extends deletion to registered indexes and derived records. AI execution/publication remain disabled pending full integration.
 
 Administrators open **Management → Recording retention**. One global policy applies to the library. Migration `0004_recording_retention` seeds 30 days with **automatic deletion off**. The period can be changed while off. Age is based on the recording end, in UTC: eligible recordings ended at or before the current time minus the configured number of 24-hour days. Old footage can qualify as soon as its upload finishes. Only ready recordings qualify; incomplete uploads, recordings already being deleted and recordings with queued or running playback preparation are excluded from the preview and new claims.
 
@@ -29,4 +29,4 @@ To verify manually, use disposable recordings: preview with the policy off and c
 
 ## Publication catalogue
 
-[P15 migration 0008](Index_Publication.md) adds revision metadata and the active publication pointer. The shared manual/retention deletion path revokes that pointer with deletion intent, and purge cascades the new metadata. Physical deletion of future vector and lexical entries remains pending before live publication.
+[P15 migration 0008](Index_Publication.md) adds revision metadata and the active publication pointer. The shared manual/retention deletion path revokes that pointer with deletion intent, and purge cascades the new metadata. [P15 worker cleanup](Index_Cleanup.md) removes registered vectors/lexical entries before metadata purge and cleans superseded revisions with durable retry state. Live publication remains pending P14.

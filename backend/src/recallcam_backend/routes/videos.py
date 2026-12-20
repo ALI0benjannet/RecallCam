@@ -14,6 +14,7 @@ from pydantic import AwareDatetime
 from sqlalchemy import and_, func, or_, select
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
+from starlette.responses import JSONResponse
 
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.security import require_permission
@@ -398,6 +399,8 @@ def delete_video(
     mark_for_deletion(session, video, actor_id=current.user_id)
     session.commit()
     # Reacquire the lock after persisting intent. Storage failure leaves a retryable deleting row.
-    purge_marked_recording(session, store, video_id, actor_id=current.user_id)
+    purged = purge_marked_recording(session, store, video_id, actor_id=current.user_id)
     session.commit()
+    if not purged:
+        return JSONResponse({"status": "pending"}, status_code=202)
     return Response(status_code=204)

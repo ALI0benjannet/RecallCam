@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.indexing import IndexValidationResult
 from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName, StageProgress
-from recallcam_shared.database.models import JobAttempt, JobStage
+from recallcam_shared.database.index_cleanup import register_collections
+from recallcam_shared.database.models import (
+    IndexCleanupTask,
+    IndexCollection,
+    IndexRevision,
+    JobAttempt,
+    JobStage,
+)
 from recallcam_shared.settings import Settings
 from recallcam_worker.claims import PRODUCER, Claim, owned
 
@@ -60,6 +67,51 @@ class Batches:
         if self.claim.runtime is None:
             raise ValueError("Missing captured runtime policy.")
         return self.claim.runtime.bind(deployment, self.claim.settings)
+
+    def register_index_targets(self) -> None:
+        with self.factory.begin() as session:
+            job, _ = owned(session, self.claim)
+            row = session.get(JobStage, (job.job_id, self.stage))
+            if (
+                job.current_stage != self.stage
+                or self.stage != StageName.TEXT_EMBEDDINGS
+                or row is None
+                or row.status != "running"
+            ):
+                raise ValueError("Index destinations belong to the active text-index stage.")
+            revision = session.get_one(IndexRevision, self.claim.context.index_revision_id)
+            register_collections(session, revision, self.settings)
+
+    def artifact_write(self, action: Callable[[], None]) -> None:
+        with self.factory.begin() as session:
+            job, _ = owned(session, self.claim)
+            row = session.get(JobStage, (job.job_id, self.stage))
+            if job.current_stage != self.stage or row is None or row.status != "running":
+                raise ValueError("The producing stage is no longer active.")
+            action()
+            owned(session, self.claim)
+
+    def index_write(self, collection: str, action: Callable[[], None]) -> None:
+        # External index I/O only, never model inference. Deletion takes this same
+        # video lock, so an old writer cannot recreate points after a completed purge.
+        with self.factory.begin() as session:
+            job, _ = owned(session, self.claim)
+            row = session.get(JobStage, (job.job_id, self.stage))
+            revision = session.get_one(IndexRevision, self.claim.context.index_revision_id)
+            task = session.get(IndexCleanupTask, revision.index_revision_id)
+            target = session.get(IndexCollection, (revision.index_revision_id, collection))
+            if (
+                job.current_stage != self.stage
+                or row is None
+                or row.status != "running"
+                or revision.state != "staged"
+                or target is None
+                or task is None
+                or task.completed_at
+            ):
+                raise ValueError("Index destination is not registered for this active revision.")
+            action()
+            owned(session, self.claim)
 
     def save(
         self,

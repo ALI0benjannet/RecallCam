@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from recallcam_shared.contracts.indexing import IndexValidationResult
 from recallcam_shared.contracts.jobs import JobContext, StageName
+from recallcam_shared.database.index_cleanup import schedule_cleanup
 from recallcam_shared.database.models import (
     AuditEvent,
     IndexingJob,
@@ -78,6 +79,7 @@ class ValidatedRevisionPublisher:
             if old.state != "published":
                 raise PublicationError("The existing publication is inconsistent.")
             old.state, old.superseded_at = "superseded", func.now()
+            schedule_cleanup(session, old)
             session.flush()  # release the per-video published-state unique slot first
         revision.validation = result.model_dump(mode="json")
         revision.state, revision.published_at = "published", func.now()

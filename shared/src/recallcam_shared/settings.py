@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     indexing_concurrency: Literal[1] = 1
     processing_config_path: Path | None = None
     processing_metrics_interval_seconds: float = Field(default=5, ge=1, le=60)
+    index_cleanup_interval_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator("processing_config_path", mode="before")
     @classmethod

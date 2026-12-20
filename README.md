@@ -155,3 +155,7 @@ local runtime check exercises P08 with random weights offline alongside SigLIP; 
 stage registration remains pending. Rebuild the worker after updating dependency locks.
 
 Administrators can inspect [durable processing-attempt history](docs/Processing_Metrics.md#durable-attempt-history) in System Health after migration 0013. Waiting indexing jobs create no reports; real performance evaluation remains pending.
+
+[P15 index cleanup](docs/Index_Cleanup.md) adds worker-owned retirement/deletion of
+registered search entries and revision artifacts (migration 0014). Indexed deletion
+can return 202 while cleanup finishes; unindexed deletion keeps its 204 response.

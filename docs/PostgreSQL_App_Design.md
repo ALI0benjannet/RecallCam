@@ -133,3 +133,7 @@ selection, optional caption and effective model/input provenance. A nullable uni
 caption ID distinguishes generated captions from explicit static skips. Video deletion
 cascades these rows; the existing private prefix deletion removes their manifests/cache.
 The stage writes rows only in the fenced checkpoint transaction. See [P11](VLM_Captions.md#stored-manifest-stage).
+
+P15 migration 0014 records revision-to-collection destinations before external writes
+and retryable lifecycle cleanup records. Recording deletion cannot purge metadata
+while index cleanup is pending. See [worker cleanup and deletion semantics](Index_Cleanup.md).
