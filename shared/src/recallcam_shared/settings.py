@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
     processing_config_path: Path | None = None
+    processing_metrics_interval_seconds: float = Field(default=5, ge=1, le=60)
 
     @field_validator("processing_config_path", mode="before")
     @classmethod

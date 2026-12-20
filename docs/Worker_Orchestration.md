@@ -40,4 +40,5 @@ The [effective configuration extension](Processing_Configuration.md#verification
 The consumer wraps admitted attempts with the [P17 observer](Processing_Metrics.md).
 It logs accepted-work deltas, stage timings and sampled worker RSS. Resumed baselines
 come from durable progress; replays do not inflate counts. Waiting jobs stay unmeasured.
-This does not enable indexing/publication. Persistence and the UI dashboard remain pending.
+The worker also persists [durable per-attempt snapshots](Processing_Metrics.md#durable-attempt-history)
+for the System Health history section. These do not enable indexing/publication.
