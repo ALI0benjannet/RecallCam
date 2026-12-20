@@ -8,20 +8,40 @@ import { Brand } from "@/components/brand";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { routeContext } from "@/components/layout/navigation";
+import { SignOutDialog } from "@/components/layout/sign-out-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { LoadError } from "@/components/feedback";
+import { cn } from "@/lib/utils";
+
+const SIDEBAR_PREFERENCE = "recallcam.sidebar.collapsed";
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, error, retry, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarMounted, setSidebarMounted] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const navigationToggle = useRef<HTMLButtonElement>(null);
   const loginPage = pathname === "/login";
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+  useEffect(() => {
+    try {
+      setSidebarCollapsed(window.localStorage.getItem(SIDEBAR_PREFERENCE) === "1");
+    } catch {
+      // Browser storage is unavailable: keep the expanded sidebar.
+    }
+    const frame = window.requestAnimationFrame(() => setSidebarMounted(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    if (!user) setSignOutOpen(false);
+  }, [user]);
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1024px)");
     const closeOnDesktop = () => {
@@ -55,18 +75,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!user) return null;
   const { required } = routeContext(pathname);
   const forbidden = required && !user.permissions.includes(required);
-  const sidebar = (
-    <AppSidebar
-      user={user}
-      pathname={pathname}
-      navigate={() => setMobileOpen(false)}
-      signOut={() => signOut()}
-    />
-  );
+  const requestSignOut = () => setSignOutOpen(true);
+  const toggleSidebar = () => {
+    const collapsed = !sidebarCollapsed;
+    setSidebarCollapsed(collapsed);
+    try {
+      window.localStorage.setItem(SIDEBAR_PREFERENCE, collapsed ? "1" : "0");
+    } catch {
+      // Keep the chosen state for this visit when browser storage is unavailable.
+    }
+  };
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[252px] flex-col overflow-hidden bg-sidebar lg:flex">
-        {sidebar}
+      <aside
+        id="app-sidebar"
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden flex-col overflow-hidden bg-sidebar lg:flex",
+          sidebarMounted &&
+            "transition-[width] duration-200 ease-out motion-reduce:transition-none",
+          sidebarCollapsed ? "w-[76px]" : "w-[252px]",
+        )}
+      >
+        <AppSidebar
+          user={user}
+          pathname={pathname}
+          navigate={() => setMobileOpen(false)}
+          onSignOut={requestSignOut}
+          collapsed={sidebarCollapsed}
+        />
       </aside>
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
         <DialogContent
@@ -78,16 +114,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="inset-y-0 left-0 top-0 flex h-dvh max-h-none w-[min(310px,90vw)] max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-sidebar p-0 text-sidebar-foreground sm:max-w-none data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100 motion-reduce:animate-none [&>button]:right-4 [&>button]:top-5 [&>button]:grid [&>button]:size-9 [&>button]:place-items-center [&>button]:rounded-lg [&>button]:text-sidebar-foreground [&>button]:opacity-100 [&>button]:hover:bg-sidebar-foreground/10 [&>button]:focus-visible:outline-sidebar-foreground"
         >
           <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
-          {sidebar}
+          <AppSidebar
+            user={user}
+            pathname={pathname}
+            navigate={() => setMobileOpen(false)}
+            onSignOut={requestSignOut}
+          />
         </DialogContent>
       </Dialog>
-      <div className="flex min-h-screen min-w-0 flex-col lg:ml-[252px]">
+      <div
+        className={cn(
+          "flex min-h-screen min-w-0 flex-col",
+          sidebarMounted &&
+            "transition-[margin-left] duration-200 ease-out motion-reduce:transition-none",
+          sidebarCollapsed ? "lg:ml-[76px]" : "lg:ml-[252px]",
+        )}
+      >
         <AppHeader
           user={user}
           pathname={pathname}
           mobileOpen={mobileOpen}
           openNavigation={() => setMobileOpen(true)}
           navigationToggle={navigationToggle}
+          sidebarCollapsed={sidebarCollapsed}
+          toggleSidebar={toggleSidebar}
+          onSignOut={requestSignOut}
         />
         <main
           id="main-content"
@@ -120,6 +171,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p>Context. Clarity. Evidence.</p>
         </footer>
       </div>
+      <SignOutDialog
+        open={signOutOpen}
+        onOpenChange={setSignOutOpen}
+        onConfirm={() => {
+          setSignOutOpen(false);
+          signOut();
+        }}
+      />
     </div>
   );
 }

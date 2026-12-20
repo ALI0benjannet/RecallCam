@@ -83,6 +83,8 @@ error body. Job snapshots are unchanged and hold no router setting.
   switches, refused keys, timeouts, concurrent calls, Redis sharing and fallback,
   streaming failures before and after the first event, tool continuity and cancellation.
   No request reached Google and no real key was used.
+- 20 December 2026 · `python scripts/check.py` passed on this branch merged with main
+  (lint, formatting, integration, PostgreSQL/Redis suite, frontend build).
 - Not verified: Gemini's real 429 bodies on the OpenAI-compatible endpoint (the parser
   also accepts a list-wrapped body), and Gemini's support for `parallel_tool_calls`,
   streamed tool calls and `response_format` through that endpoint. Check them with an

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { ChevronDown, LogOut, Settings2 } from "lucide-react";
-import { useAuth } from "@/components/auth-provider";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -13,8 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { roleLabels, type User } from "@/lib/types";
 
-export function AccountMenu({ user }: { user: User }) {
-  const { signOut } = useAuth();
+export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const initials = user.display_name
     .trim()
     .split(/\s+/)
@@ -70,7 +68,7 @@ export function AccountMenu({ user }: { user: User }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => signOut()}
+          onSelect={onSignOut}
           className="text-destructive focus:bg-destructive/5 focus:text-destructive"
         >
           <LogOut aria-hidden="true" />

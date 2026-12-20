@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Menu } from "lucide-react";
+import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { RefObject } from "react";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { routeContext } from "@/components/layout/navigation";
@@ -15,17 +15,39 @@ export function AppHeader({
   mobileOpen,
   openNavigation,
   navigationToggle,
+  sidebarCollapsed,
+  toggleSidebar,
+  onSignOut,
 }: {
   user: User;
   pathname: string;
   mobileOpen: boolean;
   openNavigation: () => void;
   navigationToggle: RefObject<HTMLButtonElement | null>;
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
+  onSignOut: () => void;
 }) {
   const { section, detail, label } = routeContext(pathname);
   return (
     <header className="flex min-h-[76px] shrink-0 items-center justify-between gap-3 border-b bg-card px-5 sm:min-h-[82px] sm:px-8 xl:px-10">
       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          className="-ml-2 hidden shrink-0 lg:inline-flex"
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="app-sidebar"
+          onClick={toggleSidebar}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="size-5" aria-hidden="true" />
+          ) : (
+            <PanelLeftClose className="size-5" aria-hidden="true" />
+          )}
+        </Button>
         <Button
           variant="ghost"
           size="icon-lg"
@@ -69,7 +91,7 @@ export function AppHeader({
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         <ServiceStatus />
         <div className="hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
-        <AccountMenu user={user} />
+        <AccountMenu user={user} onSignOut={onSignOut} />
       </div>
     </header>
   );
