@@ -30,22 +30,24 @@ Published results put QD-DETR around 62.9 % R1@0.5 on QVHighlights val and about
 
 ## Results
 
-### QVHighlights val — QD-DETR, `clip_slowfast`, seed 2023
+### QVHighlights val — QD-DETR, `clip_slowfast`, three seeds
 
-| Metric | Result | Specification |
-| --- | --- | --- |
-| R1@0.5 | **61.68 %** | ≥ 55 % minimum, ≥ 60 % target: **met** |
-| R1@0.7 | 47.16 % | — |
-| mAP@0.5 | 61.98 % | — |
-| mAP@0.75 | 42.06 % | — |
-| mAP (0.5:0.95) | 41.09 % | — |
-| Highlight mAP / HIT@1 (≥ Very Good) | 38.58 % / 60.26 % | — |
+| Metric | Seed 2023 | Seed 2024 | Seed 2025 | Mean ± std | Specification |
+| --- | --- | --- | --- | --- | --- |
+| R1@0.5 | 61.68 % | 62.00 % | 62.13 % | **61.94 ± 0.23 %** | ≥ 55 % minimum, ≥ 60 % target: **met** |
+| R1@0.7 | 47.16 % | 46.58 % | 46.19 % | 46.64 ± 0.49 % | — |
+| mAP@0.5 | 61.98 % | 62.44 % | 62.24 % | 62.22 ± 0.23 % | — |
+| mAP@0.75 | 42.06 % | 41.38 % | 40.79 % | 41.41 ± 0.64 % | — |
+| mAP (0.5:0.95) | 41.09 % | 41.00 % | 40.29 % | 40.79 ± 0.44 % | — |
+| Best epoch | 84 | 73 | 55 | — | — |
 
-- 17 December 2026 · official Lighthouse evaluator (`training/evaluate.py --split val`), 1,550 validation queries, scores before NMS, checkpoint `best.ckpt` from **epoch 84**.
+The standard deviation is the sample standard deviation over the three seeds. Seed 2023 also gave highlight mAP / HIT@1 (≥ Very Good) of 38.58 % / 60.26 %.
+
+- Official Lighthouse evaluator (`training/evaluate.py --split val`), 1,550 validation queries, scores before NMS, each seed's `best.ckpt`. Seed 2023 was evaluated on 17 December 2026; seeds 2024 and 2025 on 19 December 2026.
 - Lighthouse selects `best.ckpt` on validation MR mAP, so validation is also the selection set. QVHighlights test labels are hidden (Codalab submission); a test-server score is not available yet.
-- Training used the default 200-epoch configuration and stopped when the free Colab session disconnected after at least epoch 84; the best checkpoint was kept on Google Drive. One seed only: the protocol's three seeds (mean ± std) remain to do.
-- Environment: Google Colab, NVIDIA T4, Python 3.13, PyTorch 2.14.1 (CUDA 13.0), NumPy 1.26.4, Lighthouse `main` cloned on 17 December 2026. Lighthouse pins `numpy<=1.23.5`, which has no wheel for this Python, so it was installed with `--no-deps` plus the training dependencies only (`numpy<2`, easydict, ftfy, einops, fvcore, `transformers<=4.51.3`, OpenAI CLIP). About 88 s per epoch including validation.
-- Rerunning `training/train.py` without `--resume` deletes its results folder; back up `best.ckpt` first.
+- **Runs were not identical in length.** Seed 2023 used the default 200-epoch configuration; seeds 2024 and 2025 used 100 epochs with evaluation every 2 epochs and 2 data workers, to fit a free Colab session. Every run stopped when the session disconnected, after at least its best epoch (84, 73 and 55). The best checkpoints were kept on Google Drive. The three results stay within 0.45 points on R1@0.5.
+- Environment: Google Colab, NVIDIA T4, Python 3.13, PyTorch 2.14.1 (CUDA 13.0), NumPy 1.26.4, Lighthouse `main` cloned on 17 and 19 December 2026. Lighthouse pins `numpy<=1.23.5`, which has no wheel for this Python, so it was installed with `--no-deps` plus the training dependencies only (`numpy<2`, easydict, ftfy, einops, fvcore, `transformers<=4.51.3`, OpenAI CLIP). About 77–88 s per epoch including validation. Seeds 2024 and 2025 were evaluated from CPU copies of their checkpoints (`map_location="cpu"`), with the device set to the session's GPU or CPU.
+- Each seed writes to its own results folder (`results_seed2024`, `results_seed2025`), because rerunning `training/train.py` without `--resume` deletes its results folder.
 
 ### Charades-STA test — QD-DETR, `clip_slowfast`, seed 2023
 
@@ -72,5 +74,6 @@ Published results put QD-DETR around 62.9 % R1@0.5 on QVHighlights val and about
 ## Status
 
 - 17 December 2026 · Metrics and adapter implemented; `tests/test_grounding.py` passed (13 tests: hand-computed metric cases and a fake predictor), outside Docker. Ruff and Black passed.
-- 17 December 2026 · QVHighlights val R1@0.5 61.68 % and Charades-STA test R1@0.5 57.39 % (QD-DETR, one seed each), see [Results](#results).
-- Not started: extra seeds, a longer Charades-STA run toward the 58 % target, UCA data preparation, the real `MomentPredictor`, the comparison with R06.
+- 17 December 2026 · QVHighlights val R1@0.5 61.68 % and Charades-STA test R1@0.5 57.39 % (QD-DETR, one seed each).
+- 19 December 2026 · QVHighlights val over three seeds: R1@0.5 61.94 ± 0.23 %, see [Results](#results).
+- Not started: extra Charades-STA seeds and a longer run toward the 58 % target, UCA data preparation, the real `MomentPredictor`, the comparison with R06.
