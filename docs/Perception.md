@@ -37,7 +37,7 @@ different detector can still implement the same port.
 
 1. binds the job's captured runtime policy with `writer.execution_settings`, so `CV_DEVICE` is the value captured at admission, not the current deployment value;
 2. resolves the weights named by the job's `cv_model` in `CV_WEIGHTS_DIR` and checks their hash;
-3. loads the detector once for the video and runs `PerceptionStage`, with the recording looked up in PostgreSQL as P06 does.
+3. loads the detector once for the video and runs `PerceptionStage`, with the recording looked up in PostgreSQL as P06 does. Manifest uploads go through `FencedStorage`, so they take the P03 video lock like P11 and P13 writes: a writer that lost its claim, or a stage that is no longer active, cannot upload.
 
 **Pinning.** `cv_model.model_id` is a bare file name (`.pt`, `.onnx`, `.engine` or `.torchscript`). `cv_model.model_version` is `sha256:<64 lowercase hex>` of that file. Paths, other version formats, a missing file or a different hash fail the job before any footage is read. Detection IDs already include `model_id@model_version`, so the hash makes them identify the exact weights. Nothing is downloaded at run time; the worker image runs Ultralytics offline.
 
@@ -105,7 +105,7 @@ On resume, the stage reloads `state` from the last committed manifest and replay
   - `zidane.jpg`: two people on all 40 frames without identity changes, black trousers recognised (0.81, 0.68). Mixed shirt/jacket regions were correctly left unset.
   - CPU speed including decoding: 4.5–8.1 frames/s, about real time at 5 FPS. A camera-day therefore needs a GPU or a smaller delivered resolution to finish well within its duration.
 
-**Configured stage (20 Dec 2026).** `tests/test_perception_factory.py` (12): valid pins; refused paths, suffixes, unpinned versions, placeholders, missing and altered files; altered weights fail before the detector or footage is touched; the captured `cv_device` wins over the deployment value; a full run through real FFmpeg decoding. With the real YOLO11n pinned by hash, the factory ran 20 s of CITIC-MTMC HallWide on CPU: 100 CV frames, 75 detections, 3 tracks, 1 event and 2 chunks in 8.6 s.
+**Configured stage (20 Dec 2026).** `tests/test_perception_factory.py` (12): valid pins; refused paths, suffixes, unpinned versions, placeholders, missing and altered files; altered weights fail before the detector or footage is touched; the captured `cv_device` wins over the deployment value; every manifest upload is fenced; a full run through real FFmpeg decoding. With the real YOLO11n pinned by hash, the factory ran 20 s of CITIC-MTMC HallWide on CPU: 100 CV frames, 75 detections, 3 tracks, 1 event and 2 chunks in 8.6 s.
 
 **Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
 

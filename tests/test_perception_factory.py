@@ -70,9 +70,14 @@ class CapturedWriter(FakeWriter):
     def __init__(self, processing, runtime: dict):
         super().__init__(processing)
         self.runtime = runtime
+        self.fenced_writes = 0
 
     def execution_settings(self, deployment: Settings) -> Settings:
         return deployment.model_copy(update=self.runtime)
+
+    def artifact_write(self, action) -> None:
+        self.fenced_writes += 1  # DurableCheckpoints checks the claim around the upload
+        action()
 
 
 class VideoRows:
@@ -133,6 +138,7 @@ def test_configured_stage_loads_pinned_weights_on_the_captured_device(tmp_path):
 
     assert loaded == [(folder / "detector.pt", "cpu")]
     assert writer.saved and writer.saved[-1][2] == writer.saved[-1][3]
+    assert writer.fenced_writes == len(writer.saved)  # every manifest upload was fenced
     outputs = manifests(storage, writer, tmp_path)
     assert any(m["tracks"] for m in outputs)
     assert all(m["state"]["cv_model"]["model_version"] == PIN for m in outputs)

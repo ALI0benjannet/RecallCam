@@ -29,6 +29,7 @@ from recallcam_shared.media import probe_video
 from recallcam_shared.settings import Settings
 from recallcam_worker.cv_weights import resolve_cv_weights
 from recallcam_worker.events import ChunkWindow, EventExtractor, EventSettings
+from recallcam_worker.fenced_index import FencedStorage
 from recallcam_worker.perception import (
     PRODUCER,
     BatchOutput,
@@ -76,7 +77,9 @@ def configured_perception_stage(
         effective = writer.execution_settings(settings)
         weights = resolve_cv_weights(effective.cv_weights_dir, writer.settings.cv_model)
         detector = load_detector(weights, effective.cv_device)
-        PerceptionStage(storage, recording_from_database(factory), effective, detector)(
+        # Manifest uploads take the P03 video lock, like P11 and P13 writes.
+        fenced = FencedStorage(storage, writer)
+        PerceptionStage(fenced, recording_from_database(factory), effective, detector)(
             context, writer
         )
 
