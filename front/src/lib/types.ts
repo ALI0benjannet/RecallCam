@@ -119,9 +119,18 @@ export const uploadStateLabels: Record<UploadState, string> = {
   deleting: "Deletion pending",
 };
 
+export type ModelServiceStatus = {
+  connected: boolean;
+  loaded: boolean | null;
+  phase: string | null;
+  message: string;
+  warmed_at: string | null;
+};
 export type ServiceStatus = {
   backend: { connected: boolean; message: string };
   worker: { connected: boolean; mode: string; message: string };
+  vlm: ModelServiceStatus;
+  llm: ModelServiceStatus;
 };
 
 export type RetentionPolicy = {

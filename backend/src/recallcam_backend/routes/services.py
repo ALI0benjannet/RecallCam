@@ -126,6 +126,20 @@ def service_status(request: Request, response: Response) -> dict:
                 }
     except (RedisError, ValueError, AttributeError):
         worker["message"] = "Worker presence cannot be checked: heartbeat storage is unavailable."
+    telemetry = read_snapshot(request.app.state.settings, datetime.now(UTC))
+    models = {}
+    recent = telemetry["state"] == "fresh"
+    snapshot = telemetry["snapshot"]
+    checks = {item.name: item for item in snapshot.services} if snapshot and recent else {}
+    for name in ("vlm", "llm"):
+        item = checks.get(name)
+        models[name] = {
+            "connected": bool(item and item.connected),
+            "loaded": item.loaded if item else None,
+            "phase": item.phase if item else "unknown",
+            "message": item.message if item else "No recent worker model check is available.",
+            "warmed_at": item.warmed_at if item else None,
+        }
     response.headers["Cache-Control"] = "no-store"
     return {
         "backend": {
@@ -133,4 +147,5 @@ def service_status(request: Request, response: Response) -> dict:
             "message": "Backend API and authentication database reachable.",
         },
         "worker": worker,
+        **models,
     }

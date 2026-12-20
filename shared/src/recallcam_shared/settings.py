@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
     health_model_probes_enabled: bool = False
+    vlm_startup_warmup_enabled: bool = False
+    vlm_warmup_timeout_seconds: float = Field(default=180, ge=1, le=600)
+    vlm_warmup_retry_seconds: int = Field(default=30, ge=10, le=600)
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # No development signing key is built in. Authentication fails closed until configured.

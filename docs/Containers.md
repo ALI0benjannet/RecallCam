@@ -221,3 +221,13 @@ The lock was resolved with pip-tools 7.5.3 using checksum-verified cached wheels
 avoid slow repeated downloads; temporary local URLs were normalized to version pins.
 It contains no host paths. Windows/AMD64 execution, pretrained footage accuracy,
 GPU operation and live stage integration remain unverified/pending.
+
+
+## Native model startup checks
+
+Compose enables worker-owned LM Studio VLM discovery and synthetic JIT warm-up, with
+LLM discovery remaining GET-only. See [System Health](System_Health.md#lm-studio-reachability-and-residency)
+for states, idle admission locking, deadlines and privacy. The backend serves saved
+status; it starts no background model work. Native/external serving remains outside
+Docker. Recreate backend and worker after changing these environment settings.
+The isolated validation runner overrides the two model flags to false.

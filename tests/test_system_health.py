@@ -14,7 +14,7 @@ from redis.exceptions import ConnectionError
 
 from recallcam_backend.routes import services
 from recallcam_shared.settings import Settings
-from recallcam_shared.system_health import HealthSnapshot, Resources
+from recallcam_shared.system_health import HealthSnapshot, Resources, ServiceCheck
 from recallcam_worker import system_health as worker
 
 
@@ -128,13 +128,13 @@ def test_worker_collector_publishes_typed_snapshot_with_expiry_and_disposes(monk
     client.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(worker, "create_engine", lambda *_args, **_kw: engine)
     monkeypatch.setattr(worker.Redis, "from_url", lambda *_args, **_kw: client)
-    monkeypatch.setattr(worker, "probe_services", lambda *_: [])
+    monkeypatch.setattr(worker, "probe_services", lambda *_, **__: [])
     worker.run_system_health(Settings(_env_file=None), stopped)
     args, kw = client.set.call_args
     assert args[0] == worker.HEALTH_KEY and kw["ex"] == worker.HEALTH_TTL
     assert HealthSnapshot.model_validate_json(args[1]).version == 1
     engine.dispose.assert_called_once()
-    stopped.wait.assert_called_once_with(10)
+    assert 0 < stopped.wait.call_args.args[0] <= 10
 
 
 def test_health_http_permissions_and_durable_counts_with_redis_down(database, monkeypatch):
@@ -201,6 +201,11 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
                     )
                 ).status_code == 403
             headers = {"Authorization": "Bearer " + admin_tokens["administrator"]}
+            status = await client.get("/api/services/status", headers=headers)
+            assert status.status_code == 200
+            assert status.json()["vlm"]["phase"] == "unknown"
+            assert status.json()["llm"]["connected"] is False
+            assert "secret" not in status.text
             response = await client.get(path, headers=headers)
             assert response.status_code == 200, response.text
             assert response.headers["cache-control"] == "no-store"
@@ -227,5 +232,45 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
             active = next(row for row in body["active_jobs"] if row["job_id"] == str(job_id))
             assert active["title"] == "Health fixture recording"
             assert active["processed_units"] == 3 and active["total_units"] == 10
+
+            snapshot = HealthSnapshot(
+                collected_at=datetime.now(UTC),
+                resources=Resources(),
+                services=[
+                    ServiceCheck(
+                        name="vlm",
+                        status="healthy",
+                        connected=True,
+                        loaded=True,
+                        phase="loaded",
+                        message="Model loaded.",
+                    ),
+                    ServiceCheck(
+                        name="llm",
+                        status="healthy",
+                        connected=True,
+                        phase="reachable",
+                        message="Server reachable.",
+                    ),
+                ],
+            )
+            monkeypatch.setattr(
+                services,
+                "read_snapshot",
+                lambda *_: {"state": "fresh", "age_seconds": 0, "snapshot": snapshot},
+            )
+            public_headers = {"Authorization": "Bearer " + admin_tokens["operator"]}
+            current = await client.get("/api/services/status", headers=public_headers)
+            assert current.status_code == 200
+            assert current.json()["vlm"]["loaded"] is True
+            assert current.json()["llm"]["phase"] == "reachable"
+            assert current.headers["cache-control"] == "no-store"
+            monkeypatch.setattr(
+                services,
+                "read_snapshot",
+                lambda *_: {"state": "stale", "age_seconds": 60, "snapshot": snapshot},
+            )
+            stale = (await client.get("/api/services/status", headers=public_headers)).json()
+            assert stale["vlm"]["phase"] == "unknown" and not stale["vlm"]["connected"]
 
     asyncio.run(exercise())

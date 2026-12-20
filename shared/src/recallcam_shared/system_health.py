@@ -14,6 +14,23 @@ class ServiceCheck(BaseModel):
     name: Literal["postgres", "redis", "qdrant", "storage", "vlm", "llm"]
     status: Literal["healthy", "unhealthy", "not_checked"]
     message: str = Field(max_length=180)
+    connected: bool | None = None
+    loaded: bool | None = None
+    phase: (
+        Literal[
+            "reachable",
+            "disabled",
+            "missing",
+            "unloaded",
+            "warming",
+            "loaded",
+            "ready",
+            "deferred",
+            "failed",
+        ]
+        | None
+    ) = None
+    warmed_at: datetime | None = None
 
 
 class Resources(BaseModel):
