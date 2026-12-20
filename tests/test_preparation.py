@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -33,7 +34,13 @@ from recallcam_worker.preparation import (
     plan_cv_batches,
     plan_preparation,
 )
-from recallcam_worker.stages.prepare import PrepareStage, StoredRecording, load_manifest
+from recallcam_worker.stages.prepare import (
+    PrepareStage,
+    StoredRecording,
+    configured_prepare_stage,
+    load_manifest,
+    recording_from_database,
+)
 
 FIXTURES = Path(__file__).parent / "contracts" / "fixtures"
 VIDEO = UUID("11111111-1111-4111-8111-111111111111")
@@ -596,3 +603,88 @@ def test_video_end_past_the_recording_is_capped():
                              frames_per_batch=25)  # fmt: skip
     assert capped == plan_cv_batches(source(duration=12), video_start=0, cv_fps=5,
                                      frames_per_batch=25)  # fmt: skip
+
+
+# --- Job-bound stage ---------------------------------------------------------
+
+
+class FakeSession:
+    def __init__(self, video):
+        self.video = video
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get(self, model, key):
+        return self.video if key == VIDEO else None
+
+
+def video_row(size: int, **changes):
+    row = {
+        "camera_id": CAMERA,
+        "byte_size": size,
+        "recording_start": START,
+        "upload_state": "ready",
+        "source_bucket": SOURCE_REF.bucket,
+        "object_key": SOURCE_REF.key,
+    }
+    return SimpleNamespace(**(row | changes))
+
+
+class FencedWriter(FakeWriter):
+    """Binds captured runtime settings and counts fenced uploads, as DurableCheckpoints does."""
+
+    def __init__(self, processing, runtime: dict):
+        super().__init__(processing)
+        self.runtime, self.fenced = runtime, []
+
+    def execution_settings(self, deployment: Settings) -> Settings:
+        return deployment.model_copy(update=self.runtime)
+
+    def artifact_write(self, action) -> None:
+        self.fenced.append(action)
+        action()
+
+
+@needs_ffmpeg
+def test_configured_stage_fences_every_upload_and_uses_captured_settings(tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4", seconds=6)
+    storage = FakeStorage(clip)
+    factory = lambda: FakeSession(video_row(clip.stat().st_size))  # noqa: E731
+    captured = tmp_path / "captured"
+    writer = FencedWriter(config(), {"data_dir": captured})
+    deployment = settings(tmp_path)
+
+    configured_prepare_stage(factory, storage, deployment)(job_context(), writer)
+
+    assert (captured / "preparation").is_dir()  # scratch under the captured data folder
+    assert not (deployment.data_dir / "preparation").exists()
+    assert len(writer.fenced) == len(storage.objects) > 0  # every frame and manifest
+    assert [entry[1].rsplit("/", 1)[-1] for entry in writer.saved] == ["000000.json"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"camera_id": UUID(int=9)},
+        {"byte_size": None},
+        {"upload_state": "deleting"},
+        {"object_key": "videos/other/original.mp4"},
+        {"source_bucket": "elsewhere"},
+    ],
+)
+def test_recording_lookup_refuses_another_or_deleted_recording(change):
+    lookup = recording_from_database(lambda: FakeSession(video_row(1000, **change)))
+    with pytest.raises(PreparationError, match="unavailable"):
+        lookup(job_context())
+
+
+def test_recording_lookup_returns_the_stored_clock_and_size():
+    lookup = recording_from_database(lambda: FakeSession(video_row(1000)))
+    assert lookup(job_context()) == StoredRecording(START, 1000)
+    missing = recording_from_database(lambda: FakeSession(None))
+    with pytest.raises(PreparationError):
+        missing(job_context())

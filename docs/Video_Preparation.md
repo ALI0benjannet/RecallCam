@@ -58,7 +58,7 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 
 ## Pending and proposals
 
-- **Not registered in `STAGES`.** Live admission needs all seven stages and P15 publication (Mohamed Elgheith).
+- **Not registered in `STAGES`.** Live admission needs all seven stages and P15 publication (Mohamed Elgheith). `configured_prepare_stage(factory, storage, settings)` is the job-bound handler to register, like Ali's P08/P09 and the P10/P11/P13/P14 factories: it uses the job's captured runtime settings (`writer.execution_settings`), looks the recording up in PostgreSQL, and fences every frame and manifest upload with the P03 video lock (`FencedStorage`). The lookup refuses a recording being deleted, one on another camera, or one whose stored object differs from the job's source.
 - **Proposal: PostgreSQL tables for chunks and frames.** Today the durable P06 outputs are the object-storage manifests referenced by P03 checkpoints. The specification keeps pipeline records in PostgreSQL. I propose `chunks` and `frames` tables keyed by revision and ID, written through the checkpoint `persist` callback, in a migration ordered by Mohamed Elgheith.
 - **Proposal: `frames_per_batch` in `ProcessingConfig`.** Today it is a stage parameter. Adding it to the effective settings changes the P01 contract, so it needs Mohamed Elgheith's approval and a schema bump.
 - **Final boundaries.** Adaptive chunking and static-period merging wait for P09 activity selection (Ali).
@@ -75,6 +75,8 @@ The default batch is 64 frames and the per-batch FFmpeg time limit is 600 s. Bot
 - missing and undecodable frames;
 - the stage over the P03 writer interface with fake storage, including resume after a checkpoint.
 - the CV stream: slot alignment, one frame per slot compared pixel for pixel with a full decode, shared IDs with candidate frames, non-integer and slower source rates, downscaling, missing and undecodable frames, and early consumer exit.
+
+21 December 2026 · Job-bound stage: `configured_prepare_stage` fences every upload and uses the captured data folder; the recording lookup refuses another camera, a missing size, a deleting recording and another stored object. 8 new tests, 45 in all.
 
 20 December 2026 · Audio longer than the video: generated MP4 and MKV clips with audio 0.5 s longer than the pictures. Planned from the container duration, the CV stream fails as on the CITIC capture; with `video_end`, every planned CV frame and candidate frame is decoded and the chunks still end at the recording's end. The 6 new tests are in `tests/test_preparation.py`, 37 in all.
 

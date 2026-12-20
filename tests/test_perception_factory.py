@@ -13,6 +13,7 @@ from recallcam_worker.perception import PerceptionError
 from recallcam_worker.stages.perception import configured_perception_stage
 from tests.test_perception_stage import (
     CAMERA,
+    SOURCE,
     START,
     FakeStorage,
     FakeWriter,
@@ -82,7 +83,14 @@ class CapturedWriter(FakeWriter):
 
 class VideoRows:
     def __init__(self, byte_size: int):
-        self.video = SimpleNamespace(camera_id=CAMERA, byte_size=byte_size, recording_start=START)
+        self.video = SimpleNamespace(
+            camera_id=CAMERA,
+            byte_size=byte_size,
+            recording_start=START,
+            upload_state="ready",
+            source_bucket=SOURCE.bucket,
+            object_key=SOURCE.key,
+        )
 
     def __call__(self):
         return self
