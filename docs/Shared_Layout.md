@@ -51,7 +51,7 @@ notifications retain the global top-right Sonner toaster.
 ## Verification
 
 20 December 2026 (collapsible rail and sign-out confirmation): `.venv/bin/python
-scripts/check.py` passed, including **1,195 Python tests passed, three skipped**, the
+scripts/check.py` passed, including **1,209 Python tests passed, three skipped**, the
 37-contract schema bundle, container integration/storage round trip, offline worker CV
 runtime, migrations and schema drift, frontend typechecking and production compilation.
 Standalone `npm run typecheck` also passed.
