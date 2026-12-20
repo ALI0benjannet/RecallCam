@@ -153,3 +153,5 @@ worker-collected container resources and service checks, and durable queue/stage
 image with the official headless Ultralytics distribution and CPU torchvision. The
 local runtime check exercises P08 with random weights offline alongside SigLIP; live
 stage registration remains pending. Rebuild the worker after updating dependency locks.
+
+Administrators can inspect [durable processing-attempt history](docs/Processing_Metrics.md#durable-attempt-history) in System Health after migration 0013. Waiting indexing jobs create no reports; real performance evaluation remains pending.

@@ -1,7 +1,7 @@
 import json
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from redis import Redis
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
@@ -11,12 +11,26 @@ from sqlalchemy import func, select, text
 from recallcam_backend.dependencies import DatabaseSession
 from recallcam_backend.routes.jobs import read_consumer
 from recallcam_backend.security import authenticated_endpoint, require_permission
+from recallcam_backend.services.processing_metrics import read_processing_history
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.database.models import Artifact, IndexingJob, JobStage, MediaJob, Video
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY
+from recallcam_shared.processing_metrics import ProcessingHistory
 from recallcam_shared.system_health import HEALTH_KEY, HealthSnapshot
 
 router = APIRouter(prefix="/services", tags=["health"])
+
+
+@router.get("/processing-metrics", response_model=ProcessingHistory)
+@require_permission(Permission.MODELS_MANAGE)
+def processing_metrics(
+    response: Response,
+    session: DatabaseSession,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+) -> ProcessingHistory:
+    response.headers["Cache-Control"] = "no-store"
+    return read_processing_history(session, page=page, page_size=page_size)
 
 
 def read_snapshot(settings, now: datetime) -> dict:

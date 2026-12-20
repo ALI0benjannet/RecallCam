@@ -1,5 +1,9 @@
 # PostgreSQL application design
 
+P17 additionally stores one validated `processing_measurements` JSON snapshot per
+indexing attempt (migration 0013). It follows the attempt/job/video deletion cascade;
+see [measurement lifecycle and administrator API](Processing_Metrics.md#durable-attempt-history).
+
 Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Migration 0009 adds the [online-query tables](Query_History.md). See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
 
 ## 1. Accounts and authorization

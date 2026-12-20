@@ -119,7 +119,8 @@ stack. Functional tests mock HTTP and create no native model requests.
 
 There is no Docker socket mount, host agent, new dependency or migration. Physical
 Mac/Windows CPU/RAM, GPU/VRAM, model-server RAM, object-store capacity, historical
-charts, retry/rate aggregates and durable P17 metric reports remain pending. A green
+resource charts and retry/rate aggregates remain pending. [P17 processing history](Processing_Metrics.md#durable-attempt-history)
+adds a separate PostgreSQL-backed attempt/stage section to this page. A green
 service connection does not establish published indexes or a functioning query pipeline.
 
 ## Verification
@@ -162,3 +163,5 @@ was `reachable`, with the explicit no-selected-model message. This is a native s
 integration smoke check, not a caption-quality or latency benchmark. The protected
 header/page has not had an authenticated visual review; frontend build/typecheck and
 role-aware API fresh/stale-state tests passed.
+
+20 December 2026, P17 durable history: the administrator history endpoint, per-attempt PostgreSQL reports and dashboard section passed the full local gate (1,109 passed, one skip). Fixture-only headless Chrome checks covered desktop/mobile, keyboard disclosure, empty/error/recovery states and responsive page width; they fixed an existing grid minimum-width issue. No real database demo records or native model requests were used. See [P17 verification](Processing_Metrics.md#durable-history-verification) for limits.
