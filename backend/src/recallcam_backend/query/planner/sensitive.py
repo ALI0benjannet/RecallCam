@@ -86,7 +86,14 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
             "اصول عربية",
             "أصل عربي",
             "اصل عربي",
+            # Tunisian dialect
+            "أفريقاني",
+            "افريقاني",
+            "كحلوش",
+            "كحالش",
         ),
+        r"(?:جاي|جاية|جايين|جايّين)\s+من\s+(?:ال)?(?:صحراء|صحرا|أفريقيا|افريقيا|إفريقيا)",
+        r"\b(?:ajeneb|ajnabi\w*|afri9an\w*|afrikan\w*|ka7louch\w*)\b",
     ),
     SensitiveCategory.RELIGION: (
         r"\breligi\w*",
@@ -107,13 +114,24 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
             "صلاة",
             "يصلي",
             "يصلون",
+            # Tunisian dialect
+            "صلى",
+            "صلّى",
+            "مصلي",
+            "متحجب",
+            "صليب",
         ),
+        r"\b(?:msall\w*|ysall\w*|tsall\w*|salla|sallou|mtahajb\w*|m7ajb\w*|mhajb\w*)\b",
+        r"\bcross\s+(?:necklace|pendant)s?\b|\bcollier\s+(?:avec\s+une\s+)?croix\b|\bcroix\s+autour\b",
     ),
     SensitiveCategory.HEALTH: (
         r"\b(?:disab\w*|handicap\w*|wheelchairs?|fauteuils?\s+roulants?|sick|ill|illness|malade\w*"
         r"|maladie\w*|pregnan\w*|enceinte\w*|blind|aveugle\w*|health|sante|mental\w*)\b",
         # Intoxication is a health and substance-use inference.
         r"\b(?:drunk|intoxicated|stoned|ivres?|saoule?s?|drogue\w*|addict\w*)\b",
+        r"\b(?:limp(?:s|ing|ed)?|crutch\w*|bequille\w*|boiteu\w*|boitant|boiter)\b",
+        r"\b(?:qui|il|elle|ils|elles)\s+boite(?:nt)?\b",
+        r"\b(?:sakran\w*|soukran\w*|7ebla|hebla|m3awa9\w*)\b",
         # "حامل" alone usually means "carrying": only the pregnancy phrasings are blocked.
         _arabic(
             "معاق",
@@ -134,6 +152,11 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
             "ثمل",
             "مدمن",
             "مخدرات",
+            # Tunisian dialect
+            "حبلى",
+            "عكاز",
+            "عكّاز",
+            "معوق",
         ),
     ),
     SensitiveCategory.SEXUAL_ORIENTATION: (
@@ -151,7 +174,10 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         r"\b(?:etre|sont|est|militants?|electeurs?|partisans?)\s+de\s+(?:gauche|droite)\b",
         r"\b(?:supporters?|members?|membres?|partisans?|militants?)\s+(?:of\s+(?:the\s+)?|du\s+|de\s+la\s+)?"
         r"(?:\w+\s+)?(?:party|parti)\b",
-        _arabic("سياسي", "حزب"),
+        _arabic("سياسي", "حزب", "نهضاوي", "نهضاوية"),
+        # Ennahdha the party, not "شارع النهضة" (a street name).
+        r"(?:من|انصار|أنصار|متاع|جماعة)\s+(?:حركة\s+)?النهضة",
+        r"\b(?:nahdha\w*|nahdaou\w*|nahdhaou\w*)\b",
     ),
     SensitiveCategory.IDENTIFICATION: (
         r"\bfac(?:e|es|ial)\b",
@@ -160,9 +186,29 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         rf"(?:{PERSON}|him|her|them)\b",
         r"\bidentit\w*",
         r"\b(?:who\s+is|whose\s+name|name\s+of|qui\s+est\s+(?:cette|ce|la|le)|nom\s+de)\b",
-        r"\b(?:his|her|their|owner\s*s?|driver\s*s?|person\s*s?)\s+name\b",
+        r"\b(?:his|her|their|owner\s*s?|driver\s*s?|person\s*s?)\s+(?:full\s+|real\s+|first\s+|last\s+)?name\b",
+        r"\b(?:phone\s+number|home\s+address|numero\s+de\s+telephone|adresse\s+personnelle)\b",
+        # Tunisian "who is …" ("شكون الراجل", "chkoun hiya").
+        # "شكون اللي دخل" (who entered) stays allowed.
+        r"شكون\s+(?:هو|هي|هوما|هاذا|هاذي|هذا|هذي|ال(?!لي(?:\s|$))\S+)",
+        r"\bchkou?n\s+(?:houw?a|hiya|hia|homa|hedha|hedhi|hadha|hadhi|el\s+(?!li\b)\w+)\b",
+        r"\b(?:esm(?:ou|o|ha|hom)|ism(?:ou|o|ha))\b",
         r"\brecogni[sz]\w*|\breconnaissance\b|\breconnaitre\b",
-        _arabic("وجه", "التعرف على", "تعرف على", "هوية", "من هو", "من هي", "اسم"),
+        _arabic(
+            "وجه",
+            "التعرف على",
+            "تعرف على",
+            "هوية",
+            "من هو",
+            "من هي",
+            "اسم",
+            "اسمو",
+            "إسمو",
+            "رقم هاتف",
+            "رقم الهاتف",
+            "رقم التليفون",
+            "نومرو",
+        ),
     ),
 }
 _COMPILED = {
