@@ -1,8 +1,9 @@
 """P08/P09 stage: detect, track and describe objects over the P06 CV frame stream, then
 derive structured events from the trajectories and the job's camera configuration.
 
-Not registered in `STAGES` yet: live admission needs every stage and P15 publication, and
-P09 activity selection is still to come. Each batch writes one object-storage manifest with
+`configured_perception_stage` builds it from a job's captured settings: the profile's pinned
+`cv_model` weights and the runtime `cv_device`. It is not registered in `STAGES` yet: live
+admission needs every stage and P15 publication. Each batch writes one object-storage manifest with
 its P01 `Detection` records, `TrackObservation` trajectories, the `Track` records and
 `Event` records that ended in the batch and the state used to resume. The same batch's
 tracks and events are written to PostgreSQL in the checkpoint transaction.
@@ -15,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from sqlalchemy.orm import sessionmaker
+
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import JobContext
 from recallcam_shared.contracts.perception import Detection, Event, Track
@@ -24,7 +27,9 @@ from recallcam_shared.contracts.track_observations import TrackObservation
 from recallcam_shared.database.perception import save_perception
 from recallcam_shared.media import probe_video
 from recallcam_shared.settings import Settings
+from recallcam_worker.cv_weights import resolve_cv_weights
 from recallcam_worker.events import ChunkWindow, EventExtractor, EventSettings
+from recallcam_worker.fenced_index import FencedStorage
 from recallcam_worker.perception import (
     PRODUCER,
     BatchOutput,
@@ -42,7 +47,7 @@ from recallcam_worker.preparation import (
     plan_preparation,
 )
 from recallcam_worker.selection import SelectionBuilder, SelectionSettings
-from recallcam_worker.stages.prepare import StoredRecording
+from recallcam_worker.stages.prepare import StoredRecording, recording_from_database
 
 
 class ObjectStorage(Protocol):
@@ -52,6 +57,33 @@ class ObjectStorage(Protocol):
 
 
 MAX_MANIFEST_BYTES = 256 * 1024 * 1024
+
+
+def load_yolo(weights: Path, device: str) -> Detector:
+    from recallcam_worker.yolo_detector import YoloDetector  # optional `perception` extra
+
+    return YoloDetector(weights, device=device)
+
+
+def configured_perception_stage(
+    factory: sessionmaker,
+    storage: ObjectStorage,
+    settings: Settings,
+    load_detector: Callable[[Path, str], Detector] = load_yolo,
+):
+    """Load the job's pinned detector once per video, on its captured CV device."""
+
+    def run(context: JobContext, writer: BatchWriter) -> None:
+        effective = writer.execution_settings(settings)
+        weights = resolve_cv_weights(effective.cv_weights_dir, writer.settings.cv_model)
+        detector = load_detector(weights, effective.cv_device)
+        # Manifest uploads take the P03 video lock, like P11 and P13 writes.
+        fenced = FencedStorage(storage, writer)
+        PerceptionStage(fenced, recording_from_database(factory), effective, detector)(
+            context, writer
+        )
+
+    return run
 
 
 @dataclass

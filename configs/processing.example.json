@@ -11,7 +11,7 @@
   "selection_policy_version": "REPLACE_SELECTION_POLICY_VERSION",
   "cv_model": {
     "model_id": "yolo11n.pt",
-    "model_version": "REPLACE_CV_ARTIFACT_VERSION"
+    "model_version": "REPLACE_WITH_SHA256_PIN_OF_WEIGHTS"
   },
   "tracker": {
     "model_id": "ByteTrack",

@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     query_max_tool_calls: int = Field(default=6, ge=0, le=20)
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
+    # P08 detector weights: `cv_model.model_id` names a file here, pinned by SHA-256.
+    cv_weights_dir: Path = Path("models/cv")
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
     processing_config_path: Path | None = None
