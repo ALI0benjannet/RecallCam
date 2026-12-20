@@ -1,7 +1,5 @@
 """Durable explicit indexing requests. Publication runs in the worker."""
 
-import hashlib
-import json
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,17 +13,24 @@ from recallcam_backend.services.videos import read_video, visible_video
 from recallcam_shared.contracts.indexing_jobs import JobRead
 from recallcam_shared.contracts.jobs import QueueMessage, StageName
 from recallcam_shared.contracts.perception import CameraConfiguration as CameraConfigurationRecord
-from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.models import (
     Artifact,
     Camera,
     IndexingJob,
+    IndexRevision,
     JobAttempt,
     JobStage,
     OutboxEvent,
     Video,
 )
-from recallcam_shared.database.publication import stage_revision
+from recallcam_shared.database.publication import snapshot_matches, stage_revision
+from recallcam_shared.processing_profiles import (
+    ProcessingProfileError,
+    capture_configuration,
+    configuration_summary,
+    load_profile,
+    validate_configuration,
+)
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage
 
@@ -35,33 +40,110 @@ ACTIVE = ("pending_publication", "queued", "running")
 def configuration_snapshot(
     settings: Settings, camera_configuration: CameraConfigurationRecord | None = None
 ) -> tuple[str, dict]:
-    """Effective job inputs. The P07 camera configuration is captured as its exact P01 record,
-    so later edits never change a queued or running job's lines and zones."""
-    names = (
-        "cv_fps",
-        "chunk_duration_seconds",
-        "chunk_overlap_seconds",
-        "candidate_keyframe_interval_seconds",
-        "activity_selection",
-        "redundancy_filtering",
-        "batch_size",
+    """Capture versioned inputs, without endpoint addresses or credentials."""
+    try:
+        return capture_configuration(
+            settings, camera_configuration, load_profile(settings.processing_config_path)
+        )
+    except ProcessingProfileError:
+        raise HTTPException(
+            status_code=503, detail="The configured processing profile is unreadable or invalid."
+        ) from None
+
+
+def resolve_configuration(
+    session: Session, job_id: UUID, current: Principal, settings: Settings
+) -> IndexingJob:
+    original = session.get(IndexingJob, job_id)
+    if original is None:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+    video = visible_video(session, original.video_id, current, lock=True)
+    job = session.scalar(
+        select(IndexingJob)
+        .where(IndexingJob.job_id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    snapshot = {
-        "policy_defaults": {name: ProcessingConfig.model_fields[name].default for name in names},
-        "models": {"vlm": settings.vlm_model_id, "llm": settings.llm_model_id},
-        "devices": {"cv": settings.cv_device, "embedding": settings.embedding_device},
-        "execution_ready": False,
-        "pending": [
-            "model and prompt versions",
-            "CV and embedding model choices",
-        ],
-    }
-    if camera_configuration is None:
-        snapshot["pending"].append("camera configuration revision")
-    else:
-        snapshot["camera_configuration"] = camera_configuration.model_dump(mode="json")
-    revision = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-    return revision, snapshot
+    if job is None:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+    stages = list(session.scalars(select(JobStage).where(JobStage.job_id == job_id)))
+    attempted = session.scalar(
+        select(JobAttempt.attempt_id).where(JobAttempt.job_id == job_id).limit(1)
+    )
+    if (
+        job.status not in ("pending_publication", "queued")
+        or attempted
+        or job.started_at
+        or job.current_stage
+        or any(
+            stage.status != "pending"
+            or stage.checkpoint is not None
+            or stage.processed_units
+            or stage.total_units is not None
+            or stage.started_at
+            or stage.finished_at
+            or stage.output_references is not None
+            or stage.metrics is not None
+            for stage in stages
+        )
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Only unstarted waiting jobs can resolve their configuration. "
+                "Reprocess with a new job to change attempted inputs."
+            ),
+        )
+    revision = session.get(IndexRevision, job.index_revision_id, with_for_update=True)
+    if (
+        revision is None
+        or revision.state != "staged"
+        or revision.validation is not None
+        or revision.published_at
+        or not snapshot_matches(revision, job, video)
+    ):
+        raise HTTPException(
+            status_code=409, detail="The index revision can no longer change its configuration."
+        )
+    validate_source(video, settings)
+    if job.source_sha256 != video.sha256:
+        raise HTTPException(
+            status_code=409, detail="The original has changed. Create a new processing job."
+        )
+    try:
+        existing = validate_configuration(job.config_snapshot, job.config_revision)
+        if existing.execution_ready:
+            return job
+        camera = existing.camera_configuration
+    except (ValueError, TypeError):
+        # Legacy snapshots still preserve their exact P07 configuration when valid.
+        try:
+            camera = CameraConfigurationRecord.model_validate(
+                job.config_snapshot.get("camera_configuration")
+            )
+        except ValueError:
+            camera = None
+    if camera is None:
+        latest = latest_configuration(session, video.camera_id)
+        camera = to_record(latest) if latest else None
+    if camera is not None and camera.camera_id != video.camera_id:
+        raise HTTPException(
+            status_code=409, detail="The captured camera configuration belongs to another camera."
+        )
+    config_revision, snapshot = configuration_snapshot(settings, camera)
+    job.config_revision, job.config_snapshot = config_revision, snapshot
+    revision.config_revision = config_revision
+    record_audit(
+        session,
+        actor_id=current.user_id,
+        action="video.processing_configuration_resolved",
+        resource_type="video",
+        resource_id=video.video_id,
+        details={"job_id": str(job_id), "configuration_ready": snapshot["execution_ready"]},
+    )
+    session.commit()
+    session.refresh(job)
+    return job
 
 
 def active_job(session: Session, video_id: UUID) -> IndexingJob | None:
@@ -276,6 +358,7 @@ def read_jobs(session: Session, job_ids: list[UUID], settings: Settings) -> list
                 thumbnail.bucket, thumbnail.object_key, thumbnail.content_type
             )
         results[job.job_id] = JobRead(
+            **configuration_summary(job.config_snapshot, job.config_revision),
             job_id=job.job_id,
             video=result,
             status=job.status,

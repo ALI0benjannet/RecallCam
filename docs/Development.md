@@ -23,7 +23,7 @@ The [recording-library slice](Recording_Library.md) now adds uploads/library/pla
 
 [Recording retention](Recording_Retention.md) adds migration 0004, administrator policy/preview endpoints and a worker-only sweep. Automatic deletion defaults to off; verification is manual.
 
-Pending work includes line and zone configuration, effective processing snapshots, real AI processing stages, live retrieval and answering, query audit and evidence checks. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
+Line/zone configuration and [effective processing snapshots](Processing_Configuration.md) are available. Remaining work includes full stage registration/publication, live retrieval and answering, and end-to-end acceptance. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
 
 ## Sources of requirements and choices
 
@@ -108,3 +108,26 @@ The later explicit playback-preparation slice adds the RQ/JSON consumer and Post
 ## Publication catalogue migration
 
 [P15](Index_Publication.md) introduces migration 0008 for staged revision records and publication pointers. Coordinate subsequent migrations after this head. The PostgreSQL catalogue loader is available to R04/R09, with live publication and actual search still pending validation and index handoffs.
+
+
+## Environment coverage
+
+On 20 December 2026 every declared Settings field and Compose input has a documented
+key in `.env.example`. Keep that coverage when adding a feature. The example is the
+configuration for implemented code, not a promise that all future-feature settings
+are finalized. Effective P01 model versions, prompt versions and processing policies
+must also be captured in each job snapshot. Add future P13/RTSP settings with their
+implementation rather than inventing unused environment keys. Personal `.env` is
+ignored; synchronize missing keys without replacing existing secrets or model choices.
+
+
+Remaining configuration decisions follow their feature owners: P03/P08 wiring still
+needs CV weight locations and complete immutable effective model versions/settings;
+P13 needs its actual index/encoder adapters, P16 its RTSP sources and scheduling,
+and R14 its standing-query policy. Some settings belong in versioned job or database
+records rather than environment variables. An up-to-date `.env` does not unlock those
+unimplemented integrations.
+
+### Processing profiles
+
+Follow [effective processing configuration](Processing_Configuration.md) for the optional `PROCESSING_CONFIG_PATH`. Leave it blank until model versions/spaces are agreed. Configure on the host or through the existing config mount; never copy credentials or local profiles into committed files.

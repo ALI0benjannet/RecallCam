@@ -29,6 +29,8 @@ def environment() -> dict[str, str]:
         POSTGRES_PASSWORD="disposable-local-check",
         DATABASE_URL="postgresql+psycopg://recallcam_check:disposable-local-check@postgres:5432/recallcam_check",
         RETENTION_SWEEP_INTERVAL_SECONDS="60",
+        HEALTH_MODEL_PROBES_ENABLED="false",
+        VLM_STARTUP_WARMUP_ENABLED="false",
     )
     env["APP_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-app:local"
     env["WORKER_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-worker:local"

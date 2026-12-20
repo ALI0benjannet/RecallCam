@@ -26,6 +26,9 @@ export type Health = {
         name: string;
         status: "healthy" | "unhealthy" | "not_checked";
         message: string;
+        phase?: string | null;
+        loaded?: boolean | null;
+        warmed_at?: string | null;
       }[];
     };
   };

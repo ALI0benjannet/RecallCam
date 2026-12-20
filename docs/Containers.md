@@ -6,7 +6,8 @@ The worker collects the [System Health dashboard](System_Health.md) snapshot in 
 separate thread; the backend serves protected read requests. Configure
 `HEALTH_COLLECTION_INTERVAL_SECONDS=10` (5–30) and optionally
 `HEALTH_MODEL_PROBES_ENABLED=false` in the root environment. Model discovery is
-disabled by default and never performs inference. Recreate backend/worker after
+enabled in Compose by default and uses read-only discovery. Separate LM Studio
+VLM warm-up may send a synthetic-image request while indexing is idle. Recreate backend/worker after
 environment changes; restart the worker after source changes. The frontend adds
 Overview links and a System health menu entry for administrators. There is no new
 dependency or migration, host agent, Docker socket mount or host-resource privilege.
@@ -40,7 +41,7 @@ Root `.env` supplies explicit Compose environment values. Application containers
 
 Inside a container, `localhost` is that container. Published host ports are for host tools; internal URLs use service ports even when published ports change. Compose `extra_hosts` maps the model host with `host-gateway`; see Docker's [host-service connection guide](https://docs.docker.com/desktop/features/networking/networking-how-tos/), [daemon host-gateway documentation](https://docs.docker.com/reference/cli/dockerd/#configure-host-gateway-ip) and [service configuration](https://docs.docker.com/reference/compose-file/services/#extra_hosts).
 
-The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Startup and playback preparation do not send model requests. Endpoint flexibility does not override footage licences or privacy rules.
+The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Playback preparation does not send model requests; the worker can separately warm the configured LM Studio VLM while idle. Endpoint flexibility does not override footage licences or privacy rules.
 
 `front/next.config.mjs` uses [Next.js rewrites](https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites) for `/api/*` and `/health/live`, preserving the paths and bearer header. The browser client defaults to an empty base URL. A deliberate `NEXT_PUBLIC_API_BASE_URL` override can target a browser-reachable API instead, with appropriate CORS origins. `BACKEND_INTERNAL_URL` is server-only configuration. No JWT session or inference moves into the proxy.
 
@@ -221,3 +222,17 @@ The lock was resolved with pip-tools 7.5.3 using checksum-verified cached wheels
 avoid slow repeated downloads; temporary local URLs were normalized to version pins.
 It contains no host paths. Windows/AMD64 execution, pretrained footage accuracy,
 GPU operation and live stage integration remain unverified/pending.
+
+
+## Native model startup checks
+
+Compose enables worker-owned LM Studio VLM discovery and synthetic JIT warm-up, with
+LLM discovery remaining GET-only. See [System Health](System_Health.md#lm-studio-reachability-and-residency)
+for states, idle admission locking, deadlines and privacy. The backend serves saved
+status; it starts no background model work. Native/external serving remains outside
+Docker. Recreate backend and worker after changing these environment settings.
+The isolated validation runner overrides the two model flags to false.
+
+## Processing profile
+
+`PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; supplying a profile does not enable the unbound stage registry.

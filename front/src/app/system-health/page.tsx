@@ -153,7 +153,7 @@ export default function SystemHealthPage() {
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">Service connections</h2>
-                  <p className="panel-description">Read-only probes collected by the worker</p>
+                  <p className="panel-description">Worker service checks and model readiness</p>
                 </div>
                 <Activity className="size-4 text-primary" aria-hidden="true" />
               </div>
@@ -173,6 +173,8 @@ export default function SystemHealthPage() {
                 ].map((service) => {
                   const valid = service.name === "backend" || fresh;
                   const status = valid ? service.status : "not_checked";
+                  const phase =
+                    "phase" in service && typeof service.phase === "string" ? service.phase : null;
                   const Icon =
                     status === "healthy"
                       ? CircleCheck
@@ -194,14 +196,16 @@ export default function SystemHealthPage() {
                           {service.message}
                         </p>
                       </div>
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-[10px] capitalize text-muted-foreground">
                         {!valid
                           ? "Stale / unknown"
-                          : status === "not_checked"
-                            ? "Not checked"
-                            : status === "healthy"
-                              ? "Reachable"
-                              : "Unhealthy"}
+                          : phase
+                            ? phase.replaceAll("_", " ")
+                            : status === "not_checked"
+                              ? "Not checked"
+                              : status === "healthy"
+                                ? "Reachable"
+                                : "Unhealthy"}
                       </span>
                     </div>
                   );

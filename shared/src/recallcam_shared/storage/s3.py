@@ -72,6 +72,18 @@ class S3Storage:
                 "The original recording is unavailable in object storage."
             ) from error
 
+    def exists(self, bucket: str, key: str) -> bool:
+        """Only a missing object is a cache miss; outages/auth failures stay errors."""
+        try:
+            self.client.head_object(Bucket=bucket, Key=key)
+            return True
+        except ClientError as error:
+            if str(error.response.get("Error", {}).get("Code")) in ("404", "NoSuchKey", "NotFound"):
+                return False
+            raise StorageUnavailable("Object storage could not check the cached output.") from error
+        except BotoCoreError as error:
+            raise StorageUnavailable("Object storage could not check the cached output.") from error
+
     def delete_prefix(self, bucket: str, prefix: str) -> None:
         # Video-scoped generated prefixes only, never user-supplied object paths.
         try:

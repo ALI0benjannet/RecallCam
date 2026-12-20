@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
     health_model_probes_enabled: bool = False
+    vlm_startup_warmup_enabled: bool = False
+    vlm_warmup_timeout_seconds: float = Field(default=180, ge=1, le=600)
+    vlm_warmup_retry_seconds: int = Field(default=30, ge=10, le=600)
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # No development signing key is built in. Authentication fails closed until configured.
@@ -69,6 +72,12 @@ class Settings(BaseSettings):
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
+    processing_config_path: Path | None = None
+
+    @field_validator("processing_config_path", mode="before")
+    @classmethod
+    def empty_profile_path(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("indexing_concurrency", mode="before")
     @classmethod

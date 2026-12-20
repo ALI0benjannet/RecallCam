@@ -26,6 +26,7 @@ from recallcam_shared.system_health import (
     ServiceCheck,
 )
 from recallcam_worker.metrics import worker_rss_bytes
+from recallcam_worker.model_readiness import ModelReadiness
 
 
 def counter(path: Path) -> int | None:
@@ -84,7 +85,9 @@ def check(name, action, message) -> ServiceCheck:
         return ServiceCheck(name=name, status="unhealthy", message="Probe failed or access denied.")
 
 
-def probe_services(settings, engine, redis, *, transport=None) -> list[ServiceCheck]:
+def probe_services(
+    settings, engine, redis, *, transport=None, model_monitor=None
+) -> list[ServiceCheck]:
     def postgres():
         with engine.connect() as connection:
             connection.execute(text("SET LOCAL statement_timeout = '1500ms'"))
@@ -130,30 +133,8 @@ def probe_services(settings, engine, redis, *, transport=None) -> list[ServiceCh
             ),
             check("storage", storage, "Private bucket accessible; no objects read or written."),
         ]
-        for name in ("vlm", "llm"):
-            model = getattr(settings, name + "_model_id").strip()
-            if not settings.health_model_probes_enabled or not model:
-                checks.append(
-                    ServiceCheck(
-                        name=name,
-                        status="not_checked",
-                        message="Discovery disabled or model not configured. No inference probe.",
-                    )
-                )
-                continue
-            base = str(getattr(settings, name + "_base_url")).rstrip("/")
-            native = getattr(settings, name + "_api_style") == "lmstudio-native"
-            url = base + ("/api/v1/models" if native else "/models")
-            key = getattr(settings, name + "_api_key").get_secret_value()
-            checks.append(
-                check(
-                    name,
-                    lambda url=url, key=key: get(
-                        url, {"Authorization": "Bearer " + key} if key else {}
-                    ),
-                    "Discovery endpoint reachable; model loading and inference are unverified.",
-                )
-            )
+        monitor = model_monitor or ModelReadiness(settings, transport=transport)
+        checks.extend(monitor.checks(redis))
     return checks
 
 
@@ -168,6 +149,7 @@ def run_system_health(settings: Settings, stopped) -> None:
         pool_timeout=2,
     )
     sampler = ResourceSampler()
+    model_monitor = ModelReadiness(settings, allow_warmup=True)
     try:
         with Redis.from_url(
             settings.redis_url.get_secret_value(),
@@ -176,16 +158,22 @@ def run_system_health(settings: Settings, stopped) -> None:
             retry=Retry(NoBackoff(), 0),
         ) as client:
             while not stopped.is_set():
+                started = time.monotonic()
                 try:
                     timestamp = datetime.now(UTC)
                     resources = sampler.sample(settings.data_dir)
-                    services = probe_services(settings, engine, client)
+                    services = probe_services(settings, engine, client, model_monitor=model_monitor)
                     snapshot = HealthSnapshot(
                         collected_at=timestamp, resources=resources, services=services
                     )
                     client.set(HEALTH_KEY, snapshot.model_dump_json(), ex=HEALTH_TTL)
                 except Exception:
                     logging.warning("System telemetry unavailable; processing policy unchanged.")
-                stopped.wait(settings.health_collection_interval_seconds)
+                stopped.wait(
+                    max(
+                        0,
+                        settings.health_collection_interval_seconds - (time.monotonic() - started),
+                    )
+                )
     finally:
         engine.dispose()

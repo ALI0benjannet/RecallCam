@@ -166,7 +166,7 @@ def test_process_request_snapshots_latest_configuration(database, recording, mon
         )
         assert captured.configuration_id == saved.configuration_id
         assert captured.version == 1
-        assert "camera configuration revision" not in job.config_snapshot["pending"]
+        assert "camera_missing" not in job.config_snapshot["pending"]
 
         # A later edit must not change the queued job's lines and zones.
         create_configuration(

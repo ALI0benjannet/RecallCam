@@ -159,3 +159,13 @@ Use shared forest/sage tokens, semantic statuses and accessible labels/reduced m
 Show completion, interruption and correction/reset distinctly; preserve clickable
 citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
 off the UI. This target is pending implementation, extending the existing chat.
+
+
+## Model service indicators
+
+The shared header includes Backend, Worker, VLM and LLM with accessible status words
+and tooltips. VLM green means LM Studio reports the configured model loaded; a warm-up
+success is shown separately. Amber denotes unloaded/warming/deferred states and red
+unavailable/failed checks. LLM green means its server is reachable, not that a model is
+selected or answering. Preserve ten-second visible-tab polling, stale/unknown states,
+manual-refresh toasts and the distinction between Playback presence and indexing readiness.

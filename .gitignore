@@ -21,6 +21,7 @@ output/
 models/
 *.log
 
+configs/processing.local.json
 
 # Local datasets (CITIC-MTMC, UCF-Crime, UCA): never commit footage or files with personal data
 data/footage/

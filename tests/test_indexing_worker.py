@@ -16,7 +16,10 @@ from recallcam_backend.routes.jobs import read_consumer
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.indexing import IndexValidationResult
 from recallcam_shared.contracts.jobs import StageName
+from recallcam_shared.contracts.perception import CameraConfiguration
+from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.models import IndexingJob, JobAttempt, JobStage, Video
+from recallcam_shared.processing_profiles import capture_configuration
 from recallcam_shared.recording_deletion import mark_for_deletion
 from recallcam_shared.settings import Settings
 from recallcam_worker.checkpoints import DurableCheckpoints
@@ -48,12 +51,15 @@ def enqueue(factory, client):
         camera = fixture("camera_configuration")
         camera["camera_id"] = str(session.get(Video, video_id).camera_id)
         config = fixture("config")
-        job.config_revision = config["config_revision"]
-        job.config_snapshot = {
-            "processing_config": config,
-            "camera_configuration": camera,
-            "execution_ready": True,
-        }
+        job.config_revision, job.config_snapshot = capture_configuration(
+            Settings(
+                _env_file=None,
+                vlm_model_id=config["vlm_model"]["model_id"],
+                llm_model_id=config["llm_model"]["model_id"],
+            ),
+            CameraConfiguration.model_validate(camera),
+            ProcessingConfig.model_validate(config),
+        )
         for position, stage in enumerate(StageName):
             session.add(JobStage(job_id=job_id, stage=stage, position=position))
     reconcile_indexing(factory, client)
