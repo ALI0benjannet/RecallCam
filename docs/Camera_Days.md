@@ -29,6 +29,7 @@ Run the commands in the backend container, which has FFmpeg (`docker compose exe
    python -m recallcam_shared.camera_days scan --dataset ucf-crime \
      --footage-root /app/data/footage/ucf-crime --uca /app/data/footage/uca/UCFCrime_Test.json
    ```
+   A source is named by its file name (`Abuse043_x264`). If two files share a name in different folders, `scan` lists them and records nothing. `--name-from path` then names sources by their folders and name, joined by `-` (`capture1/HallWide.mp4` becomes `capture1-HallWide`).
 3. **Write a specification** in `configs/footage/camera_days/`:
    ```json
    {
@@ -74,7 +75,7 @@ The UCF-Crime and CITIC rows repeat Ons's reading of 17 December 2026 in the Sur
 ## Pending and proposals
 
 - **Footage and clip choice.** No UCF-Crime clip is downloaded or recorded yet. Choosing 5–8 scene groups of 2–8 hours each (≥ 20 h) needs the footage and team agreement.
-- **CITIC-MTMC.** Five synchronized development camera-days (8 min 54 s, `--allow-short`) are built from a separate manifest in `configs/footage/citic-dev/`: see [CITIC development footage](CITIC_Development_Footage.md). `scan` names sources by file stem, and the three captures reuse the same five names, so they are not yet in the main manifest.
+- **CITIC-MTMC.** Five synchronized development camera-days (8 min 54 s, `--allow-short`) are built from a separate manifest in `configs/footage/citic-dev/`: see [CITIC development footage](CITIC_Development_Footage.md). The three captures reuse the same five file names; `scan --name-from path` gives the IDs that manifest uses (`capture1-HallWide`, …).
 - **UCF-Crime temporal anomaly annotations.** Only UCA is re-timed so far.
 - **Proposal: optional source clock in `CameraDayMapping`.** The P01 contract requires absolute times on the source side, but dataset clips carry no capture time. The tool uses a nominal origin (`1970-01-01T00:00:00Z` plus the source offset). Making `source.t_start_abs` optional is a contract change for Mohamed Elgheith to approve.
 - **SurvQA manifest.** The `survqa.json` records are ready for Ons to copy into the R15 manifest once that branch is merged.
@@ -90,6 +91,8 @@ The UCF-Crime and CITIC rows repeat Ons's reading of 17 December 2026 in the Sur
 - a real build from two generated clips at different rates and sizes: exact frame count, colour order at the boundary, and a byte-identical second build.
 
 The full local pipeline (`python scripts/check.py`) then passed on Windows with Docker Desktop: 585 tests, 37 contracts, migrations, service checks and cleanup.
+
+20 December 2026 · `scan` refuses duplicate source IDs (two `HallWide.mp4` in different folders, reported by Ali) instead of keeping only the last one, and reports a file name that is not a valid source ID. `--name-from path` reproduces the 15 IDs of the CITIC development manifest. 3 new tests, 29 in all.
 
 No real UCF-Crime clip, UCA file or 2–8 hour camera-day was built.
 
