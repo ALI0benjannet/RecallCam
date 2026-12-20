@@ -6,7 +6,7 @@ Owner: Ons (R17). Code: [`query/evaluation/answer_eval.py`](../backend/src/recal
 
 ## How to run it
 
-1. Export the questions: `python -m recallcam_backend.query.evaluation.survqa export --split validation --output items.jsonl`. Use `test` only once the test split is frozen, and only for the final figures.
+1. Export the questions: `python -m recallcam_backend.query.evaluation.survqa export --split validation --output items.jsonl`. Use `test` only once the test split is frozen, and only for the final figures. `development` exports the pilot questions on development footage: use them to try the system, never as reported results.
 2. Ask every question to the system and keep one run per question in `runs.jsonl`. `answer_eval.collect(investigator, items, caller, ...)` does it through the [streamed chat](Investigation_Chat.md#stream) and measures what the user sees; `answer_eval.write_runs` saves the file. Each run keeps the final outcome and timings, never the streamed text.
 3. For free-text questions, two people read the answers and fill `judgements.csv` with `id` and `correct` (`yes` or `no`). An LLM may propose a verdict, but a person checks it (specification M6).
 4. Score: `python -m recallcam_backend.query.evaluation.answer_eval --items items.jsonl --runs runs.jsonl --judgements judgements.csv`. Add `--details` for one line per question.

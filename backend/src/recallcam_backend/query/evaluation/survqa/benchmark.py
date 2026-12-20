@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from itertools import product
 from pathlib import Path
+from typing import Literal
 
 from recallcam_backend.query.evaluation.survqa.comparison import (
     State,
@@ -19,6 +20,7 @@ from recallcam_backend.query.evaluation.survqa.records import (
     Benchmark,
     CameraDay,
     Interval,
+    Question,
     Split,
     read_rows,
     write_rows,
@@ -78,8 +80,10 @@ def assign(data: Benchmark) -> dict[str, int]:
 def progress(data: Benchmark) -> dict:
     states = {q.id: state(data, q) for q in data.questions.values()}
     kept = [q for q in data.questions.values() if states[q.id] != State.DROPPED]
-    final = verified(data)
-    days = data.manifest.camera_days
+    development = [q for q in kept if data.is_development(q)]
+    kept = [q for q in kept if not data.is_development(q)]
+    final = [item for item in verified(data) if not data.is_development(item.question)]
+    days = data.benchmark_days
     hours = sum(day.hours for day in days)
     unanswerable = sum(not item.label.answerable for item in final)
     share = round(100 * unanswerable / len(final), 1) if final else 0.0
@@ -107,12 +111,16 @@ def progress(data: Benchmark) -> dict:
             for name in data.manifest.annotators
         },
         "to_resolve": sorted(i for i, s in states.items() if s == State.TO_RESOLVE),
+        "development": {
+            "camera_days": sum(day.development for day in data.manifest.camera_days),
+            "questions": len(development),
+        },
     }
 
 
 def _missing(data: Benchmark, final: list[VerifiedItem]) -> list[str]:
     """Specification requirements not met yet, in plain words."""
-    days = data.manifest.camera_days
+    days = data.benchmark_days
     found = []
     if len(final) < QUESTIONS[0]:
         found.append(f"{QUESTIONS[0] - len(final)} more verified questions")
@@ -158,16 +166,22 @@ def _count(values) -> dict[str, int]:
 
 def split_problems(data: Benchmark) -> list[str]:
     days = data.manifest.camera_days
-    found = [f"{day.id} has no split" for day in days if day.split is None]
+    found = [f"{day.id} has no split" for day in days if day.split is None and not day.development]
     splits = defaultdict(set)
     for day in days:
         for source in day.sources:
-            splits[source].add(day.split)
+            splits[source].add("development" if day.development else day.split)
     found += [
         f"source {source} is in both splits"
         for source, seen in sorted(splits.items())
         if {"validation", "test"} <= seen
     ]
+    found += [
+        f"source {source} is in a development camera-day and the test split"
+        for source, seen in sorted(splits.items())
+        if {"development", "test"} <= seen
+    ]
+    days = data.benchmark_days
     if days and not found and len({day.split for day in days}) < 2:
         found.append("both splits need at least one camera-day")
     return found
@@ -185,7 +199,7 @@ def propose_split(data: Benchmark) -> dict[str, Split]:
     if len(groups) > MAX_GROUPS:
         raise NotReady(f"More than {MAX_GROUPS} independent groups of camera-days.")
     position = {day: i for i, group in enumerate(groups) for day in group}
-    questions = data.questions.values()
+    questions = [q for q in data.questions.values() if not data.is_development(q)]
     totals: Counter = Counter()
     per_group = [Counter() for _ in groups]
     for question in questions:
@@ -209,7 +223,7 @@ def propose_split(data: Benchmark) -> dict[str, Split]:
 
 
 def _linked_days(data: Benchmark) -> list[list[str]]:
-    parent = {day.id: day.id for day in data.manifest.camera_days}
+    parent = {day.id: day.id for day in data.benchmark_days}
 
     def root(name: str) -> str:
         while parent[name] != name:
@@ -217,10 +231,12 @@ def _linked_days(data: Benchmark) -> list[list[str]]:
         return name
 
     owner: dict[str, str] = {}
-    for day in data.manifest.camera_days:
+    for day in data.benchmark_days:
         for source in day.sources:
             parent[root(day.id)] = root(owner.setdefault(source, day.id))
     for question in data.questions.values():
+        if data.is_development(question):
+            continue
         for day in question.camera_days[1:]:
             parent[root(day)] = root(question.camera_days[0])
     groups = defaultdict(list)
@@ -232,13 +248,23 @@ def _linked_days(data: Benchmark) -> list[list[str]]:
 # --- Freeze and export -------------------------------------------------------
 
 
-def export_items(data: Benchmark, split: Split) -> list[dict]:
-    """Verified questions with absolute times, for R11 calibration, R16 and R17."""
+def export_items(data: Benchmark, split: Split | Literal["development"]) -> list[dict]:
+    """Verified questions with absolute times, for R11 calibration, R16 and R17.
+
+    `development` exports the pilot questions on development footage; their scores are
+    never reported as validation or test results.
+    """
     days = data.days
+
+    def wanted(question: Question) -> bool:
+        if split == "development":
+            return data.is_development(question)
+        return not data.is_development(question) and data.split_of(question) == split
+
     return [
         _item(item, days)
         for item in sorted(verified(data), key=lambda i: i.question.id)
-        if data.split_of(item.question) == split
+        if wanted(item.question)
     ]
 
 

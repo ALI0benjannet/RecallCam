@@ -293,6 +293,50 @@ def test_frozen_test_split_cannot_change(files, capsys):
     assert main(["check", *root]) == 0
 
 
+def test_development_days_stay_out_of_the_benchmark(files, capsys):
+    """Development footage serves the pilot only: no split, no target, no test score."""
+    days = [day("hall-1", "a"), day("parking-1", "c"), day("dev-1", "z", development=True)]
+    pilot = GOOD | {"id": "ons-002", "camera_days": "dev-1"}
+    pilot["evidence"] = "dev-1 10:00:20-10:00:30"
+    data = files([GOOD, pilot], [review(), review(pilot)], camera_days=days)
+    assert data.problems == []
+    assert set(benchmark.propose_split(data)) == {"hall-1", "parking-1"}
+
+    days = [day("hall-1", "a", "validation"), day("hall-2", "b", "test")]
+    days.append(day("dev-1", "z", development=True))
+    data = files([GOOD, pilot], [review(), review(pilot)], camera_days=days)
+    assert benchmark.split_problems(data) == []
+    assert [i["id"] for i in benchmark.export_items(data, "development")] == ["ons-002"]
+    assert [i["id"] for i in benchmark.export_items(data, "validation")] == ["ons-001"]
+    assert benchmark.export_items(data, "test") == []
+    report = benchmark.progress(data)
+    assert report["development"] == {"camera_days": 1, "questions": 1}
+    assert report["by_split"] == {"validation": 1}
+    assert "camera-days: 2" in report["missing"]  # the development day is not counted
+    capsys.readouterr()
+    assert main(["export", "--split", "development", "--root", str(files.root)]) == 0
+    assert json.loads(capsys.readouterr().out)["id"] == "ons-002"
+
+
+def test_development_days_cannot_leak_into_the_test_split(files):
+    days = [day("hall-1", "a", "validation"), day("hall-2", "z", "test")]
+    days.append(day("dev-1", "z", development=True))
+    assert benchmark.split_problems(files(camera_days=days)) == [
+        "source z is in a development camera-day and the test split"
+    ]
+    with pytest.raises(ValueError, match="development camera-day has no split"):
+        CameraDay.model_validate(day("dev-1", "z", "validation", development=True))
+    days = [day("hall-1", "a", "validation"), day("dev-1", "z", development=True)]
+    mixed = GOOD | {"camera_days": "hall-1 dev-1"}
+    assert "mix development days" in problem_with(files, mixed, days)
+
+
+def problem_with(files, question, camera_days):
+    data = files([question], camera_days=camera_days)
+    assert len(data.problems) == 1 and not data.questions, data.problems
+    return data.problems[0]
+
+
 def test_status_lists_what_is_missing(files, capsys):
     files([GOOD])
     assert main(["status", "--root", str(files.root)]) == 0
