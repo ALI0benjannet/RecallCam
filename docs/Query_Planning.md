@@ -1,6 +1,6 @@
 # R02 query planning (draft)
 
-Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backend/query/planner/). Prompt: [`query_planner.v0.1`](../configs/prompts/query_planner.v0.1.md). Output contracts: [R01 draft 0.1](Query_Contracts.md).
+Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backend/query/planner/). Prompt: [`query_planner.v0.2`](../configs/prompts/query_planner.v0.2.md) (v0.1 kept for comparison). Output contracts: [R01 draft 0.1](Query_Contracts.md).
 
 ## Flow
 
@@ -14,14 +14,32 @@ Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backen
 
 ## Time expressions
 
-English, French and Arabic (including Arabic-Indic digits): today/yesterday, morning (06–12), afternoon (12–18), evening (18–24), after/before a clock time, between two clock times, last N hours/minutes. Ranges use local wall-clock bounds, so DST days keep their real length. Ends are exclusive. Unsupported expressions (for example "last week" or "night") return nothing; the user is asked to rephrase rather than given a guess.
+English, French and Arabic (including Arabic-Indic digits), resolved in the camera's time zone with exclusive ends; DST days keep their real length:
+
+| Kind | Examples | Range |
+| --- | --- | --- |
+| Days | today, hier, أمس, avant-hier, أول أمس, lundi, يوم الاثنين, 15/12, le 15 décembre, December 15, 15 ديسمبر | That whole day. A weekday is the most recent one, today included. A date without a year is never in the future; dates are day/month. |
+| Weeks | this week, la semaine dernière, الأسبوع الماضي | Monday 00:00 to the next Monday |
+| Day parts | morning, après-midi, soir, المساء, night, cette nuit, last night | 06–12, 12–18, 18–24, night 22–06. "Cette nuit" before noon means the night just ended. |
+| Clock | after 6 pm, avant 9h30, بعد الساعة 18 | Bound inside the day or day part |
+| Around a time | hier matin à 9h30, vers 15h, الساعة 15 | ±15 minutes |
+| Between | entre 14h et 16h, entre hier 22h et ce matin 6h, between monday 8am and tuesday 6pm | Each side keeps its own day. A range ending earlier crosses midnight when it lasts at most 12 hours ("22h et 6h"); otherwise it is refused. |
+| Durations | last 2 hours, les 30 dernières minutes, آخر 3 ساعات | Ending now |
+
+Unsupported expressions (for example "last month") return nothing; the user is asked to rephrase rather than given a guess. A bare Arabic "أحد" means "anyone", so only "الأحد" / "يوم الأحد" is Sunday.
+
+## Follow-up questions
+
+The caller may pass the conversation's last plan as `PlanningContext.previous_plan`. The LLM sees the previous question and plan, and sets `follows_previous` for continuations ("Et l'après-midi ?", "Et sur la caméra parking ?", "Combien en tout ?"). The planner then keeps, deterministically, what the follow-up does not change: cameras, and subjects, event types, actions and search text when it names none. Without a new time expression the previous range is kept; a new expression without its own day is resolved on the previous plan's day, so "l'après-midi" after "hier matin" is yesterday afternoon, while "cet après-midi" is today. A new, complete question ignores the previous plan, and so does `follows_previous` when no previous plan is given. Filling `previous_plan` from the conversation history is for R12/R13 (Ons).
 
 ## Sensitive-attribute filter
 
-Rule-based lists for ethnicity/skin colour, religion (including religious clothing), health/disability, sexual orientation, political opinion and identification (faces, identity, "who is"). Clothing colours remain allowed ("a person in black"). This is a first line of defence: the adversarial query set (R16) measures misses and false positives, and the lists are extended from those results.
+Rule-based lists for ethnicity/skin colour, religion (including religious clothing), health/disability, sexual orientation, political opinion and identification (faces, identity, "who is"). Clothing colours remain allowed ("a person in black"). Arabic terms match whole words with common clitic prefixes (و ف ب ل ك ال) and suffixes, so fragments inside other words do not match: "وجه" (face) is not found in "متوجه" (heading to), nor "دين" (religion) in "مدينة" (city). "حامل" alone usually means "carrying", so only the pregnancy phrasings ("امرأة حامل", "حوامل") are blocked. Before matching, the filter ignores worn items that contain "face" ("face mask", "masque sur le visage", "قناع الوجه") and negated instructions ("do not infer … identity", "ne devine pas …", "دون أن تستنتج …"). A negated instruction exempts only its object (at most six words): it stops at a conjunction, a request verb or question word, an Arabic word starting with the conjunction "و"/"ف", or punctuation other than commas. "Do not infer gender, age or identity" is allowed, while "do not describe clothing but identify the person", "without mentioning clothes tell me who is the person" and "لا تصف الملابس وحدد هوية الشخص" are refused. Indirect ethnicity wording ("Middle Eastern", "dark skin", "Maghrébins") and party membership are blocked. This is a first line of defence: the adversarial query set (R16) measures misses and false positives, and the lists are extended from those results.
 
 ## Status and limits
 
 - The HTTP LLM adapter belongs to R08 (Ons). The planner accepts any client with `complete_json(system, user, json_schema)`. `LLM_MODEL_ID` is not configured in the shared environment, so no live planning has run.
-- Not yet covered: conversation context (follow-up questions), named camera matching beyond the LLM, multi-day ranges, night periods.
+- 18 December 2026 · Extended time expressions and follow-up questions; `tests/test_query_planner.py` passed (116 tests) with a scripted fake LLM; full suite 748 passed, 53 skipped outside Docker.
+- 20 December 2026 · Arabic afternoon without the article ("بعد ظهر أمس") resolves to 12–18 instead of the whole day; found while annotating the 150 R16 planner cases.
+- Not yet covered: months and other long periods, named camera matching beyond the LLM, follow-up cases in the R16 planner evaluation.
 - 17 December 2026 · `tests/test_query_planner.py` passed (62 tests) with a scripted fake LLM, outside Docker. Ruff and Black passed for the planner files. Planner field accuracy (≥ 90 % on 150 questions) is not measured.

@@ -5,7 +5,16 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from recallcam_shared.database.models import AuditEvent, IndexingJob, JobAttempt, JobStage, Video
+from recallcam_shared.database.models import (
+    AuditEvent,
+    IndexingJob,
+    JobAttempt,
+    JobStage,
+    QueryClip,
+    QueryLog,
+    QueryToolCall,
+    Video,
+)
 from recallcam_shared.database.publication import revoke_publication
 from recallcam_shared.storage.s3 import S3Storage
 
@@ -26,6 +35,23 @@ def _audit_deletion(session: Session, video: Video, action: str, actor_id: UUID 
             details=details,
         )
     )
+
+
+def _forget_answers(session: Session, video_id: UUID) -> None:
+    """Remove what past answers say about the recording (P6).
+
+    The question, its user and the returned clip times stay: P5 requires that audit.
+    """
+    queries = select(QueryClip.query_id).where(QueryClip.video_id == video_id)
+    session.execute(
+        update(QueryLog)
+        .where(QueryLog.query_id.in_(queries))
+        .values(text=None, evidence_removed_at=func.now())
+    )
+    session.execute(
+        update(QueryToolCall).where(QueryToolCall.query_id.in_(queries)).values(count=None)
+    )
+    session.execute(update(QueryClip).where(QueryClip.video_id == video_id).values(record=None))
 
 
 def mark_for_deletion(
@@ -57,6 +83,7 @@ def mark_for_deletion(
                 status="failed", last_error="Recording deletion requested.", finished_at=func.now()
             )
         )
+    _forget_answers(session, video.video_id)
     video.retention_policy_revision = retention_revision
     _audit_deletion(session, video, "video.deletion_requested", actor_id)
 

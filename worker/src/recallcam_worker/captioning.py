@@ -180,12 +180,13 @@ class Captioner:
             raise CaptionInputError("Capture the served model and supported prompt version.")
         self.client, self.model, self.cache = client, model, captions
 
-    def caption(self, inputs: CaptionInputs) -> Caption | None:
+    def cache_key(self, inputs: CaptionInputs) -> str:
+        """Exact evidence/model/prompt identity, also for durable skipped coverage."""
         request, frames, prompt = prepare(inputs)
-        if request is None:
-            return None
         fingerprint = {
-            "request": request.model_dump(mode="json"),
+            "request": (
+                request.model_dump(mode="json") if request else inputs.chunk.model_dump(mode="json")
+            ),
             "selection": inputs.selection.model_dump(mode="json"),
             "frames": [
                 {
@@ -199,7 +200,13 @@ class Captioner:
             "model": self.model.model_dump(mode="json"),
             "system": system_prompt(),
         }
-        key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+
+    def caption(self, inputs: CaptionInputs) -> Caption | None:
+        request, frames, prompt = prepare(inputs)
+        if request is None:
+            return None
+        key = self.cache_key(inputs)
         if self.cache is not None and key in self.cache:
             return self.cache[key].model_copy(deep=True)
         reply = self.client.describe(

@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "1.0",
   "producer_version": "fixture/0.1",
   "question": "Show me people of a given religion entering the building.",
   "language": "en",

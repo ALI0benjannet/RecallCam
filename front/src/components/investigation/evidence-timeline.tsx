@@ -41,11 +41,13 @@ export function EvidenceTimeline({
   recordings,
   selectedClip,
   onClip,
+  isDeleted,
 }: {
   answer: Answer;
   recordings: Record<string, Recording>;
   selectedClip: string | null;
   onClip: (clipId: string) => void;
+  isDeleted: (videoId: string) => boolean;
 }) {
   const [whole, setWhole] = useState(false);
   const clips = allClips(answer);
@@ -86,7 +88,9 @@ export function EvidenceTimeline({
             span,
           );
           const lanes = Math.max(...placed.map((item) => item.lane)) + 1;
-          const name = recordings[placed[0].clip.video_id]?.camera_name ?? "Unnamed camera";
+          const name =
+            recordings[placed[0].clip.video_id]?.camera_name ??
+            (isDeleted(placed[0].clip.video_id) ? "Deleted recording" : "Unnamed camera");
           return (
             <div key={camera}>
               <p className="mb-1.5 truncate text-xs text-muted-foreground">{name}</p>
@@ -104,9 +108,10 @@ export function EvidenceTimeline({
                       aria-label={`Play ${number ? `evidence ${number}` : "uncited clip"}, ${name}, from ${from}`}
                       title={`${from}–${formatClock(clip.t_end_abs, timeZone)}`}
                       aria-pressed={selectedClip === clip.id}
+                      disabled={isDeleted(clip.video_id)}
                       onClick={() => onClip(clip.id)}
                       className={cn(
-                        "absolute h-6 rounded border text-[11px] font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97]",
+                        "absolute h-6 rounded border text-[11px] font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60",
                         selectedClip === clip.id
                           ? "border-primary bg-primary text-primary-foreground"
                           : number

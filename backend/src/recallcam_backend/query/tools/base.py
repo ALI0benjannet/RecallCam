@@ -72,6 +72,7 @@ def evidence_from_ranked(
             found_by=[hit.retriever for hit in c.found_by],
             verified=c.verified,
             caption=captions.get(c.candidate_id) or None,
+            candidate_id=c.candidate_id,
         )
         for c in results.candidates
     ]

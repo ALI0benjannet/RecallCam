@@ -105,7 +105,7 @@ def test_planner_scoring():
 
 def test_seed_planner_cases_load():
     setup, cases = load_cases(ROOT / "planner_cases.v0.1.jsonl")
-    assert len(cases) >= 18 and set(setup.cameras) == {"entrance", "parking"}
+    assert len(cases) >= 150 and set(setup.cameras) == {"entrance", "parking", "lobby"}
     assert all((c.expected is None) == (c.reject is not None) for c in cases)
 
 

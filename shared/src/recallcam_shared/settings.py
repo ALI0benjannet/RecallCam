@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     ffprobe_binary: str = "ffprobe"
     ffmpeg_binary: str = "ffmpeg"
     data_dir: Path = Path("data")
+    health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
+    health_model_probes_enabled: bool = False
+    vlm_startup_warmup_enabled: bool = False
+    vlm_warmup_timeout_seconds: float = Field(default=180, ge=1, le=600)
+    vlm_warmup_retry_seconds: int = Field(default=30, ge=10, le=600)
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # No development signing key is built in. Authentication fails closed until configured.
@@ -52,6 +57,8 @@ class Settings(BaseSettings):
     vlm_max_output_tokens: int = Field(default=512, ge=64, le=4096)
     vlm_max_frames: int = Field(default=8, ge=1, le=64)
     vlm_max_image_bytes: int = Field(default=2_097_152, ge=1024, le=16_777_216)
+    inspection_max_original_bytes: int = Field(default=512 * 1024**2, ge=1024, le=100 * 1024**3)
+    inspection_max_edge: int = Field(default=480, ge=64, le=1920)
 
     llm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
@@ -65,6 +72,12 @@ class Settings(BaseSettings):
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     indexing_concurrency: Literal[1] = 1
+    processing_config_path: Path | None = None
+
+    @field_validator("processing_config_path", mode="before")
+    @classmethod
+    def empty_profile_path(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("indexing_concurrency", mode="before")
     @classmethod

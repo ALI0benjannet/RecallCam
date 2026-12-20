@@ -3,11 +3,11 @@
   "turns": [
     {
       "answer": {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "producer_version": "sample/1.0",
         "query_id": "00000000-0000-4000-8000-000000000301",
         "plan": {
-          "schema_version": "0.1",
+          "schema_version": "1.0",
           "producer_version": "sample/1.0",
           "question": "When did a person with a red backpack enter, and where did they go?",
           "language": "en",
@@ -133,11 +133,11 @@
     },
     {
       "answer": {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "producer_version": "sample/1.0",
         "query_id": "00000000-0000-4000-8000-000000000302",
         "plan": {
-          "schema_version": "0.1",
+          "schema_version": "1.0",
           "producer_version": "sample/1.0",
           "question": "Combien de personnes sont entrées entre 10h00 et 10h02 ?",
           "language": "fr",
@@ -199,6 +199,7 @@
         ],
         "other_evidence": [],
         "confidence": null,
+        "count": 2,
         "failure": null,
         "model": "sample",
         "prompt_version": "sample/1.0",
@@ -221,11 +222,11 @@
     },
     {
       "answer": {
-        "schema_version": "0.1",
+        "schema_version": "1.0",
         "producer_version": "sample/1.0",
         "query_id": "00000000-0000-4000-8000-000000000303",
         "plan": {
-          "schema_version": "0.1",
+          "schema_version": "1.0",
           "producer_version": "sample/1.0",
           "question": "Did anyone leave a suitcase at the reception?",
           "language": "en",

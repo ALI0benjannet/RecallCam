@@ -21,7 +21,7 @@ The page polls `GET /api/jobs` every five seconds. Its `consumer` field reads a 
 1. Implement the [stage interface](../worker/src/recallcam_worker/pipeline.py) with a job context and batch writer. Use the [P01 contracts](Processing_Contracts.md). The writer exposes effective settings, camera configuration and the most recent checkpoint. Start at batch zero or resume at the next index. Restore any continuity state from the saved manifest.
 2. Persist and verify external artifacts first. Use stable, revision-scoped IDs and idempotent writes for objects and vectors. A database rollback cannot undo an external write. Supply a manifest storage reference to `writer.save` with cumulative units, the known total or `None`, and the unit name. Its optional `persist(session)` callback writes database outputs in the checkpoint transaction. Never commit inside the callback.
 3. Register the handler in `STAGES` in the [agreed order](Team_Work_Split.md#worker-sequence-and-ownership). Return a validation result only from finalization. Register the P15 publisher in [indexing_service.py](../worker/src/recallcam_worker/indexing_service.py) once it can atomically switch a validated revision. Cover cleanup of new outputs in deletion and retention before enabling live execution.
-4. Live admission requires all seven stages and the publisher. It also needs an immutable job snapshot with `execution_ready` true, versioned `processing_config` matching the job revision and `camera_configuration` for the recording's camera. The current [registration code](../backend/src/recallcam_backend/services/indexing_jobs.py) captures defaults and model IDs only. P07 camera revisions and effective model and prompt versions still need integration. Requests created with incomplete snapshots will need explicit resolution before first execution. Never substitute test fixtures or silently change settings on retry.
+4. Live admission requires all seven stages and the publisher, plus a hash-checked [effective job configuration](Processing_Configuration.md): exact P07 revision, P01 model/prompt versions and captured runtime limits. Incomplete jobs can resolve settings explicitly before any attempt or progress; retries retain attempted inputs. Use `writer.execution_settings(deployment_settings)` for captured limits/model IDs with current HTTP addresses/credentials. P11 already uses this binding. Never substitute fixtures or silently change retry inputs. Settings readiness alone does not activate indexing.
 
 ## Verification
 
@@ -29,6 +29,15 @@ On 17 December 2026 the [integration suite](../tests/test_indexing_worker.py) ra
 
 A headless Chrome check exercised the production Next.js build, real FastAPI routes, the worker dispatch and consumer loops, PostgreSQL and Redis. It used a test administrator, two synthetic ready recordings and a simulated object storage check. Both jobs reached **Waiting** in order. Clearing the stopped consumer's heartbeat changed the banner on the next poll. The full Compose stack, real uploads, model inference and index publication were outside this check.
 
+The [effective configuration extension](Processing_Configuration.md#verification) passed the full local gate on 20 December 2026 (1,079 tests passed, one skip), including source/camera/FIFO preservation and retry immutability. These remain synthetic processing checks; the real stage registry and publisher are still disabled.
+
 ## P15 foundation
 
 [ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback once live P14 validation and external index cleanup are implemented. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
+
+## P17 measurement observer
+
+The consumer wraps admitted attempts with the [P17 observer](Processing_Metrics.md).
+It logs accepted-work deltas, stage timings and sampled worker RSS. Resumed baselines
+come from durable progress; replays do not inflate counts. Waiting jobs stay unmeasured.
+This does not enable indexing/publication. Persistence and the UI dashboard remain pending.

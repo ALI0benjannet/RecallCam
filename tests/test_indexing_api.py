@@ -22,14 +22,15 @@ def test_configuration_snapshot_contains_no_credentials_and_changes_with_models(
     revision, snapshot = service.configuration_snapshot(settings)
     assert "private-key" not in repr(snapshot)
     assert not snapshot["execution_ready"]
-    assert snapshot["policy_defaults"]["cv_fps"] == 5
+    assert snapshot["processing_config"] is None
+    assert "profile_missing" in snapshot["pending"]
     assert service.configuration_snapshot(settings) == (revision, snapshot)
     changed = settings.model_copy(update={"vlm_model_id": "another-qwen"})
     assert service.configuration_snapshot(changed)[0] != revision
 
 
 def test_all_processing_routes_require_job_management_permission():
-    assert len(router.routes) == 4
+    assert len(router.routes) == 5
     assert all(
         route.endpoint.__recallcam_permission__ == Permission.JOBS_MANAGE for route in router.routes
     )

@@ -2,13 +2,20 @@
 
 Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_backend/query/tools/toolkit.py). Consumer: the [R08 loop](Answer_Agent.md). Create one `Toolkit` per question. A tool whose dependency is missing is not offered to the model.
 
+Since 19 December 2026 each tool is given to the [OpenAI Agents SDK](Agent_Runtime_and_Streaming.md)
+as a `FunctionTool` with the same JSON schema, scope checks and time limit. Tools run
+one at a time. Each call sends a card to the chat: a public label (such as "Searching
+recordings"), `running`, then `completed` with the number of clips found, `failed` or
+`cancelled`. Arguments and results never leave the server. A tool name the model
+invents is answered with an error and recorded as `UNKNOWN_TOOL`.
+
 | Tool | What the model may ask | Needs |
 | --- | --- | --- |
 | `search_chunks` | Rewritten search text, narrower cameras or period | [R05 ranker](Fusion_Ranking.md) with at least one text retriever |
 | `query_events` | Event types or subjects the question left open, narrower cameras or period | R03 event store over P09 events (Ali) |
 | `get_summary` | Level, narrower cameras or period | P12 summaries (Ons) through `SummaryStore` |
 | `ground_moment` | A clip already found, text to locate | R06 (Gheith Mahmoud) or [R07](Trained_Grounding.md) (Boutheina) through `Grounder` |
-| `inspect_clip` | A clip already found, detail to check | [R10 inspector](Clip_Inspection.md) (Mohamed Elgheith) through `ClipInspector`; live frame source and retrieval pending |
+| `inspect_clip` | A clip already found, detail to check | [R10 inspector](Clip_Inspection.md) and [private frame source](Private_Frame_Loading.md) (Mohamed Elgheith); live retrieval/wiring pending |
 
 The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/query/tools/ports.py). `CaptionStore` adds P11 captions to the clips.
 
@@ -27,6 +34,7 @@ The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/que
 ## Status
 
 - 17 December 2026 · [tool tests](../tests/test_agent_tools.py) passed (23 tests, Python 3.12, outside Docker) on the R03 synthetic corpus, with fixture captions, summaries, grounding predictor and inspector, including two runs through the R08 loop with a scripted LLM. Ruff and Black passed for the changed files.
+- 19 December 2026 · The same tests pass through the SDK runner, plus [card tests](../tests/test_answer_streaming.py) for several calls, no match and failure.
 - No real index, model or footage was used. Search accuracy is not measured.
 - Not yet: a PostgreSQL caption store (summaries are read by [`PostgresSummaries`](Grounded_Answers.md)), the live catalogue (P15, Mohamed Elgheith) and the query route.
 - The R05 ranker and the grounders take no timeout, so a slow search can exceed the query deadline before the loop regains control.
@@ -40,6 +48,7 @@ The [PostgreSQL catalogue callable](Index_Publication.md#catalogue-handoff-to-bo
 [R10](Clip_Inspection.md) provides an HTTP-backed implementation of the existing
 `ClipInspector` port over supplied candidate frames. R09 compatibility is checked
 with synthetic evidence and mocked HTTP. It is not registered in the live query route;
-real retrieval, a trusted private-storage frame adapter and model verification remain
-pending. Detailed inspection provenance is returned to the direct caller; R13 audit
+real retrieval, per-question wiring and model verification remain pending. The
+[private frame source](Private_Frame_Loading.md) rechecks publication/access, verifies
+the original and returns decoded timestamps. Detailed inspection provenance is returned to the direct caller; R13 audit
 persistence remains separate work.

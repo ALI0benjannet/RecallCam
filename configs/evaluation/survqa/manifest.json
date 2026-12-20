@@ -1,0 +1,59 @@
+{
+  "version": "0.1",
+  "annotators": ["ali", "boutheina", "gheith-mahmoud", "mohamed-elgheith", "ons"],
+  "datasets": [
+    {
+      "id": "ucf-crime",
+      "name": "UCF-Crime (videos)",
+      "source": "https://www.crcv.ucf.edu/projects/real-world/",
+      "licence": null,
+      "terms": "The project page states no licence. The specification treats it as research use: never redistribute the videos or send frames to an external API.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    },
+    {
+      "id": "uca",
+      "name": "UCA (annotations of UCF-Crime)",
+      "source": "https://openaccess.thecvf.com/content/CVPR2024/supplemental/Yuan_Towards_Surveillance_Video-and-Language_CVPR_2024_supplemental.pdf",
+      "licence": "Apache-2.0",
+      "terms": "Keep the copyright and licence notices. The authors intend it for academic and research use only.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    },
+    {
+      "id": "citic-mtmc",
+      "name": "CITIC-MTMC",
+      "source": "https://doi.org/10.5281/zenodo.17512043",
+      "licence": "CC-BY-NC-SA-4.0",
+      "terms": "Non-commercial use with attribution. Adapted material that is shared keeps the same licence.",
+      "checked_on": "2026-12-17",
+      "approved_by": null
+    }
+  ],
+  "camera_days": [
+    {
+      "id": "citic-dev-hallwide", "camera": "citic-hallwide", "dataset": "citic-mtmc",
+      "timezone": "Europe/Madrid", "start": "2021-10-06T22:00:00", "end": "2021-10-06T22:08:54",
+      "simulated_timeline": true,
+      "sources": ["capture1-HallWide", "capture2-HallWide", "capture3-HallWide"], "split": null
+    },
+    {
+      "id": "citic-dev-pc", "camera": "citic-pc", "dataset": "citic-mtmc",
+      "timezone": "Europe/Madrid", "start": "2021-10-06T22:00:00", "end": "2021-10-06T22:08:54",
+      "simulated_timeline": true,
+      "sources": ["capture1-PC", "capture2-PC", "capture3-PC"], "split": null
+    },
+    {
+      "id": "citic-dev-pf", "camera": "citic-pf", "dataset": "citic-mtmc",
+      "timezone": "Europe/Madrid", "start": "2021-10-06T22:00:00", "end": "2021-10-06T22:08:54",
+      "simulated_timeline": true,
+      "sources": ["capture1-PF", "capture2-PF", "capture3-PF"], "split": null
+    },
+    {
+      "id": "citic-dev-showroom", "camera": "citic-showroom", "dataset": "citic-mtmc",
+      "timezone": "Europe/Madrid", "start": "2021-10-06T22:00:00", "end": "2021-10-06T22:08:54",
+      "simulated_timeline": true,
+      "sources": ["capture1-Showroom", "capture2-Showroom", "capture3-Showroom"], "split": null
+    }
+  ]
+}

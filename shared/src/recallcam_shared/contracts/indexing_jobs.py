@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .jobs import JobStatus, StageName
 from .videos import VideoRead
@@ -20,6 +20,9 @@ class JobRead(BaseModel):
     unit: str | None = None
     position: int | None = None
     attempts: int = 0
+    configuration_ready: bool = False
+    configuration_pending: list[str] = Field(default_factory=list)
+    configuration_profile: str | None = None
     last_error: str | None = None
     created_at: datetime
     updated_at: datetime

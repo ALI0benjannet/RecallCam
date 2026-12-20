@@ -55,4 +55,5 @@ answer = agent.answer(
 
 - 17 December 2026 · [R11 tests](../tests/test_grounded_answers.py) passed (83 tests) with synthetic evidence and a scripted LLM. The full suite passed on a temporary PostgreSQL 16 database (488 passed, 2 Redis cases skipped). Ruff, Black and the contract check passed.
 - No real model was called. Answer accuracy, citation precision and abstention rates are not measured.
-- The [R12 route](Investigation_Chat.md) streams progress, not draft text, because text is checked only once complete. It returns HTTP 501 until an index is published.
+- 19 December 2026 · `segment_ok` checks each streamed sentence with the same rules as the final answer (citations, numbers and times, language). Only accepted sentences are sent; the full answer is still checked at the end. See [Investigation chat](Investigation_Chat.md#stream).
+- The [R12 route](Investigation_Chat.md) returns HTTP 501 until an index is published.

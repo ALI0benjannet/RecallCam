@@ -15,7 +15,7 @@ configs/     Versioned processing policy and prompt location
 migrations/  Alembic application database migrations
 tests/       Existing scaffold checks
 docs/        Requirements, architecture and development guides
-Dockerfile   Shared Python image for backend, worker and migrations
+Dockerfile   Python app and worker targets, with shared application layers
 compose.yaml Full development stack; native LLM/VLM remain outside Docker
 ```
 
@@ -33,7 +33,7 @@ docker run --rm python:3.12-slim-bookworm python -c "import secrets; print(secre
 
 Copy the result into the private `.env`; the example deliberately has no usable signing key. The existing local environment already has a generated key. Its service URLs were updated for container routing while credentials/model choices and remote endpoints were preserved.
 
-Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access.
+Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access. [Processing profiles](docs/Processing_Configuration.md) capture versioned job settings; an optional `PROCESSING_CONFIG_PATH` leaves incomplete jobs visibly pending until explicitly resolved.
 
 ## Start the application
 
@@ -124,6 +124,11 @@ Before completing a code feature, run `python scripts/check.py` from the reposit
 
 The supplemental documents and container packaging do not reduce the specification's required features, evaluation or privacy/data-handling requirements.
 
+The existing worker uses its own `worker` Docker target and `WORKER_IMAGE`, with locked
+CPU embedding dependencies for P10. Backend and migrations use the lighter `app` target.
+The worker retains the same service name, media mode and persistent cache; no indexing
+stage is enabled by this packaging. See [runtime setup and checks](docs/Containers.md#source-dependencies-and-data).
+
 The recording-library/status change adds migration 0002 and locked boto3/Redis dependencies. FFmpeg/FFprobe are provided by the Python image. The header shows live API/worker presence; a connected standby worker does not process videos. [Library implementation and limitations](docs/Recording_Library.md). This slice was not built or functionally tested; the user performs verification.
 
 The later [explicit playback preparation](docs/Playback_Preparation.md) adds migration 0003 and the locked RQ dependency. A decoding error offers administrators Prepare playback; the worker creates a private H.264 MP4 viewing artifact while retaining the original. Uploads never enqueue conversion or indexing automatically. Rebuild the shared Python image when adding these dependencies.
@@ -135,5 +140,16 @@ The later [explicit playback preparation](docs/Playback_Preparation.md) adds mig
 [P15 publication foundation](docs/Index_Publication.md) adds migration 0008 and a PostgreSQL catalogue for retrieval. Process creates staged metadata. Live publication remains disabled pending P14 validation of actual indexes.
 
 [R10 clip inspection](docs/Clip_Inspection.md) reuses the HTTP VLM adapter for bounded
-query-time observations over supplied candidate frames. Live retrieval and private-storage
-frame loading remain pending; this does not enable the investigation route.
+query-time observations, with a [private-original frame source](docs/Private_Frame_Loading.md)
+that checks publication/access, integrity and timestamps. Live retrieval/wiring remains
+pending; this does not enable the investigation route.
+
+[P17 processing measurements](docs/Processing_Metrics.md) log attempt/stage timing,
+resume-aware committed throughput and sampled worker RSS for admitted indexing jobs.
+The [System Health dashboard](docs/System_Health.md) adds administrator Overview shortcuts,
+worker-collected container resources and service checks, and durable queue/stage views.
+
+[P04 CV runtime packaging](docs/Containers.md#cv-runtime-verification) extends the worker
+image with the official headless Ultralytics distribution and CPU torchvision. The
+local runtime check exercises P08 with random weights offline alongside SigLIP; live
+stage registration remains pending. Rebuild the worker after updating dependency locks.

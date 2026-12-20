@@ -1,8 +1,18 @@
 # RecallCam application and processing architecture
 
+The [System Health dashboard](System_Health.md) follows the same boundary: the worker
+periodically collects read-only probes and container telemetry into an expiring Redis
+snapshot, while FastAPI serves authenticated administrator snapshots and request-time
+PostgreSQL aggregates. Frontend polling never starts processing or inference.
+
 This document records architecture choices that supplement the [cahier des charges](RecallCam_Cahier_des_Charges.md). It does not replace its module specifications, shared data contract, privacy rules, acceptance criteria, or MVP/Stage 2 scope. The [sequential pipeline](Sequential_Pipeline.md) describes the processing order and frame-selection policy.
 
 The application separates interactive backend work, background video indexing, storage, and model inference. It supports team development on different operating systems without machine-specific branches in application logic.
+
+The [18 December agent/chat decision](Agent_Runtime_and_Streaming.md) selects the
+OpenAI Agents SDK for Python inside the online FastAPI workflow, with application-owned
+stream events for checked answer segments and tool activity in Next.js. Migration is
+pending; inference remains configured HTTP and periodic work remains in the worker.
 
 ## 1. Components and boundaries
 
@@ -221,4 +231,8 @@ Compose packages all application and infrastructure services, while LLM/VLM serv
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
 
-[P11 captioning](VLM_Captions.md) supplies the standalone image HTTP adapter and caption logic. Real worker registration remains pending P06/P09 handoffs. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.
+[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. Global registration remains pending effective settings, the remaining stages and validated publication. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.
+
+### Effective job inputs
+
+[Processing configuration](Processing_Configuration.md) captures P01 settings, exact P07 geometry and runtime limits when registering a job. Its content-derived revision survives retries. Administrators can explicitly resolve incomplete inputs only before any attempt or saved work. Endpoints/credentials stay deployment-owned; stage writers bind them to captured processing policy. This does not activate the seven-stage registry or publisher.

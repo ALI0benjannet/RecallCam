@@ -30,6 +30,7 @@ class MediaInfo:
     frame_rate: float | None
     codec: str
     relative_video_start: float = 0.0
+    container_start: float = 0.0
 
 
 def probe_video(path: Path, settings: Settings) -> MediaInfo:
@@ -80,6 +81,9 @@ def probe_video(path: Path, settings: Settings) -> MediaInfo:
         relative_start = float(stream.get("start_time") or 0) - float(
             data.get("format", {}).get("start_time") or 0
         )
+        container_start = float(data.get("format", {}).get("start_time") or 0)
+        if not math.isfinite(container_start):
+            raise ValueError("Invalid container start")
         if not math.isfinite(duration) or duration <= 0 or width <= 0 or height <= 0:
             raise ValueError("Missing usable video dimensions or duration")
         try:
@@ -93,6 +97,7 @@ def probe_video(path: Path, settings: Settings) -> MediaInfo:
             frame_rate if math.isfinite(frame_rate) and frame_rate > 0 else None,
             str(stream.get("codec_name", "unknown"))[:80],
             relative_start if math.isfinite(relative_start) else 0.0,
+            container_start,
         )
     except (ValueError, KeyError, TypeError, StopIteration) as error:
         raise InvalidMedia(

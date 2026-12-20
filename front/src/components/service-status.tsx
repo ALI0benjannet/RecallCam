@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CircleCheckIcon, CircleXIcon, RefreshCw } from "lucide-react";
+import { CircleCheckIcon, CircleXIcon, CircleHelpIcon, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -28,13 +28,15 @@ export function ServiceStatus() {
         if (!active) return;
         setStatus(result);
         if (manual.current) {
-          if (result.backend.connected && result.worker.connected)
-            toast.success(
-              result.worker.mode === "media"
-                ? "Backend and playback worker are connected. AI indexing is unavailable."
-                : "Backend and worker are connected. Worker is in standby.",
-            );
-          else toast.error("Backend connected, but the worker is unavailable.");
+          if (
+            result.backend.connected &&
+            result.worker.connected &&
+            result.vlm.loaded &&
+            ["ready", "loaded"].includes(result.vlm.phase ?? "") &&
+            result.llm.connected
+          )
+            toast.success("Services refreshed. VLM loaded; LLM server reachable.");
+          else toast.warning("Status refreshed. Some services need attention.");
         }
       } catch (err) {
         if (!active) return;
@@ -42,6 +44,20 @@ export function ServiceStatus() {
           backend: {
             connected: false,
             message: "Backend status unavailable. Check the API connection.",
+          },
+          vlm: {
+            connected: false,
+            loaded: null,
+            phase: "unknown",
+            warmed_at: null,
+            message: "Model status unavailable while the backend is offline.",
+          },
+          llm: {
+            connected: false,
+            loaded: null,
+            phase: "unknown",
+            warmed_at: null,
+            message: "Model status unavailable while the backend is offline.",
           },
           worker: {
             connected: false,
@@ -60,7 +76,7 @@ export function ServiceStatus() {
       }
     }
     void check();
-    const timer = window.setInterval(() => void check(), 20000);
+    const timer = window.setInterval(() => void check(), 10000);
     const refresh = () => {
       if (!document.hidden) void check();
     };
@@ -75,9 +91,23 @@ export function ServiceStatus() {
   return (
     <div className="flex items-center gap-4" aria-label="Service connections">
       <div className="flex flex-wrap items-center gap-4" role="status" aria-live="polite">
-        {(["backend", "worker"] as const).map((name) => {
+        {(["backend", "worker", "vlm", "llm"] as const).map((name) => {
           const service = status?.[name];
-          const label = name === "backend" ? "Backend" : "Worker";
+          const label =
+            name === "backend" ? "Backend" : name === "worker" ? "Worker" : name.toUpperCase();
+          const model = name === "vlm" || name === "llm" ? status?.[name] : null;
+          const pending =
+            model && ["unloaded", "warming", "deferred", "disabled"].includes(model.phase ?? "");
+          const healthy =
+            service?.connected &&
+            (name !== "vlm" || (model?.loaded === true && model.phase !== "failed"));
+          const detail =
+            model?.phase?.replaceAll("_", " ") ??
+            (name === "worker"
+              ? status?.worker.mode === "media"
+                ? "Playback"
+                : "Standby"
+              : "Connected");
           return (
             <span
               key={name}
@@ -86,32 +116,19 @@ export function ServiceStatus() {
             >
               {!service ? (
                 <RefreshCw className="size-3.5 text-muted-foreground" />
-              ) : service.connected ? (
+              ) : pending ? (
+                <CircleHelpIcon className="size-3.5 text-amber" />
+              ) : healthy ? (
                 <CircleCheckIcon className="size-3.5 text-primary" />
               ) : (
                 <CircleXIcon className="size-3.5 text-destructive" />
               )}
               <span className="font-medium">{label}</span>
               <span className="sr-only">
-                :{" "}
-                {!service
-                  ? "Checking"
-                  : service.connected
-                    ? name === "worker"
-                      ? service.message
-                      : "Connected"
-                    : "Disconnected or unhealthy"}
+                : {!service ? "Checking" : model ? `${detail}. ${model.message}` : service.message}
               </span>
-              <span className="hidden text-[10px] text-muted-foreground 2xl:inline">
-                {!service
-                  ? "Checking"
-                  : service.connected
-                    ? name === "worker"
-                      ? status?.worker.mode === "media"
-                        ? "Playback"
-                        : "Standby"
-                      : "Connected"
-                    : "Unavailable"}
+              <span className="hidden text-[10px] capitalize text-muted-foreground 2xl:inline">
+                {!service ? "Checking" : service.connected ? detail : "Unavailable"}
               </span>
             </span>
           );
@@ -121,7 +138,7 @@ export function ServiceStatus() {
         variant="ghost"
         size="icon-xs"
         disabled={checking}
-        aria-label="Refresh backend and worker connections"
+        aria-label="Refresh service and model connections"
         title="Refresh service connections"
         onClick={() => {
           manual.current = true;

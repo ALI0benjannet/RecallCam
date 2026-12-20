@@ -6,6 +6,7 @@ x-python-service: &python-service
   build:
     context: .
     dockerfile: Dockerfile
+    target: app
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
   init: true
@@ -34,6 +35,11 @@ x-python-service: &python-service
     FFPROBE_BINARY: ${FFPROBE_BINARY:-ffprobe}
     FFMPEG_BINARY: ${FFMPEG_BINARY:-ffmpeg}
     DATA_DIR: /app/data
+    HEALTH_COLLECTION_INTERVAL_SECONDS: ${HEALTH_COLLECTION_INTERVAL_SECONDS:-10}
+    HEALTH_MODEL_PROBES_ENABLED: ${HEALTH_MODEL_PROBES_ENABLED:-true}
+    VLM_STARTUP_WARMUP_ENABLED: ${VLM_STARTUP_WARMUP_ENABLED:-true}
+    VLM_WARMUP_TIMEOUT_SECONDS: ${VLM_WARMUP_TIMEOUT_SECONDS:-180}
+    VLM_WARMUP_RETRY_SECONDS: ${VLM_WARMUP_RETRY_SECONDS:-30}
     CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}'
     JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set a private JWT_SIGNING_KEY in .env}
     JWT_ISSUER: ${JWT_ISSUER:-recallcam}
@@ -48,6 +54,8 @@ x-python-service: &python-service
     VLM_MAX_OUTPUT_TOKENS: ${VLM_MAX_OUTPUT_TOKENS:-512}
     VLM_MAX_FRAMES: ${VLM_MAX_FRAMES:-8}
     VLM_MAX_IMAGE_BYTES: ${VLM_MAX_IMAGE_BYTES:-2097152}
+    INSPECTION_MAX_ORIGINAL_BYTES: ${INSPECTION_MAX_ORIGINAL_BYTES:-536870912}
+    INSPECTION_MAX_EDGE: ${INSPECTION_MAX_EDGE:-480}
     LLM_API_STYLE: ${LLM_API_STYLE:-openai-compatible}
     LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:1234/v1}
     LLM_MODEL_ID: ${LLM_MODEL_ID:-}
@@ -60,6 +68,7 @@ x-python-service: &python-service
     CV_DEVICE: ${CV_DEVICE:-auto}
     EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-auto}
     INDEXING_CONCURRENCY: ${INDEXING_CONCURRENCY:-1}
+    PROCESSING_CONFIG_PATH: ${PROCESSING_CONFIG_PATH:-}
     HF_HOME: /home/app/.cache/huggingface
   volumes:
     - ./backend/src:/app/backend/src
@@ -118,6 +127,13 @@ services:
 
   worker:
     <<: *python-service
+    image: ${WORKER_IMAGE:-recallcam-worker:dev}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
     # Explicit playback conversion and periodic opt-in retention.
     command: ["python", "-m", "recallcam_worker", "--media"]
     environment:

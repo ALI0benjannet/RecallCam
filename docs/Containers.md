@@ -1,10 +1,25 @@
 # Container development setup
 
+## System Health collection
+
+The worker collects the [System Health dashboard](System_Health.md) snapshot in a
+separate thread; the backend serves protected read requests. Configure
+`HEALTH_COLLECTION_INTERVAL_SECONDS=10` (5–30) and optionally
+`HEALTH_MODEL_PROBES_ENABLED=false` in the root environment. Model discovery is
+enabled in Compose by default and uses read-only discovery. Separate LM Studio
+VLM warm-up may send a synthetic-image request while indexing is idle. Recreate backend/worker after
+environment changes; restart the worker after source changes. The frontend adds
+Overview links and a System health menu entry for administrators. There is no new
+dependency or migration, host agent, Docker socket mount or host-resource privilege.
+
 ## Service boundaries
 
 `compose.yaml` is the full development deployment. It runs `front` (Next.js), `backend` (FastAPI), `worker`, a one-shot `migrate`, PostgreSQL, Redis, Qdrant, SILO and its one-shot `storage-init`. LLM/VLM servers stay native/outside Docker. No application image downloads their weights or launches their inference runtime.
 
-CV/tracking and embeddings belong to worker/application code as those stages are implemented. Their actual model dependencies and inference are not implemented yet. Container packaging does not implement those stages.
+CV/tracking and embeddings belong to worker/application code. The worker image now
+packages P08's official headless Ultralytics runtime alongside the P10 CPU embedding
+runtime. [CV runtime verification](#cv-runtime-verification) passed the full local
+gate on 19 December 2026. Packaging does not register a stage or activate indexing.
 
 The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and waits for the missing handlers. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the unimplemented AI stage order. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
@@ -26,7 +41,7 @@ Root `.env` supplies explicit Compose environment values. Application containers
 
 Inside a container, `localhost` is that container. Published host ports are for host tools; internal URLs use service ports even when published ports change. Compose `extra_hosts` maps the model host with `host-gateway`; see Docker's [host-service connection guide](https://docs.docker.com/desktop/features/networking/networking-how-tos/), [daemon host-gateway documentation](https://docs.docker.com/reference/cli/dockerd/#configure-host-gateway-ip) and [service configuration](https://docs.docker.com/reference/compose-file/services/#extra_hosts).
 
-The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Startup and playback preparation do not send model requests. Endpoint flexibility does not override footage licences or privacy rules.
+The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Playback preparation does not send model requests; the worker can separately warm the configured LM Studio VLM while idle. Endpoint flexibility does not override footage licences or privacy rules.
 
 `front/next.config.mjs` uses [Next.js rewrites](https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites) for `/api/*` and `/health/live`, preserving the paths and bearer header. The browser client defaults to an empty base URL. A deliberate `NEXT_PUBLIC_API_BASE_URL` override can target a browser-reachable API instead, with appropriate CORS origins. `BACKEND_INTERNAL_URL` is server-only configuration. No JWT session or inference moves into the proxy.
 
@@ -57,19 +72,60 @@ Existing infrastructure volume names are retained. Do not delete volumes to chan
 
 ## Source, dependencies and data
 
-The Python image is shared by API, migrations and worker. It includes FFmpeg and the current locked application/developer packages. It installs the three Python namespaces editable at bind-mounted paths. Including FFmpeg does not implement ingestion. Future model stages must add their actual dependencies before running.
+The root Dockerfile has two service targets. `app` supplies backend and migrations
+under `APP_IMAGE`; `worker` supplies the existing worker service under `WORKER_IMAGE`
+(default `recallcam-worker:dev`). Keep the two image tags distinct. Both include FFmpeg and locked application/developer
+dependencies from `requirements-dev.lock`. Only `worker` adds the CPU embedding runtime
+from `requirements-worker.lock`. Its dependency layer is built before source is copied,
+so ordinary source changes reuse the installed runtime. BuildKit also caches downloaded
+worker packages for rebuilds. The three Python namespaces
+are installed editable in both images. LLM/VLM weights and servers stay external.
+
+The supplemental worker lock resolves [`requirements-worker.in`](../requirements-worker.in)
+against the existing app lock and [`embedding-runtime.constraints`](../configs/embedding-runtime.constraints).
+It pins the P10-tested Transformers/protobuf versions and the CPU PyTorch build.
+PyTorch comes from its [official CPU wheel index](https://download.pytorch.org/whl/cpu),
+using the installation approach described by [PyTorch](https://pytorch.org/get-started/locally/).
+There are no CUDA runtime packages in this default image. Regeneration commands are
+in [Development](Development.md#dependency-maintenance).
+
+To rebuild the existing services after this packaging change:
+
+```sh
+docker compose build backend worker
+docker compose up -d backend worker
+docker compose exec worker python -m recallcam_worker.runtime_check
+```
+
+This introduces no migration and preserves existing volumes and uploaded media. Direct
+Docker builds should select `--target app` or `--target worker` explicitly. The worker
+still starts in media mode and reports missing indexing stages honestly.
 
 Frontend dependencies are installed as Linux-compatible packages in its image. Source/public and selected config files are mounted; host `node_modules`, `.next` and `.env.local` are excluded. Next.js writes cache in the container filesystem, avoiding host/container native-binary mixing. After a dependency/lockfile or Dockerfile change, rebuild with `docker compose up --build -d`.
 
 Frontend/backend source reloads automatically. Restart worker after its code changes. Recreate services after environment changes; restarting alone retains the previous container environment. Next.js server config changes require restart/recreation when necessary.
 
-`app_data` shares scratch files at `/app/data` between backend/worker. `model_cache` retains future CV/embedding cache files, not LLM/VLM service weights. Original/derived media still uses the specified S3 representation; scratch storage is not durable evidence storage. Infrastructure volumes retain database, queue, vector index and object storage. `docker compose down -v` deletes named volumes and their contents.
+`app_data` shares scratch files at `/app/data` between backend/worker. The persistent
+`model_cache` remains mounted at `/home/app/.cache`, with `HF_HOME` set to its
+`huggingface` directory. The non-root worker can write it. Future model loading can
+reuse downloaded embedding weights across container recreation; builds and startup
+do not download pretrained weights. LLM/VLM service weights stay outside this cache.
+Original/derived media still uses S3; scratch storage is not durable evidence storage.
+Infrastructure volumes retain database, queue, vector index and object storage.
+`docker compose down -v` deletes named volumes and their contents.
 
 ## Device and deployment scope
 
 This is a development stack with reload and bind mounts, not an immutable production deployment. Base images select supported ARM64/AMD64 architecture without forcing emulation on Apple Silicon.
 
 Linux containers on macOS do not expose Apple's MPS accelerator. Local CV/embedding configuration must suit the container (CPU/automatic fallback until another supported runtime is configured). Native Qwen/LLM serving can retain host acceleration. Linux/NVIDIA deployments need deliberate GPU/runtime configuration before selecting CUDA; an environment string alone does not expose the GPU.
+
+The default worker is CPU-only on Linux ARM64/AMD64. `EMBEDDING_DEVICE=auto` resolves
+to CPU; explicit `cpu` works, while explicit `cuda` or `mps` fails rather than silently
+falling back. The P10 adapter's generic device support is unchanged. A GPU deployment
+needs a separately validated image/lock and Compose GPU configuration. The backend's
+future R03 text-query encoder also needs its own explicit runtime decision before live
+retrieval; this change does not install embeddings into the backend.
 
 ## Verification status
 
@@ -84,3 +140,99 @@ The later media worker adds RQ and migration 0003. [Playback preparation](Playba
 ## Repeatable deployment verification
 
 See [P04 CI and deployment checks](CI_and_Deployment.md) for the explicit service check command and disposable CI stack. Historical results above apply to their recorded revisions.
+
+## Worker runtime verification
+
+The P04 worker embedding packaging update adds `WORKER_IMAGE`, the separate targets,
+the locked CPU runtime and an offline [runtime check](../worker/src/recallcam_worker/runtime_check.py).
+
+18 December 2026, `feat/p04-worker-embedding-runtime`, based on main `c72de28`:
+
+- `python3 scripts/check.py` passed on macOS ARM64 after the final cache-permission
+  fix: 703 tests passed, one pretrained-model opt-in test skipped, all 37 frozen
+  contracts matched, migrations through 0008 had no schema drift, Ruff/Black and
+  the frontend typecheck/production build passed. Service checks and disposable
+  stack/image cleanup passed.
+- The worker ran a tiny random SigLIP image/text model offline on CPU with
+  torch 2.16.0+cpu, Transformers 4.57.6, Pillow 12.3.0, SentencePiece 0.2.3 and
+  protobuf 7.37.0. `pip check` and declared-extra checks passed.
+- Both the standalone image without volumes and the Compose-mounted cache were
+  writable by the non-root worker. Backend/migration targets had no torch or
+  Transformers installation. Dependency layers were reused on the final rebuild.
+- All 27 PyPI pins have compatible Python 3.12 Linux AMD64 wheels. The official
+  AMD64 CPU torch wheel exists and declares the same dependencies as ARM64.
+  This is metadata verification; Windows/AMD64 execution and GPU deployment remain
+  unverified.
+
+Slow package downloads required checksum-verified local wheel caching for the lock
+and initial build. The committed lock contains portable version pins, with no local
+wheel paths. Regeneration uses the documented pip-tools command.
+
+These checks did not activate P10, download pretrained weights, measure model
+quality or change the existing camera/recording database. Live stage registration
+remains pending the real pipeline handoffs.
+
+## CV runtime verification
+
+P04 extension, owner Mohamed Elgheith, based on main `1429d44` (P08/P09 handoff).
+Implemented on `feat/p04-worker-cv-runtime`; the full local gate passed on
+19 December 2026 on macOS ARM64 with Python 3.12.14 and Linux CPU containers.
+
+The official [Ultralytics headless distribution](https://docs.ultralytics.com/quickstart)
+provides the same import/API without GUI OpenCV. The worker's supplemental lock selects
+`ultralytics-opencv-headless==8.4.248` and `torchvision==0.29.2+cpu`, constrained alongside
+`torch==2.16.0+cpu` and the existing embedding pins. Neither the regular Ultralytics
+wheel nor GUI OpenCV is installed, avoiding overlapping module providers or a broken
+`pip check`. Backend/migration targets remain lightweight. Locks target Python 3.12
+Linux; the default remains CPU-only, without exposing Mac MPS or a Windows host GPU.
+
+The worker image defaults `YOLO_CONFIG_DIR=/home/app/.cache/ultralytics`,
+`YOLO_AUTOINSTALL=false` and `YOLO_OFFLINE=true`. The persistent `model_cache` volume
+covers both HF and Ultralytics directories. The non-root worker creates its CV settings
+when first needed; the detector enforces `sync=false` before construction/prediction,
+also when old settings exist. Auto-install is disabled and offline mode suppresses
+upstream connectivity probes. Model weights must be supplied as a local file to the
+existing `YoloDetector(weights=...)` port; packaging adds no new stage wiring or
+effective job-setting capture.
+
+`python -m recallcam_worker.runtime_check` checks both extras, both writable caches,
+CPU torchvision native NMS, OpenCV PNG round trip and P08 inference over synthetic
+pixels with temporary random YOLO11n weights. It also runs the existing tiny random
+SigLIP check. The local runner executes it with `--network none`, so no pretrained
+weights, remote assets or native VLM/LLM requests are required. The adapter copies
+immutable frame bytes into writable NumPy arrays before Torch conversion. Random-model
+results verify runtime compatibility, not detection quality or speed. Cache permission
+checks run both in a fresh standalone image and with Compose volumes.
+
+Rebuild after dependency changes with `docker compose build backend worker`, then
+follow migration/startup instructions for the current main. This packaging itself adds
+no migration; P09's upstream migration 0009 is still required for tracks/events. Keep
+P09 selection/final chunks (Ali/Gheith Mahmoud), remaining stages and P15 publication
+pending. Media/retention operation and explicit Process behavior remain the same.
+
+Verification: `python scripts/check.py` completed with **889 passed, one opt-in skip**.
+The app image stayed lightweight, worker extras passed dependency checks, and both
+caches passed standalone/shared-volume permission checks. Offline P08/embedding checks
+passed without the read-only NumPy warning. Ruff, Black, all 37 contracts, deployment/storage/FFmpeg
+checks, migrations through 0009 without drift, frontend typecheck/production build
+and disposable cleanup passed. The initial registry-stalled run was restarted;
+these results are from the complete rerun after the buffer correction.
+
+The lock was resolved with pip-tools 7.5.3 using checksum-verified cached wheels to
+avoid slow repeated downloads; temporary local URLs were normalized to version pins.
+It contains no host paths. Windows/AMD64 execution, pretrained footage accuracy,
+GPU operation and live stage integration remain unverified/pending.
+
+
+## Native model startup checks
+
+Compose enables worker-owned LM Studio VLM discovery and synthetic JIT warm-up, with
+LLM discovery remaining GET-only. See [System Health](System_Health.md#lm-studio-reachability-and-residency)
+for states, idle admission locking, deadlines and privacy. The backend serves saved
+status; it starts no background model work. Native/external serving remains outside
+Docker. Recreate backend and worker after changing these environment settings.
+The isolated validation runner overrides the two model flags to false.
+
+## Processing profile
+
+`PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; supplying a profile does not enable the unbound stage registry.

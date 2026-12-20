@@ -4,7 +4,13 @@
 
 The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v1.md) is `caption.v1`.
 
-**Live indexing integration is pending.** Gheith Mahmoud's P06 must supply final chunks and timestamped frames. Ali's P08/P09 must supply perception context and the activity/redundancy selection, coordinating boundaries with P06. The [caption stage](../worker/src/recallcam_worker/stages/captions.py) stays unimplemented and unregistered. This change does not make queued videos searchable, and it does not replace those upstream inputs with fixtures.
+The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
+committed P06 preparation and P09 perception manifests through
+[`ManifestCaptionSource`](../worker/src/recallcam_worker/caption_sources.py). P09's final
+chunks and selections are available. Stage outputs include generated captions and
+explicit static skips. **Global registration remains pending** complete effective job
+snapshots, the remaining stages, P14 validation (Gheith Mahmoud) and P15 publication
+(Mohamed Elgheith). No queued recording becomes searchable from this change.
 
 ## LM Studio configuration
 
@@ -32,7 +38,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v1"`. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. Complete effective job settings and the durable stage adapter remain pending integration.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v1"`. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -50,12 +56,78 @@ A validated static selection with no VLM inputs returns `None`, leaving the expl
 
 An optional caller-owned mapping caches successful captions for the same chunk inputs. The key includes camera/video/index/chunk identity, original times, frame references and byte hashes, media types, selection, typed context, model/version and prompt content. Cached results are copied before returning. Different chunks or changed evidence produce separate keys. Failures are never cached.
 
-Caption IDs are deterministic for the same effective inputs. This cache supports exact retry reuse. It performs no cross-chunk similarity matching. The caller should use a bounded mapping appropriate to its batch or video. Database storage, durable cache lookup, external artifact cleanup, stage checkpoints and registration must be completed when real P06/P09 outputs are available. Until then, captions generated through this component are standalone outputs and do not advance live job state.
+Caption IDs are deterministic for the same effective inputs. The standalone mapping
+remains optional; the stage adds durable exact-input caching in private object storage.
+Cross-chunk similarity reuse is still rejected.
+
+## Stored-manifest stage
+
+`configured_caption_stage(factory, storage, settings)` constructs one HTTP client per
+video, reuses it sequentially and closes it on every exit. It is ready to bind to P03
+when full-pipeline admission becomes available; it is not inserted into `STAGES` yet.
+
+The factory uses `writer.execution_settings(settings)` to combine the job's
+[captured model and HTTP limits](Processing_Configuration.md) with current
+deployment endpoint/credentials. A later environment change cannot silently alter
+the attempted job's VLM model ID, frame limits or timeout/retry/output policy.
+
+- Upstream stages must be `succeeded` with matching job/revision/config checkpoints.
+  Only the committed batch range is read, using canonical stage keys, without scanning
+  unfinished objects. Missing/conflicting chunks, selections, scopes and frames fail.
+- P09 boundaries must match the current P06 baseline. Selected frames must be P06
+  candidates. Only the selected private `frames/{frame_id}.jpg` objects are loaded,
+  within the revision/bucket and configured image/count limits. Static chunks cause
+  no image download and no HTTP request.
+- One chunk is one checkpoint batch. `processed/total` count covered chunks, including
+  explicit skips, so an all-static video can complete this stage without inference.
+- An internal `p11-output/1` envelope contains the unchanged P01 Chunk, FrameSelection,
+  optional Caption, effective model settings, job/config identity and input/plan hashes.
+  It is not a modification of the frozen 37-record processing schema.
+- Exact successful results are written under `captions/cache/{input_hash}.json` before
+  checkpointing. The hash includes original image bytes, typed evidence, model/version
+  and prompt. A crash after HTTP but before checkpoint can reuse this validated result.
+  Authentication/storage errors are not cache misses. Invalid responses are not cached.
+- Checkpoint manifests are content-addressed under `captions/batches/`; a late attempt
+  cannot replace the object a committed checkpoint references. P03's fenced
+  `persist(session)` callback writes `caption_outputs` in the checkpoint transaction.
+  Conflicting database replays are rejected. A retry verifies the saved prefix and
+  latest manifest against the same source/config/prompt plan before proceeding.
+- Committed frame assets remain immutable within their revision. Resume checks source
+  metadata and committed outputs; it does not re-download images for committed chunks.
+  Pre-checkpoint cache reuse hashes the actual downloaded images.
+
+Migration `0012_caption_outputs` adds one row per revision/chunk, including static
+coverage. `load_captions(session, revision)` supplies P12/P13 with generated P01 captions;
+`load_caption_outputs` also supplies final chunks and static selections for summary
+coverage and index validation. Ons and Gheith Mahmoud own connecting those consumers.
+No API or Redis image/caption payload is added.
+
+All artifacts remain under `videos/{video_id}/indexes/{revision}/captions/`. Existing
+manual/retention prefix deletion removes them, and the video FK cascades PostgreSQL
+rows. Cleanup of artifacts written late by expired workers and broader reprocessing
+coordination remain P15 admission prerequisites; this stage alone does not enable live
+execution or publication.
 
 ## Verification
+
+The [18 December real local Qwen check](Live_VLM_Verification.md) exercised this
+captioner through the backend container and native LM Studio HTTP service. All three
+supplied caption cases were accepted: 35.04 s HTTP with the model initially unloaded,
+3.25 s for a warm distinct single frame and 4.88 s for four frames of another view.
+These are limited smoke observations with manually selected inputs, not an independent
+benchmark or live P06/P09 integration. The guide records R10 quality/filter findings.
 
 [HTTP tests](../tests/test_vlm_client.py) use `httpx.MockTransport`; [caption tests](../tests/test_captioning.py) use synthetic P01 records and image bytes. They check provider payloads, retries, deadlines, static skips, context isolation, original timestamps, event citations, cache keys and the absence of live stage registration. They perform no real inference or quality benchmarking.
 
 Run `python scripts/check.py` for the required isolated local pipeline. Results and remaining handoffs are recorded in [Feature status](Feature_Status.md). A successful mocked test does not establish LM Studio availability, caption accuracy or performance on real footage.
 
 On 17 December 2026, 43 focused tests and the full `python scripts/check.py` pipeline passed on macOS ARM64, with 559 tests in total. Ruff, Black, all 37 frozen contracts, migrations through 0007, schema drift, frontend production compilation, service checks and disposable cleanup passed. No live LM Studio request or real-footage quality/performance test was run. Windows serving and native inference availability remain unverified. The ignored local `.env` was updated to the selected model ID and missing VLM limit settings without committing credentials.
+
+
+20 December 2026, `feat/p11-caption-stage`: stored-manifest, HTTP, PostgreSQL,
+recovery, static-coverage, deletion and real FFmpeg P06/P09 handoff checks added.
+The full local gate passed on macOS ARM64/Linux containers: **1,046 passed, one
+opt-in skip**, all 37 frozen contracts, migration 0012 without drift, Ruff/Black,
+service/storage checks, frontend typecheck/build and disposable cleanup. The recording
+clock regression was included in this complete rerun. Requests use a mocked HTTP
+transport; no real model quality or performance result is claimed.

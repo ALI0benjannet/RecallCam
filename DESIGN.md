@@ -139,3 +139,33 @@ Playback uses private stored media through the native HTML video adapter. No ext
 Playback preparation extends source selection: the backend prefers a completed H.264 MP4 viewing copy when available. The page labels it **Viewing MP4 copy**, retaining original metadata. Browser format/decoding errors offer the explicit administrator **Prepare playback** action, while network failures suggest refreshing the link. The shared `PlaybackPreparationPanel` displays real queued/running stages, ready/failed states and explicit retry; it never fabricates percentage progress or starts indexing. Other viewers can inspect status/play ready copies and are told when an administrator is needed. Show **Play MP4 copy** after completion, preserving the private authorization flow. See [Playback preparation](docs/Playback_Preparation.md).
 
 On renewal of a playback link for the same recording, preserve position, paused state, speed, volume and mute in memory. Resume only if playback was already running; a browser may require pressing play again. Do not persist signed media links or resume state to browser storage. Remount the player when its source changes; do not carry one recording's position into another recording.
+# System Health extension
+
+Administrator Overview shortcuts use three equal white bordered cards, arranged in a
+single column on small screens and three columns on desktop. Each entire card links
+to `/system-health`. Reuse the forest/sage palette, semantic tokens, shared page headings,
+panels, buttons, badges and top-right toasts. The detailed page uses resource cards and
+service/job panels; metrics use tabular numerals and explicit units/scope. Green check,
+red cross and neutral question icons always accompany text. Missing values say
+Unavailable; stale samples have a visible warning and cannot show healthy indicators.
+Never label container resources as physical-host measurements or populate mock values.
+
+## Investigation streaming target
+
+Follow [Agent runtime and streaming](docs/Agent_Runtime_and_Streaming.md) for the agreed
+R12 extension. Keep one updating assistant turn with progressive checked text, compact
+tool activity cards (running/completed/failed/cancelled) and concise working indicators.
+Use shared forest/sage tokens, semantic statuses and accessible labels/reduced motion.
+Show completion, interruption and correction/reset distinctly; preserve clickable
+citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
+off the UI. This target is pending implementation, extending the existing chat.
+
+
+## Model service indicators
+
+The shared header includes Backend, Worker, VLM and LLM with accessible status words
+and tooltips. VLM green means LM Studio reports the configured model loaded; a warm-up
+success is shown separately. Amber denotes unloaded/warming/deferred states and red
+unavailable/failed checks. LLM green means its server is reachable, not that a model is
+selected or answering. Preserve ten-second visible-tab polling, stale/unknown states,
+manual-refresh toasts and the distinction between Playback presence and indexing readiness.

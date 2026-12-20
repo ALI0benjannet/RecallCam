@@ -5,6 +5,7 @@ import json
 import subprocess
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import boto3
@@ -18,6 +19,7 @@ from sqlalchemy import text
 from recallcam_shared.database.connection import create_database_engine
 from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY, WORKER_HEARTBEAT_KEY
 from recallcam_shared.settings import Settings
+from recallcam_shared.system_health import HEALTH_KEY, HealthSnapshot
 
 
 class CheckFailed(Exception):
@@ -75,6 +77,26 @@ def checks(settings: Settings, *, frontend_url: str, roundtrip: bool):
                 raise CheckFailed("Redis and worker presence")
 
     yield "Redis and worker presence", worker
+
+    def telemetry():
+        with Redis.from_url(
+            settings.redis_url.get_secret_value(), socket_connect_timeout=2, socket_timeout=2
+        ) as client:
+            payload = client.get(HEALTH_KEY)
+        snapshot = HealthSnapshot.model_validate_json(payload or "{}")
+        age = (datetime.now(UTC) - snapshot.collected_at).total_seconds()
+        core = {
+            item.name: item.status for item in snapshot.services if item.name not in {"vlm", "llm"}
+        }
+        if not -5 <= age <= settings.health_collection_interval_seconds * 3 or core != {
+            "postgres": "healthy",
+            "redis": "healthy",
+            "qdrant": "healthy",
+            "storage": "healthy",
+        }:
+            raise CheckFailed("Worker telemetry")
+
+    yield "Worker telemetry", telemetry
 
     def qdrant():
         headers = {"api-key": settings.qdrant_api_key.get_secret_value()}

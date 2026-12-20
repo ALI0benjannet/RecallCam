@@ -119,9 +119,18 @@ export const uploadStateLabels: Record<UploadState, string> = {
   deleting: "Deletion pending",
 };
 
+export type ModelServiceStatus = {
+  connected: boolean;
+  loaded: boolean | null;
+  phase: string | null;
+  message: string;
+  warmed_at: string | null;
+};
 export type ServiceStatus = {
   backend: { connected: boolean; message: string };
   worker: { connected: boolean; mode: string; message: string };
+  vlm: ModelServiceStatus;
+  llm: ModelServiceStatus;
 };
 
 export type RetentionPolicy = {
@@ -172,6 +181,9 @@ export type IndexingJob = {
   unit: string | null;
   position: number | null;
   attempts: number;
+  configuration_ready: boolean;
+  configuration_pending: string[];
+  configuration_profile: string | null;
   last_error: string | null;
   created_at: string;
   updated_at: string;

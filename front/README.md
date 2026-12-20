@@ -24,7 +24,8 @@ Open `http://localhost:3000/login`. There is no public sign-up or default accoun
 | `/account`                       | Current account, role description and change own password.                                                                             |
 | `/admin/users`                   | Administrator: list/search/filter users, create accounts, edit names/roles, activate/deactivate and reset another user's password.     |
 | `/cameras`                       | All authenticated roles read; administrator creates/edits/archives/restores cameras with location, description and recording timezone. |
-| `/audit`                         | Supervisor/administrator application audit list. Query/evidence auditing remains future work.                                          |
+| `/history`, `/history/[queryId]` | [Question history](../docs/Query_History.md): own questions, or everyone's with `audit:read`; feedback and evidence export. |
+| `/audit`                         | Supervisor/administrator application audit list. Questions are audited in `/history`.                                          |
 | `/upload`                        | Administrator: file, active camera and original recording time; upload/retry without indexing.                                         |
 | `/library`, `/library/[videoId]` | Filtered archive, private original playback, metadata; administrator edits/deletes/retries.                                            |
 | `/queue`                         | Administrator processing requests, waiting positions, stage progress and retry. |

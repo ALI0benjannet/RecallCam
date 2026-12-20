@@ -22,6 +22,8 @@ Follow the [feature branch workflow](docs/Feature_Branches.md). Work in the curr
 
 For application/authentication work also read [PostgreSQL application design](docs/PostgreSQL_App_Design.md), [Authentication and administration](docs/Authentication_and_Admin.md) and [Recording library](docs/Recording_Library.md). For frontend work read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) and [frontend agent instructions](front/AGENTS.md); reuse the shared Tailwind/shadcn UI and notification patterns.
 
+For R08-R13 agent/chat work, read [the agreed OpenAI Agents SDK and streaming direction](docs/Agent_Runtime_and_Streaming.md). Migrate R08 to the Python `openai-agents` runtime and extend R12 with progressive checked answer text, tool activity cards and working indicators. Existing components are partial; SDK migration/richer streaming are pending. Preserve R09 authorization, R11 evidence checks and provider privacy; coordinate R01 stream contracts and R13 history integration.
+
 The architecture and pipeline supplement the cahier des charges; they do not override it. Revisit the relevant specification sections for each task. Surface conflicts rather than silently changing requirements or treating examples and recommendations as mandatory values. Record routine implementation decisions without unnecessarily blocking independent work.
 
 ## Architecture rules

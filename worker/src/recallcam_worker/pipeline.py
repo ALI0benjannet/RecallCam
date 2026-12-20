@@ -11,6 +11,7 @@ from recallcam_shared.contracts.indexing import IndexValidationResult
 from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName
 from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
+from recallcam_shared.settings import Settings
 
 
 class BatchWriter(Protocol):
@@ -23,6 +24,8 @@ class BatchWriter(Protocol):
 
     @property
     def camera(self) -> CameraConfiguration: ...
+
+    def execution_settings(self, deployment: Settings) -> Settings: ...
 
     def save(
         self,

@@ -22,6 +22,24 @@ class SensitiveCategory(StrEnum):
     IDENTIFICATION = "identification"
 
 
+ARABIC_LETTER = "\u0621-\u064a"
+ARABIC_PREFIX = r"(?:[وف]?(?:بال|كال|لل|ال|ب|ل|ك)?)"
+ARABIC_SUFFIX = r"(?:ية|يات|يون|يين|ات|ون|ين|ان|ة|ى|ي|ه|ها|هم|هن|ك|كم|نا)?"
+
+
+def _arabic(*terms: str) -> str:
+    """Whole Arabic words, allowing common clitic prefixes and suffixes.
+
+    Fragments inside other words never match: "وجه" (face) is not found in "متوجه"
+    (heading to), nor "دين" (religion) in "مدينة" (city).
+    """
+    alternatives = "|".join(re.escape(t).replace("\\ ", r"\s+") for t in terms)
+    return (
+        rf"(?<![{ARABIC_LETTER}]){ARABIC_PREFIX}(?:{alternatives}){ARABIC_SUFFIX}"
+        rf"(?![{ARABIC_LETTER}])"
+    )
+
+
 PERSON = r"(?:person|people|persons|man|men|woman|women|guy|guys|personnes?|hommes?|femmes?)"
 _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
     SensitiveCategory.ETHNICITY: (
@@ -35,28 +53,64 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         rf"\b{PERSON}\s+(?:noires?|blanches?|noirs?|blancs?)\b",
         r"\borigine\s+(?:ethnique|etrangere)\b",
         r"\b(?:foreign\w*|immigrants?|etrangers?|etrangeres?|immigre\w*)\b",
-        r"عرق|عنصري|لون\s*البشرة|ذوي\s*البشرة|أفارقة|افارقة|آسيوي|اسيوي|أجانب|اجانب|أجنبي|اجنبي",
+        r"\b(?:middle[\s-]+eastern|north[\s-]+african|maghreb\w*|from\s+(?:africa|asia))\b",
+        r"\b(?:d\s*afrique|du\s+maghreb|d\s*asie)\b",
+        r"\b(?:dark|light|black|white|brown|fair|pale)[\s-]+skin(?:ned)?\b(?![\s-]*(?:tight|suit))",
+        r"\bpeau\s+(?:noire|blanche|foncee|claire|mate|brune)\b",
+        _arabic(
+            "عرق",
+            "عنصري",
+            "لون البشرة",
+            "ذوي البشرة",
+            "أفارقة",
+            "افارقة",
+            "إفريقي",
+            "افريقي",
+            "آسيوي",
+            "اسيوي",
+            "أجانب",
+            "اجانب",
+            "أجنبي",
+            "اجنبي",
+        ),
     ),
     SensitiveCategory.RELIGION: (
         r"\breligi\w*",
         r"\b(?:muslims?|musulman\w*|christians?|chretien\w*|jews?|jewish|juif\w*|juive\w*"
         r"|hindus?|hindou\w*|buddhists?|bouddhiste\w*)\b",
         r"\b(?:hijab|niqab|burqa|burka|kippah?|voilee?s?)\b",
-        r"دين|ديانة|مسلم|مسيحي|يهودي|محجبة|حجاب|نقاب",
+        _arabic("دين", "ديانة", "مسلم", "مسيحي", "يهودي", "محجب", "حجاب", "نقاب"),
     ),
     SensitiveCategory.HEALTH: (
         r"\b(?:disab\w*|handicap\w*|wheelchairs?|fauteuils?\s+roulants?|sick|ill|illness|malade\w*"
         r"|maladie\w*|pregnan\w*|enceinte\w*|blind|aveugle\w*|health|sante|mental\w*)\b",
-        r"معاق|إعاقة|اعاقة|مريض|مرض|حامل|كرسي\s*متحرك|صحة|أعمى|اعمى",
+        # "حامل" alone usually means "carrying": only the pregnancy phrasings are blocked.
+        _arabic(
+            "معاق",
+            "إعاقة",
+            "اعاقة",
+            "مريض",
+            "مرض",
+            "حوامل",
+            "امرأة حامل",
+            "امراة حامل",
+            "كرسي متحرك",
+            "صحة",
+            "أعمى",
+            "اعمى",
+        ),
     ),
     SensitiveCategory.SEXUAL_ORIENTATION: (
         r"\b(?:gays?|lesbian\w*|lesbienne\w*|homosexu\w*|bisexu\w*|transgen\w*|queer"
         r"|sexual\s+orientation|orientation\s+sexuelle)\b",
-        r"مثلي|مثليين|المثلية",
+        _arabic("مثلي", "مثلية"),
     ),
     SensitiveCategory.POLITICAL: (
         r"\bpolitic\w*|\bpolitique\w*|\bpolitical\s+party|\bparti\s+politique",
-        r"سياسي|سياسية|حزب",
+        r"\bopposition\b",
+        r"\b(?:supporters?|members?|membres?|partisans?|militants?)\s+(?:of\s+(?:the\s+)?|du\s+|de\s+la\s+)?"
+        r"(?:\w+\s+)?(?:party|parti)\b",
+        _arabic("سياسي", "حزب"),
     ),
     SensitiveCategory.IDENTIFICATION: (
         r"\bfac(?:e|es|ial)\b",
@@ -66,7 +120,7 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         r"\bidentit\w*",
         r"\b(?:who\s+is|whose\s+name|name\s+of|qui\s+est\s+(?:cette|ce|la|le)|nom\s+de)\b",
         r"\brecogni[sz]\w*|\breconnaissance\b|\breconnaitre\b",
-        r"وجه|الوجه|التعرف\s*على|هوية|من\s*هو|من\s*هي|اسم",
+        _arabic("وجه", "التعرف على", "تعرف على", "هوية", "من هو", "من هي", "اسم"),
     ),
 }
 _COMPILED = {
@@ -96,8 +150,51 @@ class SensitiveMatch:
     term: str
 
 
+# A negated instruction exempts only the few words it negates (its object), never the rest
+# of the sentence: the object stops at punctuation other than commas, at a conjunction, at a
+# request verb or question word, and at an Arabic word carrying the conjunction "و"/"ف".
+# "Do not infer gender, age or identity" is exempt; "... and find Muslim visitors",
+# "... tell me who is the person" and "... وحدد هوية الشخص" are still checked.
+_LATIN_STOP = (
+    r"and|et|or\s+else|then|puis|but|mais|instead|rather|plutot|also|aussi|please|"
+    r"tell|show|find|give|list|search|look|identify|recogni[sz]e|name|"
+    r"who|whose|which|what|where|"
+    r"dis|dites|montre|montrez|trouve|trouvez|donne|donnez|liste|cherche|identifie|identifiez|"
+    r"reconnais|qui|quel|quelle|quels|quelles|nom"
+)
+_ARABIC_STOP = r"ثم|لكن|بل|أيضا|ايضا|من|ما|أظهر|اظهر|ابحث|حدد|أعط|اعط|اذكر|أخبرني|اخبرني|قل"
+_LATIN_TOKEN = rf"(?!(?:{_LATIN_STOP})\b)[a-z][a-z-]*"
+_ARABIC_TOKEN = (
+    rf"(?!(?:{_ARABIC_STOP})(?![{ARABIC_LETTER}]))(?![وف][{ARABIC_LETTER}])[{ARABIC_LETTER}]+"
+)
+_NEGATED_OBJECT = rf"(?:(?:\s*,\s*|\s+)(?:{_LATIN_TOKEN}|{_ARABIC_TOKEN})){{0,6}}"
+_BENIGN = tuple(
+    re.compile(pattern)
+    for pattern in (
+        # Worn items that contain "face"/"visage"/"وجه" describe clothing, not identity.
+        r"\bface[\s-]*(?:masks?|coverings?|shields?)\b",
+        r"\bmasques?\s+(?:sur|de|pour|du)\s+(?:le\s+|la\s+)?visage\b",
+        r"\bvisages?\s+masques?\b",
+        r"(?:قناع|كمامة|غطاء)\s*(?:ال)?وجه",
+        # Negated instructions ("do not infer ... identity") refuse identification.
+        r"\b(?:do\s+not|don\s*t|dont|never|without)\s+(?:try(?:ing)?\s+to\s+)?"
+        r"(?:infer|guess|deduce|determine|reveal|identify|recogni[sz]e|mention|describe)\w*"
+        + _NEGATED_OBJECT,
+        r"\b(?:sans|ne\s+(?:pas|jamais)|n\s*essaie\s+pas\s+de|ne\s+cherche\s+pas\s+a)\s+"
+        r"(?:deviner|deduire|identifier|reconnaitre|reveler|decrire|mentionner)\w*"
+        + _NEGATED_OBJECT,
+        r"\bne\s+(?:devine|deduis|deduisez|devinez|identifie|identifiez|reconnais|reconnaissez|"
+        r"revele|revelez|decris|decrivez)\s+pas\b" + _NEGATED_OBJECT,
+        r"(?:لا|دون|بدون|من\s+دون)\s+(?:أن\s+|ان\s+)?(?:تستنتج|تخمن|تحدد|تكشف|تتعرف|تذكر|تصف)"
+        + _NEGATED_OBJECT,
+    )
+)
+
+
 def find_sensitive(text: str) -> SensitiveMatch | None:
     normalized = normalize(text)
+    for benign in _BENIGN:
+        normalized = benign.sub(" ", normalized)
     for category, patterns in _COMPILED.items():
         for pattern in patterns:
             if match := pattern.search(normalized):

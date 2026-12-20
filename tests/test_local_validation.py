@@ -13,6 +13,7 @@ def test_personal_configuration_cannot_redirect_test_services(monkeypatch):
     monkeypatch.setenv("COMPOSE_FILE", "personal-compose.yaml")
     monkeypatch.setenv("VLM_API_KEY", "private-key")
     monkeypatch.setenv("DOCKER_CONTEXT", "desktop-linux")
+    monkeypatch.setenv("WORKER_IMAGE", "private-worker:dev")
     env = RUNNER["environment"]()
     assert env["COMPOSE_PROJECT_NAME"].startswith("recallcam-check-")
     assert "@postgres:5432/recallcam_check" in env["DATABASE_URL"]
@@ -21,6 +22,8 @@ def test_personal_configuration_cannot_redirect_test_services(monkeypatch):
     assert "COMPOSE_FILE" not in env
     assert env["DOCKER_CONTEXT"] == "desktop-linux"
     assert env["APP_IMAGE"].startswith(env["COMPOSE_PROJECT_NAME"])
+    assert env["WORKER_IMAGE"].startswith(env["COMPOSE_PROJECT_NAME"])
+    assert env["WORKER_IMAGE"] != env["APP_IMAGE"]
     assert RUNNER["environment"]()["COMPOSE_PROJECT_NAME"] != env["COMPOSE_PROJECT_NAME"]
 
 

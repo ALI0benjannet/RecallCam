@@ -43,6 +43,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+/** A private file. The browser keeps it in memory until it is saved. */
+export async function download(path: string, options: RequestOptions, filename: string) {
+  const url = URL.createObjectURL(await (await send(path, options)).blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 /** A successful response whose body is read while it arrives. */
 export const openStream = (path: string, options: RequestOptions) => send(path, options);
 async function send(path: string, options: RequestOptions): Promise<Response> {
@@ -100,6 +109,8 @@ export const api = {
   processVideo: (id: string) =>
     request<IndexingJob>(`/api/videos/${id}/process`, { method: "POST" }),
   retryJob: (id: string) => request<IndexingJob>(`/api/jobs/${id}/retry`, { method: "POST" }),
+  resolveJobConfiguration: (id: string) =>
+    request<IndexingJob>(`/api/jobs/${id}/configuration`, { method: "POST" }),
   retentionPolicy: (signal?: AbortSignal) => request<RetentionPolicy>("/api/retention", { signal }),
   retentionPreview: (days: number, page: number) =>
     request<RetentionPreview>(`/api/retention/preview?retention_days=${days}&page=${page}`),

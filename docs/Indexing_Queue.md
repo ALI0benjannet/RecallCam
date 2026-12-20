@@ -6,10 +6,11 @@ An administrator selects **Process** in the recording library or on a recording'
 
 ## API
 
-All four [routes](../backend/src/recallcam_backend/routes/jobs.py) require `jobs:manage`. The API checks a JWT and the user's current role. The [read models](../shared/src/recallcam_shared/contracts/indexing_jobs.py) expose recording metadata and a short-lived thumbnail link without storage credentials or private object keys.
+All five [routes](../backend/src/recallcam_backend/routes/jobs.py) require `jobs:manage`. The API checks a JWT and the user's current role. The [read models](../shared/src/recallcam_shared/contracts/indexing_jobs.py) expose recording metadata and a short-lived thumbnail link without storage credentials or private object keys.
 
 | Method and route | Behavior |
 | --- | --- |
+| `POST /api/jobs/{job_id}/configuration` | Explicitly resolve incomplete settings for an unstarted waiting job; preserve geometry and FIFO order. See [configuration policy](Processing_Configuration.md). |
 | `POST /api/videos/{video_id}/process` | Return HTTP 202 with the newly registered job or the existing active job for that video. |
 | `GET /api/jobs` | Paginate with `page`, `page_size` and optional `status`. Includes indexing consumer status. Running jobs come first, then waiting jobs in enqueue order, then recent terminal jobs. |
 | `GET /api/jobs/{job_id}` | Read one job, including current stage progress when available. |
@@ -34,3 +35,7 @@ For the integration suite use a disposable, empty PostgreSQL database and a disp
 On 17 December 2026 the migration upgraded, rolled back one revision and upgraded again on temporary PostgreSQL 16.2. Alembic found no schema drift. The [API checks](../tests/test_indexing_api.py) use synthetic users and recording metadata with mocked object storage. [Dispatch checks](../tests/test_indexing_outbox.py) cover retries, duplicate delivery, cleanup and a Redis 8.10.2 round trip. Live inference, indexing execution and real footage were outside these checks.
 
 The Next.js typecheck and production build passed. A headless Chrome check using synthetic API responses covered the administrator's Process action, the queue link, automatic refresh, waiting position, mobile viewport width and denial of direct queue access for an operator. The full Compose stack and SILO were not started.
+
+## Processing settings
+
+The queue shows `configuration_ready`, human-readable `configuration_pending` reasons and `configuration_profile`. Administrators can resolve an incomplete unstarted waiting job through **Resolve settings**, with a confirmation toast from the API result. Raw configuration, endpoints and credentials are not exposed. This is independent of the consumer and publication gates; a configured job may still be waiting for stages.

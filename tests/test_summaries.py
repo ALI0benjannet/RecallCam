@@ -13,14 +13,16 @@ from test_indexing_worker import Queue, enqueue
 from recallcam_shared.contracts.captions import Caption
 from recallcam_shared.contracts.enums import SummaryLevel
 from recallcam_shared.contracts.jobs import JobContext, StageName
-from recallcam_shared.contracts.perception import Event, Track
+from recallcam_shared.contracts.perception import CameraConfiguration, Event, Track
 from recallcam_shared.contracts.preparation import Chunk
-from recallcam_shared.contracts.processing_config import ModelSettings
+from recallcam_shared.contracts.processing_config import ModelSettings, ProcessingConfig
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.contracts.summaries import Summary
 from recallcam_shared.database.models import IndexingJob, JobStage, SummaryRecord, Video
 from recallcam_shared.database.summaries import load_summaries
 from recallcam_shared.inference.llm import LLMError, LLMErrorCode, LLMReply
+from recallcam_shared.processing_profiles import capture_configuration
+from recallcam_shared.settings import Settings
 from recallcam_worker.checkpoints import DurableCheckpoints
 from recallcam_worker.claims import claim_next
 from recallcam_worker.indexing_outbox import reconcile_indexing
@@ -374,7 +376,15 @@ def test_stage_resumes_after_a_failure_and_deletion_removes_summaries(database):
         job = session.get(IndexingJob, job_id)
         snapshot = json.loads(json.dumps(job.config_snapshot))
         snapshot["processing_config"]["llm_model"] = SETTINGS.model_dump(exclude_none=True)
-        job.config_snapshot = snapshot
+        job.config_revision, job.config_snapshot = capture_configuration(
+            Settings(
+                _env_file=None,
+                vlm_model_id=snapshot["processing_config"]["vlm_model"]["model_id"],
+                llm_model_id=SETTINGS.model_id,
+            ),
+            CameraConfiguration.model_validate(snapshot["camera_configuration"]),
+            ProcessingConfig.model_validate(snapshot["processing_config"]),
+        )
     client = Queue()
     reconcile_indexing(database, client)
     claim = claim_next(database, client, "one", enabled=True)

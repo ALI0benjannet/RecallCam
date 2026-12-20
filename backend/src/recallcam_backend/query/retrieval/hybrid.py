@@ -88,14 +88,18 @@ class EventRetriever:
     retriever: Retriever = Retriever.SQL_EVENTS
 
     def search(self, query: EventQuery, scope: SearchScope, limit: int) -> list[RetrievalHit]:
-        matches = [m for m in self.store.find(query, scope, limit) if scope.allows(m.payload)]
+        matches = [m for m in self.store.find(query, scope, limit) if m.allowed(scope)]
         return [
-            RetrievalHit.from_payload(
-                match.payload,
-                self.retriever,
-                rank,
-                match.confidence,
+            RetrievalHit(
+                retriever=self.retriever,
+                rank=rank,
+                score=match.confidence,
+                video_id=match.video_id,
+                camera_id=match.camera_id,
+                index_revision_id=match.index_revision_id,
+                chunk_ids=list(match.chunk_ids),
                 event_ids=list(match.event_ids),
+                **match.window.model_dump(),
             )
             for rank, match in enumerate(matches, start=1)
         ]

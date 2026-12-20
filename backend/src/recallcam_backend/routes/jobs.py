@@ -16,6 +16,7 @@ from recallcam_backend.services.indexing_jobs import (
     read_job,
     read_jobs,
     request_processing,
+    resolve_configuration,
     retry_processing,
 )
 from recallcam_shared.contracts.access import Permission
@@ -43,6 +44,15 @@ def read_consumer(settings) -> ConsumerStatus:
 
 
 router = APIRouter(tags=["processing"])
+
+
+@router.post("/jobs/{job_id}/configuration", response_model=JobRead)
+@require_permission(Permission.JOBS_MANAGE)
+def resolve_job_configuration(
+    job_id: UUID, request: Request, current: CurrentUser, session: DatabaseSession
+) -> JobRead:
+    job = resolve_configuration(session, job_id, current, request.app.state.settings)
+    return read_job(session, job.job_id, request.app.state.settings)
 
 
 @router.post("/videos/{video_id}/process", status_code=202, response_model=JobRead)

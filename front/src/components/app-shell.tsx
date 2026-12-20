@@ -4,9 +4,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
+  Activity,
   ChevronRight,
   FileClock,
   FileVideo,
+  History,
   LayoutDashboard,
   ListOrdered,
   LogOut,
@@ -31,6 +33,7 @@ const links = [
   { href: "/cameras", label: "Cameras", icon: Camera, group: "Workspace" },
   { href: "/library", label: "Recording library", icon: FileVideo, group: "Workspace" },
   { href: "/chat", label: "Investigate", icon: MessageSquare, group: "Workspace" },
+  { href: "/history", label: "Question history", icon: History, group: "Workspace" },
   {
     href: "/upload",
     label: "Upload recordings",
@@ -43,6 +46,13 @@ const links = [
     label: "Processing queue",
     icon: ListOrdered,
     permission: "jobs:manage",
+    group: "Management",
+  },
+  {
+    href: "/system-health",
+    label: "System health",
+    icon: Activity,
+    permission: "models:manage",
     group: "Management",
   },
   {
