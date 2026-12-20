@@ -1,0 +1,29 @@
+{
+  "camera_day_id": "citic-dev-hallwide",
+  "camera": "citic-hallwide",
+  "viewpoint": "Entrance hall, wide view from above the glass doors",
+  "dataset": "citic-mtmc",
+  "timezone": "Europe/Madrid",
+  "start": "2021-10-06T22:00:00",
+  "clips": [
+    {
+      "source_id": "capture1-HallWide",
+      "t_out": 172.72
+    },
+    {
+      "source_id": "capture2-HallWide",
+      "t_out": 197.64
+    },
+    {
+      "source_id": "capture3-HallWide",
+      "t_out": 163.76
+    }
+  ],
+  "output": {
+    "frame_rate": 25,
+    "width": 1280,
+    "height": 720,
+    "crf": 20
+  },
+  "notes": "Development camera-day (under 2 h, --allow-short): CITIC-MTMC captures 1-3 back to back, trimmed to the frames shared by all five cameras so the five camera-days stay synchronized. Does not count toward the SurvQA footage target."
+}

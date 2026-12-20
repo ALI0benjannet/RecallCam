@@ -137,4 +137,6 @@ SurvQA labels do not depend on how an answer is shown. With the [agreed SDK and 
 
 18 December 2026. Merged with `main`: a camera-day written by the P05 tools loads in the SurvQA format (`tests/test_survqa.py`).
 
+20 December 2026. Pilot started on four [CITIC-MTMC development camera-days](CITIC_Development_Footage.md) (8 min 54 s each, outside the footage target): Ali's 10 questions pass `check` and wait for `assign`.
+
 Next: the first camera-day from P05 (Gheith Mahmoud), then a pilot of about ten questions per person to test this guide. Scoring the system's answers belongs to R17: see [Answer evaluation](Answer_Evaluation.md). For R16, retrieval cases must also compare the camera: `RetrievalCase.relevant_windows` holds only times, so a clip from another camera at the same time would count as right (Boutheina).

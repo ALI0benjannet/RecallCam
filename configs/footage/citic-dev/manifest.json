@@ -1,0 +1,181 @@
+{
+  "manifest_version": "1.0",
+  "datasets": [
+    {
+      "dataset": "citic-mtmc",
+      "name": "CITIC-MTMC",
+      "url": "https://doi.org/10.5281/zenodo.17512043",
+      "licence": "CC BY-NC-SA 4.0",
+      "terms": "Non-commercial, with attribution. Shared adaptations keep the same licence.",
+      "redistribution_allowed": true,
+      "checked_on": "2026-12-17 (docs/SurvQA.md on feat/r15-survqa)"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "capture1-HallWide",
+      "dataset": "citic-mtmc",
+      "path": "capture1/HallWide.mp4",
+      "sha256": "94cb407b95388fe63db473db00ec4bb56c95b8320add3b96e8a5f965bc1cd2c4",
+      "duration_seconds": 172.72,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture1-HallSeg",
+      "dataset": "citic-mtmc",
+      "path": "capture1/HallSeg.mp4",
+      "sha256": "ffd7b5c9ebd401bb8426905592bfdb2ce6439e0abb013899a1c46f399054ce95",
+      "duration_seconds": 172.72,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture1-PC",
+      "dataset": "citic-mtmc",
+      "path": "capture1/PC.mp4",
+      "sha256": "c7a156d2410259d9dfb553e5b48542fd17eaa01f0d4d7cbef31987dd4864a9a5",
+      "duration_seconds": 172.72,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture1-PF",
+      "dataset": "citic-mtmc",
+      "path": "capture1/PF.mp4",
+      "sha256": "38855f51437d86da9abf1f4519dd28adcd9bf049a03393860c637f8bbfedd2c4",
+      "duration_seconds": 172.72,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture1-Showroom",
+      "dataset": "citic-mtmc",
+      "path": "capture1/Showroom.mp4",
+      "sha256": "42ef559a0a53dd8129632b13c13b9fe5c4d3ca6cfbfd702f2c8f8e373073e665",
+      "duration_seconds": 172.72,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture2-HallWide",
+      "dataset": "citic-mtmc",
+      "path": "capture2/HallWide.mp4",
+      "sha256": "03594e6013de41be1413ecd467c8d936a7b80a8ef16d40f746745b5aa030d796",
+      "duration_seconds": 197.64,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture2-HallSeg",
+      "dataset": "citic-mtmc",
+      "path": "capture2/HallSeg.mp4",
+      "sha256": "175b38802856325a8a2d824d5d28027f095ada3fbdd4991d4f5b14d0848868dd",
+      "duration_seconds": 197.64,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture2-PC",
+      "dataset": "citic-mtmc",
+      "path": "capture2/PC.mp4",
+      "sha256": "ccefc2d43d62baf1dee436b3fe8100e7590c5d28053547fe091eb00bc55a3594",
+      "duration_seconds": 197.64,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture2-PF",
+      "dataset": "citic-mtmc",
+      "path": "capture2/PF.mp4",
+      "sha256": "284d3645a18697b1c59bc4d80966df18cf1a7cd24b8603f3ba31336e5165b8a5",
+      "duration_seconds": 197.64,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture2-Showroom",
+      "dataset": "citic-mtmc",
+      "path": "capture2/Showroom.mp4",
+      "sha256": "b3a87b0332f303383434ba5e7413a564a0a15454d30f333522ae055b72cbf674",
+      "duration_seconds": 197.64,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture3-HallWide",
+      "dataset": "citic-mtmc",
+      "path": "capture3/HallWide.mp4",
+      "sha256": "c9a70b0c72199f4c5d1816904e5522f58c43669d22633fa35bc861c80358717d",
+      "duration_seconds": 163.76,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture3-HallSeg",
+      "dataset": "citic-mtmc",
+      "path": "capture3/HallSeg.mp4",
+      "sha256": "9bed29beb83c4a8288f14b836c34109f44c5212f5adfc2bcb1a4c8f10d9c9572",
+      "duration_seconds": 163.76,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture3-PC",
+      "dataset": "citic-mtmc",
+      "path": "capture3/PC.mp4",
+      "sha256": "fea75070b26147b602449b1e009f3544eccdb4861208ad0584a4b995f5c74ecc",
+      "duration_seconds": 163.76,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture3-PF",
+      "dataset": "citic-mtmc",
+      "path": "capture3/PF.mp4",
+      "sha256": "22f6d06141ace9698e0141b96c80da88832da9e685320240ac2e668da49cdff1",
+      "duration_seconds": 163.76,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    },
+    {
+      "source_id": "capture3-Showroom",
+      "dataset": "citic-mtmc",
+      "path": "capture3/Showroom.mp4",
+      "sha256": "4f009620c60fb673aa9a311ee519778870f54077f7e8ddd785fc7f133e402491",
+      "duration_seconds": 163.76,
+      "scene": "citic-indoor",
+      "annotations": [
+        "citic-floor-positions"
+      ]
+    }
+  ]
+}
