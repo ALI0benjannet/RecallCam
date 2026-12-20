@@ -12,6 +12,7 @@ from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY, WORKER_HEARTBEAT
 from recallcam_worker.checkpoints import DurableCheckpoints, Publisher
 from recallcam_worker.claims import LEASE, Claim, LostClaim, claim_next, renew
 from recallcam_worker.indexing_outbox import INDEXING_QUEUE
+from recallcam_worker.metric_store import MetricStore
 from recallcam_worker.metrics import MeasuredCheckpoints, ProcessingMetrics
 from recallcam_worker.pipeline import STAGES, run_pipeline
 
@@ -39,7 +40,13 @@ def keep_lease(factory, claim: Claim, client, done: Event) -> None:
 
 
 def consume_once(
-    factory, client, identity: str, *, stages=STAGES, publish: Publisher | None = None
+    factory,
+    client,
+    identity: str,
+    *,
+    stages=STAGES,
+    publish: Publisher | None = None,
+    metrics_interval_seconds: float = 5,
 ) -> str:
     enabled = (
         publish is not None
@@ -57,7 +64,13 @@ def consume_once(
         target=keep_lease, args=(factory, claim, client, done), name="indexing-lease", daemon=True
     )
     heartbeat.start()
-    metrics = ProcessingMetrics(claim.context, claim.attempt, claim.settings)
+    metrics = ProcessingMetrics(
+        claim.context,
+        claim.attempt,
+        claim.settings,
+        sink=MetricStore(factory, claim),
+        write_interval_seconds=metrics_interval_seconds,
+    )
     state = "interrupted"
     try:
         try:
@@ -91,7 +104,14 @@ def run_indexing_consumer(factory, settings, stopped: Event, identity: str) -> N
     with redis_connection(settings) as client:
         while not stopped.is_set():
             try:
-                consume_once(factory, client, identity, stages=STAGES, publish=PUBLISH_REVISION)
+                consume_once(
+                    factory,
+                    client,
+                    identity,
+                    stages=STAGES,
+                    publish=PUBLISH_REVISION,
+                    metrics_interval_seconds=settings.processing_metrics_interval_seconds,
+                )
             except (RedisError, SQLAlchemyError, ValueError):
                 logging.warning("Indexing admission unavailable. Will retry.")
             stopped.wait(3)

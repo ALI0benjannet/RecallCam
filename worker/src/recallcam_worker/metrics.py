@@ -38,10 +38,14 @@ class ProcessingMetrics:
         clock=time.monotonic,
         cpu=time.process_time,
         rss=worker_rss_bytes,
+        sink=None,
+        write_interval_seconds=5,
     ):
         self.clock, self.cpu, self.rss = clock, cpu, rss
         self.start, self.cpu_start = clock(), cpu()
         self.stages = {}
+        self.sink, self.write_interval = sink, write_interval_seconds
+        self.last_write = float("-inf")
         self.data = {
             "metrics_version": 1,
             "report_id": str(uuid4()),
@@ -60,6 +64,16 @@ class ProcessingMetrics:
             "status": "running",
             "queue_wait_seconds": None,
         }
+        observe(self.persist, True)
+
+    def persist(self, force=False):
+        if self.sink is None:
+            return
+        now = self.clock()
+        if force or now - self.last_write >= self.write_interval:
+            # Throttle failed writes as well as successful ones.
+            self.last_write = now
+            self.sink(self.finish(self.data["status"]))
 
     def sample(self, item):
         try:
@@ -90,6 +104,7 @@ class ProcessingMetrics:
             "last_batch": getattr(getattr(writer, "checkpoint", None), "batch_index", -1),
         }
         self.sample(item)
+        observe(self.persist, True)
 
     def saved(self, stage, batch_index, processed, unit):
         state = self.stages[stage.value]
@@ -101,6 +116,7 @@ class ProcessingMetrics:
             if state["baseline"] is not None:
                 item["new_committed_units"] = processed - state["baseline"]
             self.sample(item)
+            observe(self.persist)
 
     def end(self, stage, status):
         if stage.value not in self.stages:
@@ -115,22 +131,40 @@ class ProcessingMetrics:
             units / elapsed if units is not None and elapsed > 0 else None
         )
         self.sample(item)
+        observe(self.persist, True)
 
     def skip(self, stage):
         self.stages[stage.value] = {"data": {"status": "skipped_completed"}}
 
     def finish(self, status):
+        stages = {}
+        for key, state in self.stages.items():
+            item = state["data"].copy()
+            if item["status"] == "running":
+                elapsed = max(0, self.clock() - state["start"])
+                units = item["new_committed_units"]
+                item.update(
+                    elapsed_seconds=elapsed,
+                    worker_cpu_seconds=max(0, self.cpu() - state["cpu"]),
+                    new_committed_units_per_second=(
+                        units / elapsed if units is not None and elapsed > 0 else None
+                    ),
+                )
+            stages[key] = item
         self.data.update(
             status=status,
             elapsed_seconds=max(0, self.clock() - self.start),
             worker_cpu_seconds=max(0, self.cpu() - self.cpu_start),
-            stages={key: value["data"].copy() for key, value in self.stages.items()},
+            stages=stages,
         )
         return self.data.copy()
 
     def emit(self, status):
         try:
-            logging.info("Processing metrics %s", json.dumps(self.finish(status), allow_nan=False))
+            document = self.finish(status)
+            if self.sink:
+                observe(self.sink, document)
+            logging.info("Processing metrics %s", json.dumps(document, allow_nan=False))
         except Exception:
             logging.warning("Processing metrics could not be reported.")
 

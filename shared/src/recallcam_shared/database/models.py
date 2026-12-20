@@ -395,6 +395,16 @@ class JobAttempt(VersionedRecord, TimestampedRecord, Base):
     last_error: Mapped[str | None] = mapped_column(String(300))
 
 
+class ProcessingMeasurement(TimestampedRecord, Base):
+    """One replaceable, validated measurement snapshot per indexing attempt."""
+
+    __tablename__ = "processing_measurements"
+    attempt_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("job_attempts.attempt_id", ondelete="CASCADE"), primary_key=True
+    )
+    report: Mapped[dict] = mapped_column(JSONB)
+
+
 class OutboxEvent(VersionedRecord, TimestampedRecord, Base):
     __tablename__ = "outbox_events"
     __table_args__ = (

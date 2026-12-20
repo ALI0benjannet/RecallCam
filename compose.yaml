@@ -69,6 +69,7 @@ x-python-service: &python-service
     EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-auto}
     INDEXING_CONCURRENCY: ${INDEXING_CONCURRENCY:-1}
     PROCESSING_CONFIG_PATH: ${PROCESSING_CONFIG_PATH:-}
+    PROCESSING_METRICS_INTERVAL_SECONDS: ${PROCESSING_METRICS_INTERVAL_SECONDS:-5}
     HF_HOME: /home/app/.cache/huggingface
   volumes:
     - ./backend/src:/app/backend/src
