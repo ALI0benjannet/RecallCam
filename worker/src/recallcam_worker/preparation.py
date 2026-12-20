@@ -111,6 +111,17 @@ def _check_settings(source: VideoSource, chunk: float, overlap: float, interval:
         )
 
 
+def _video_end(video_start: float, video_end: float | None, duration: float) -> float:
+    """Last instant with pictures: the stream's own end, never past the recording."""
+    if not 0 <= video_start < duration:
+        raise PreparationError("The video stream starts outside the recording duration.")
+    if video_end is None:
+        return duration
+    if not video_start < video_end:
+        raise PreparationError("The video stream ends before it starts.")
+    return min(video_end, duration)
+
+
 def _absolute(source: VideoSource, t: float) -> datetime:
     return source.recording_start + timedelta(seconds=t)
 
@@ -123,19 +134,23 @@ def plan_preparation(
     overlap_seconds: float,
     keyframe_interval: float,
     frames_per_batch: int,
+    video_end: float | None = None,
 ) -> PreparationPlan:
-    """Fixed-length provisional chunks with overlap and one candidate frame per interval."""
+    """Fixed-length provisional chunks with overlap and one candidate frame per interval.
+
+    Chunks span the recording; frames are planned only up to `video_end`, the end of the
+    video stream, when a longer audio track makes the container outlast the pictures.
+    """
     _check_settings(source, chunk_seconds, overlap_seconds, keyframe_interval)
     if frames_per_batch < 1:
         raise PreparationError("A preparation batch needs at least one frame.")
     duration, period = source.duration_seconds, 1 / source.frame_rate
-    if not 0 <= video_start < duration:
-        raise PreparationError("The video stream starts outside the recording duration.")
+    last = _video_end(video_start, video_end, duration)
 
     # A target needs a decodable frame in [target, target + one frame period).
     frames: list[PlannedFrame] = []
     grid_index = math.ceil(video_start / keyframe_interval - EPSILON)
-    while (target := grid_index * keyframe_interval) + period <= duration + EPSILON:
+    while (target := grid_index * keyframe_interval) + period <= last + EPSILON:
         frames.append(PlannedFrame(grid_index, target, frame_id(source, target)))
         grid_index += 1
     if not frames:
@@ -346,15 +361,19 @@ class CVFrame:
 
 
 def plan_cv_batches(
-    source: VideoSource, *, video_start: float, cv_fps: float, frames_per_batch: int
+    source: VideoSource,
+    *,
+    video_start: float,
+    cv_fps: float,
+    frames_per_batch: int,
+    video_end: float | None = None,
 ) -> tuple[CVBatch, ...]:
     if cv_fps <= 0:
         raise PreparationError("The CV sampling rate must be positive.")
     if frames_per_batch < 1:
         raise PreparationError("A CV batch needs at least one frame.")
-    duration, period = source.duration_seconds, 1 / source.frame_rate
-    if not 0 <= video_start < duration:
-        raise PreparationError("The video stream starts outside the recording duration.")
+    period = 1 / source.frame_rate
+    duration = _video_end(video_start, video_end, source.duration_seconds)
     batches, slot = [], math.ceil(video_start * cv_fps - EPSILON)
     while (start := slot / cv_fps) + period <= duration + EPSILON:
         end = min((slot + frames_per_batch) / cv_fps, duration)

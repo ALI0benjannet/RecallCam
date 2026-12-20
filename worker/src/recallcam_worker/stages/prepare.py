@@ -87,6 +87,7 @@ class PrepareStage:
             plan = plan_preparation(
                 describe_source(recording, info),
                 video_start=info.relative_video_start,
+                video_end=info.video_end,
                 chunk_seconds=config.chunk_duration_seconds,
                 overlap_seconds=config.chunk_overlap_seconds,
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
