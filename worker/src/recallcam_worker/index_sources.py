@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import Checkpoint, JobContext, StageName
 from recallcam_shared.database.captions import load_caption_outputs
-from recallcam_shared.database.models import JobStage
+from recallcam_shared.database.models import JobStage, Video
 from recallcam_shared.database.summaries import load_summaries
 from recallcam_shared.indexes.qdrant import QdrantIndex
 from recallcam_shared.settings import Settings
@@ -28,6 +28,8 @@ from recallcam_worker.caption_sources import (
 from recallcam_worker.captioning import CaptionInputError
 from recallcam_worker.fenced_index import FencedIndex, FencedStorage
 from recallcam_worker.pipeline import BatchWriter
+from recallcam_worker.revision_validation import RevisionRecords
+from recallcam_worker.stages.finalize import FinalizeStage
 from recallcam_worker.stages.text_embeddings import TextIndexStage
 from recallcam_worker.stages.visual_embeddings import VisualEmbeddingStage, parse_manifest
 from recallcam_worker.text_indexing import ChunkSources, IndexInputError, IndexInputs
@@ -230,6 +232,66 @@ def configured_text_stage(factory: sessionmaker, storage: CaptionStorage, settin
                 encoder,
                 FencedIndex(index, writer),
                 FencedStorage(storage, writer),
+            )(context, writer)
+        finally:
+            index.close()
+
+    return run
+
+
+@dataclass
+class StoredRevisionSource:
+    """P14 inputs: every committed output of the revision, read like P13 reads them."""
+
+    factory: sessionmaker
+    storage: CaptionStorage
+
+    def __call__(self, context: JobContext) -> RevisionRecords:
+        handoff = _handoff(self.factory, self.storage, context, IndexInputError)
+        visual = []
+        for document in committed_documents(
+            self.factory, self.storage, context, StageName.VISUAL_EMBEDDINGS
+        ):
+            try:
+                visual += parse_manifest(document)
+            except (KeyError, TypeError, ValueError):
+                raise IndexInputError("A visual embeddings manifest is invalid.") from None
+        for stage in (StageName.CAPTIONS, StageName.SUMMARIES):
+            committed_checkpoint(self.factory, context, stage)
+        manifests = committed_documents(
+            self.factory, self.storage, context, StageName.TEXT_EMBEDDINGS
+        )
+        with self.factory() as session:
+            video = session.get(Video, context.video_id)
+            if video is None:
+                raise IndexInputError("The recording is unavailable for validation.")
+            timezone = video.recording_timezone
+            outputs = load_caption_outputs(session, context.index_revision_id)
+            summaries = load_summaries(session, context.index_revision_id)
+        return RevisionRecords(
+            source=handoff.source,
+            timezone=timezone,
+            chunks=handoff.chunks,
+            selections=handoff.selections,
+            frames=handoff.frames,
+            tracks=handoff.tracks,
+            events=handoff.events,
+            visual=visual,
+            caption_outputs=outputs,
+            summaries=summaries,
+            index_manifests=manifests,
+        )
+
+
+def configured_finalize_stage(factory: sessionmaker, storage: CaptionStorage, settings: Settings):
+    """P14 run: validate against the configured Qdrant; P15 publishes on success."""
+
+    def run(context: JobContext, writer: BatchWriter):
+        effective = writer.execution_settings(settings)
+        index = QdrantIndex.from_settings(effective)
+        try:
+            return FinalizeStage(
+                StoredRevisionSource(factory, storage), index, FencedStorage(storage, writer)
             )(context, writer)
         finally:
             index.close()

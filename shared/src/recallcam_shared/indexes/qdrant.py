@@ -176,6 +176,8 @@ class QdrantIndex:
             self._call("PUT", f"/collections/{collection}/points?wait=true", json={"points": batch})
 
     def count(self, collection: str, revision_id: UUID) -> int:
+        if not self._exists(collection):
+            return 0
         body = {
             "exact": True,
             "filter": {
@@ -187,10 +189,22 @@ class QdrantIndex:
         ]
 
     def retrieve(self, collection: str, point_ids: Sequence[UUID]) -> dict[UUID, dict[str, Any]]:
-        """Stored payloads by point ID (with vectors), for P14 validation."""
-        body = {"ids": [str(p) for p in point_ids], "with_payload": True, "with_vector": True}
-        found = self._call("POST", f"/collections/{collection}/points", json=body)["result"]
-        return {UUID(item["id"]): item for item in found}
+        """Stored payloads and vectors by point ID, for P14 validation. Missing IDs are absent."""
+        found: dict[UUID, dict[str, Any]] = {}
+        if not point_ids or not self._exists(collection):
+            return found
+        ids = [str(p) for p in point_ids]
+        for start in range(0, len(ids), UPSERT_BATCH):
+            body = {
+                "ids": ids[start : start + UPSERT_BATCH],
+                "with_payload": True,
+                "with_vector": True,
+            }
+            for item in self._call("POST", f"/collections/{collection}/points", json=body)[
+                "result"
+            ]:
+                found[UUID(item["id"])] = item
+        return found
 
     def delete(self, collection: str, *, video_id: UUID, revision_id: UUID | None = None) -> None:
         """Remove a recording's points, or only one of its revisions."""

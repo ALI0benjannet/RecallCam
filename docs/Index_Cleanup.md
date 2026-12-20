@@ -2,7 +2,8 @@
 
 This extends [publication](Index_Publication.md), [P13](Text_Indexes.md) and the
 shared deletion path for the specification's P6 requirement. Live publication stays
-disabled pending Gheith Mahmoud's P14 validator and full pipeline integration.
+disabled pending full pipeline integration. Gheith Mahmoud’s P14 validator is now
+available on main; the summary clock must be agreed with Ons before live activation.
 
 ## Inventory and producer fencing
 
@@ -87,3 +88,5 @@ throwaway points; PostgreSQL lock contention used a disposable isolated schema.
 Environment key parity and changed documentation links passed. The small frontend
 response/copy change was typechecked/built; no authenticated deletion browser
 walkthrough, real footage indexing, native model inference or live publication was run.
+
+The pre-P14 gate result above applies to the original cleanup change. P14 was merged into the feature branch afterward; the integrated gate is pending until its result is recorded. Configured finalization also uses the upload fence and closes its Qdrant client.
