@@ -372,3 +372,50 @@ def test_survqa_end_is_whole_seconds_of_the_local_clock():
     assert (
         survqa_entry(plan)["end"] == (datetime(2026, 3, 2, 8) + timedelta(seconds=7200)).isoformat()
     )
+
+
+def scan_into(tmp_path, root, *options):
+    path = tmp_path / "manifest.json"
+    path.write_text(FootageManifest(datasets=[TERMS]).model_dump_json(), encoding="utf-8")
+    command = ["--manifest", str(path), "scan", "--dataset", "ucf-crime",
+               "--footage-root", str(root), *options]  # fmt: skip
+    return main(command), path
+
+
+@needs_ffmpeg
+def test_scan_refuses_two_files_with_the_same_name(tmp_path, capsys):
+    root = tmp_path / "footage"
+    colour_clip(root / "capture1/HallWide.mp4", "red", rate="25", size="160x90", seconds=2)
+    colour_clip(root / "capture2/HallWide.mp4", "blue", rate="25", size="160x90", seconds=2)
+    code, path = scan_into(tmp_path, root)
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "duplicate source ID HallWide: capture1/HallWide.mp4, capture2/HallWide.mp4" in out
+    assert "--name-from path" in out
+    assert FootageManifest.model_validate_json(path.read_text(encoding="utf-8")).sources == []
+
+
+@needs_ffmpeg
+def test_scan_can_name_sources_from_their_folders(tmp_path):
+    root = tmp_path / "footage"
+    for capture, colour in (("capture1", "red"), ("capture2", "blue")):
+        colour_clip(root / capture / "HallWide.mp4", colour, rate="25", size="160x90", seconds=2)
+    colour_clip(root / "PC.mp4", "green", rate="25", size="160x90", seconds=2)
+    code, path = scan_into(tmp_path, root, "--name-from", "path")
+    assert code == 0
+    data = FootageManifest.model_validate_json(path.read_text(encoding="utf-8"))
+    assert [(s.source_id, s.path) for s in data.sources] == [
+        ("PC", "PC.mp4"),
+        ("capture1-HallWide", "capture1/HallWide.mp4"),
+        ("capture2-HallWide", "capture2/HallWide.mp4"),
+    ]
+    assert data.sources[1].sha256 != data.sources[2].sha256
+
+
+@needs_ffmpeg
+def test_scan_reports_a_name_that_is_not_a_valid_source_id(tmp_path, capsys):
+    root = tmp_path / "footage"
+    colour_clip(root / "bad name.mp4", "red", rate="25", size="160x90", seconds=2)
+    code, path = scan_into(tmp_path, root)
+    assert code == 1
+    assert "unusable name: bad name.mp4" in capsys.readouterr().out

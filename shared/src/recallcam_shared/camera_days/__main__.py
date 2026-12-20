@@ -1,6 +1,7 @@
 """P05 camera-day tooling.
 
     python -m recallcam_shared.camera_days scan  --dataset ucf-crime --footage-root DIR [--uca F]
+                                                 [--name-from stem|path]
     python -m recallcam_shared.camera_days check [--specs DIR]
     python -m recallcam_shared.camera_days build --spec FILE --footage-root DIR --output DIR
 
@@ -47,6 +48,14 @@ def load_spec(path: Path) -> CameraDaySpec:
     return CameraDaySpec.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def source_name(relative: Path, name_from: str) -> str:
+    """`stem`: the dataset clip name (UCF-Crime). `path`: the relative path without its
+    suffix, folders joined by `-`, for datasets that reuse file names across folders."""
+    if name_from == "stem":
+        return relative.stem
+    return "-".join([*relative.parent.parts, relative.stem])
+
+
 def scan(args) -> int:
     manifest = load_manifest(args.manifest)
     if args.dataset not in {d.dataset for d in manifest.datasets}:
@@ -55,6 +64,7 @@ def scan(args) -> int:
     uca = set(json.loads(args.uca.read_text(encoding="utf-8"))) if args.uca else set()
     settings, root = Settings(), args.footage_root.resolve()
     found = {s.source_id: s for s in manifest.sources}
+    scanned: dict[str, list[str]] = {}
     added = failed = 0
     for path in sorted(root.glob(args.pattern)):
         if not path.is_file():
@@ -65,16 +75,30 @@ def scan(args) -> int:
             failed += 1
             print(f"unreadable: {path.relative_to(root).as_posix()}")
             continue
-        source = FootageSource(
-            source_id=path.stem,
-            dataset=args.dataset,
-            path=path.relative_to(root).as_posix(),
-            sha256=sha256_file(path),
-            duration_seconds=round(duration, 3),
-            annotations=["uca"] if path.stem in uca else [],
-        )
+        relative = path.relative_to(root)
+        source_id = source_name(relative, args.name_from)
+        scanned.setdefault(source_id, []).append(relative.as_posix())
+        try:
+            source = FootageSource(
+                source_id=source_id,
+                dataset=args.dataset,
+                path=relative.as_posix(),
+                sha256=sha256_file(path),
+                duration_seconds=round(duration, 3),
+                annotations=["uca"] if path.stem in uca else [],
+            )
+        except ValidationError:
+            failed += 1
+            print(f"unusable name: {relative.as_posix()} gives source ID {source_id!r}")
+            continue
         added += source.source_id not in found
         found[source.source_id] = source
+    duplicates = {k: v for k, v in scanned.items() if len(v) > 1}
+    if duplicates:
+        for source_id, paths in sorted(duplicates.items()):
+            print(f"duplicate source ID {source_id}: {', '.join(paths)}")
+        print("Nothing recorded. Rerun with --name-from path to name sources by folder.")
+        return 2
     save_manifest(manifest.model_copy(update={"sources": list(found.values())}), args.manifest)
     print(f"{len(found)} sources recorded ({added} new, {failed} unreadable).")
     return 1 if failed else 0
@@ -135,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--footage-root", type=Path, required=True)
     p.add_argument("--pattern", default="**/*.mp4")
     p.add_argument("--uca", type=Path, help="UCA JSON; marks annotated sources")
+    p.add_argument(
+        "--name-from",
+        choices=("stem", "path"),
+        default="stem",
+        help="source ID from the file name (default) or from its folders and name",
+    )
     p.set_defaults(run=scan)
     p = commands.add_parser("check", help="validate the manifest and camera-day specs")
     p.add_argument("--specs", type=Path, default=DEFAULT_SPECS)
