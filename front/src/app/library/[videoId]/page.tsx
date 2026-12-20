@@ -302,7 +302,7 @@ export default function RecordingPage() {
     try {
       const result = await api.deleteVideo(video.video_id);
       if (result?.status === "pending") {
-        toast.info("Deletion requested. The worker is removing search indexes and stored files.");
+        toast.info("Deletion requested. Waiting for worker cleanup to finish.");
       } else {
         toast.success("Recording and stored files deleted.");
       }
@@ -481,7 +481,7 @@ export default function RecordingPage() {
                 </h3>
                 <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">
                   {video.upload_state === "deleting"
-                    ? "Deletion is pending. Files and search results stay hidden while the worker finishes cleanup. Temporary failures are retried automatically."
+                    ? "Deletion is pending. Files and search results stay hidden until cleanup finishes. Temporary failures are retried automatically."
                     : video.last_error ||
                       "The recording is registered, but its video bytes have not finished saving."}
                 </p>

@@ -38,7 +38,7 @@ Use `FencedStorage(storage, writer)` for every production stage’s uploads. P03
 deletion. P13 additionally registers destinations and uses `FencedIndex`; see
 [cleanup and the remaining factory handoffs](Index_Cleanup.md).
 
-[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback once live P14 validation and external index cleanup are implemented. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
+[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback when the available P14/cleanup components, remaining factory fences and source-clock settings are integrated and accepted. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
 
 ## P17 measurement observer
 

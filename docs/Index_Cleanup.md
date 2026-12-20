@@ -22,7 +22,7 @@ an in-flight upsert; late producers cannot recreate points after it commits.
 Malformed existence responses or unconfirmed deletion completion fail closed.
 
 `FencedStorage` protects uploads through `writer.artifact_write()`. The configured
-P10/P11/P13 factories use it. **P06/P08/P12 factories must also receive this wrapper
+P10/P11/P13/P14 factories use it. **P06/P08/P12 factories must also receive this wrapper
 when registered.** Direct unfenced component calls are test/development boundaries.
 The global stage registry and publisher remain unbound. P01 contracts are unchanged.
 
@@ -89,4 +89,4 @@ Environment key parity and changed documentation links passed. The small fronten
 response/copy change was typechecked/built; no authenticated deletion browser
 walkthrough, real footage indexing, native model inference or live publication was run.
 
-The pre-P14 gate result above applies to the original cleanup change. P14 was merged into the feature branch afterward; the integrated gate is pending until its result is recorded. Configured finalization also uses the upload fence and closes its Qdrant client.
+After integrating P14 main `67d0c3d`, the complete gate passed again: **1,152 passed, two skipped**, including the P14 validation/publication regressions, all 37 contracts, migration/schema checks, frontend typecheck/build and disposable cleanup. Configured finalization uses the upload fence and closes its Qdrant client. These are component/synthetic publication checks, not activation of the application pipeline.
