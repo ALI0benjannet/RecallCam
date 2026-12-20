@@ -1,5 +1,12 @@
-"""Temporal grounding: shared metrics (R06/R07/R16) and the R07 trained-model adapter."""
+"""Temporal grounding: shared metrics (R06/R07/R16), the R06 baseline and the R07 adapter."""
 
+from recallcam_backend.query.grounding.baseline import (
+    BaselineGrounder,
+    BaselineParams,
+    FrameSample,
+    FrameSamples,
+    GroundingInputError,
+)
 from recallcam_backend.query.grounding.metrics import (
     GroundingExample,
     Prediction,
@@ -15,7 +22,12 @@ from recallcam_backend.query.grounding.trained import (
 )
 
 __all__ = [
+    "BaselineGrounder",
+    "BaselineParams",
+    "FrameSample",
+    "FrameSamples",
     "GroundingExample",
+    "GroundingInputError",
     "GroundingRequest",
     "MomentPrediction",
     "MomentPredictor",

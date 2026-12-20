@@ -73,6 +73,12 @@ class SigLIPEncoder:
         )
         self._model = auto_model.from_pretrained(settings.model_id, **options)
         self._model.to(self.device).eval()
+        # SigLIP's trained sigmoid head: P(match) = sigmoid(logit_scale * cos + logit_bias).
+        scale, bias = getattr(self._model, "logit_scale", None), getattr(
+            self._model, "logit_bias", None
+        )
+        self.logit_scale = float(scale.exp().item()) if scale is not None else None
+        self.logit_bias = float(bias.item()) if bias is not None else None
 
     def encode_images(self, images: Sequence[Path]) -> list[list[float]]:
         if not images:
