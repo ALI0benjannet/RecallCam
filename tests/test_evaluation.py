@@ -96,8 +96,11 @@ def test_planner_scoring():
     summary, results = evaluate_planner(QueryPlanner(llm, max_attempts=1), chosen, setup)
     assert results[0].exact
     assert results[1].fields["cameras"] is False and sum(results[1].fields.values()) == 5
+    assert results[1].actual["cameras"] == ["parking"]  # failures show what the planner said
+    assert results[1].actual["time_expression"] == "this morning"
     assert results[2].error and not results[2].exact
     assert results[3].exact  # sensitive question refused before the LLM
+    assert results[3].actual["rejection"] == "SENSITIVE_ATTRIBUTE"
     assert summary["cases"] == 4 and summary["errors"] == 1
     assert summary["rejection_accuracy"] == 100.0
     assert summary["plan_accuracy"] == 50.0

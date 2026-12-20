@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
                     "id": r.case_id,
                     "wrong": [k for k, ok in r.fields.items() if not ok],
                     "error": r.error,
+                    "actual": r.actual,
                 }
                 for r in results
                 if not r.exact

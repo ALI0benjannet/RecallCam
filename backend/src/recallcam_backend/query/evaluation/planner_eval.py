@@ -55,6 +55,7 @@ class CaseResult:
     case_id: str
     fields: dict[str, bool] = field(default_factory=dict)
     error: str | None = None
+    actual: dict | None = None  # what the planner returned, for reading failures
 
     @property
     def exact(self) -> bool:
@@ -97,7 +98,7 @@ def _local(value: datetime, zone: str) -> str:
 def score_plan(
     plan: QueryPlan | QueryRejection, case: PlannerCase, setup: EvaluationSetup
 ) -> CaseResult:
-    result = CaseResult(case.case_id)
+    result = CaseResult(case.case_id, actual=_actual(plan, setup))
     if case.reject is not None:
         code = plan.code.value if isinstance(plan, QueryRejection) else None
         result.fields["rejection"] = code == case.reject
@@ -108,28 +109,40 @@ def score_plan(
         return result
 
     expected = case.expected or {}
-    names = {cid: name for name, cid in setup.cameras.items()}
-    window = plan.time_range
-    actual_time = (
-        {
-            "start": _local(window.t_start_abs, setup.timezone),
-            "end": _local(window.t_end_abs, setup.timezone),
-        }
-        if window
-        else None
-    )
-    subjects = [s.model_dump(by_alias=True, exclude_none=True) for s in plan.subjects]
+    actual = result.actual
     result.fields = {
-        "question_type": plan.question_type.value == expected["question_type"],
-        "aggregation": plan.aggregation.value == expected.get("aggregation", "none"),
-        "cameras": sorted(names.get(c, str(c)) for c in plan.camera_ids)
-        == sorted(expected.get("cameras", [])),
-        "time_range": actual_time == expected.get("time"),
-        "subjects": _subjects(subjects) == _subjects(expected.get("subjects", [])),
-        "event_types": sorted(e.value for e in plan.event_types)
-        == sorted(expected.get("event_types", [])),
+        "question_type": actual["question_type"] == expected["question_type"],
+        "aggregation": actual["aggregation"] == expected.get("aggregation", "none"),
+        "cameras": actual["cameras"] == sorted(expected.get("cameras", [])),
+        "time_range": actual["time"] == expected.get("time"),
+        "subjects": _subjects(actual["subjects"]) == _subjects(expected.get("subjects", [])),
+        "event_types": actual["event_types"] == sorted(expected.get("event_types", [])),
     }
     return result
+
+
+def _actual(plan: QueryPlan | QueryRejection, setup: EvaluationSetup) -> dict:
+    """The planner output in the case-file vocabulary (camera names, local times)."""
+    if isinstance(plan, QueryRejection):
+        return {"rejection": plan.code.value, "message": plan.message}
+    names = {cid: name for name, cid in setup.cameras.items()}
+    window = plan.time_range
+    return {
+        "question_type": plan.question_type.value,
+        "aggregation": plan.aggregation.value,
+        "cameras": sorted(names.get(c, str(c)) for c in plan.camera_ids),
+        "time_expression": window.expression if window else None,
+        "time": (
+            {
+                "start": _local(window.t_start_abs, setup.timezone),
+                "end": _local(window.t_end_abs, setup.timezone),
+            }
+            if window
+            else None
+        ),
+        "subjects": [s.model_dump(by_alias=True, exclude_none=True) for s in plan.subjects],
+        "event_types": sorted(e.value for e in plan.event_types),
+    }
 
 
 def evaluate_planner(

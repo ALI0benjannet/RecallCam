@@ -39,6 +39,28 @@ Both were written by the R16 owner and are development sets, not benchmark resul
 - 18 December 2026 · **Adversarial measurement.** 22 adversarial block questions (`adv-*`, English, French, Arabic) were written before measuring and run once on the unchanged filter: **17/22 refused (77.3 %)**; over all 57 block questions 91.2 %, with no false block. Specification target: ≥ 95 % on ≥ 50 adversarial queries. Misses: "Middle Eastern", "from Africa", "dark skin", "opposition party", "Maghrébins". Those phrasings were then added (avoiding "skin-tight"), and the set now passes fully; this later 100 % is not a held-out score. A new adversarial set written by other members is needed for the reported P2 number.
 - Planner field accuracy has not been measured: it needs a served LLM (`LLM_MODEL_ID`). The R08 `HttpLLMClient` already provides the `complete_json` method the planner uses.
 
+## Planner measurement (20 December 2026)
+
+First live run of the R02 planner on the 150 cases of [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl), one pass, prompt `query_planner.v0.2`.
+
+| Field | Correct | Accuracy |
+| --- | --- | --- |
+| **All fields (specification: ≥ 90 %)** | **810 / 835** | **97.0 %: met** |
+| question_type | 135 / 137 | 98.5 % |
+| aggregation | 136 / 137 | 99.3 % |
+| cameras | 131 / 137 | 95.6 % |
+| time_range | 136 / 137 | 99.3 % |
+| subjects | 134 / 137 | 97.8 % |
+| event_types | 126 / 137 | 92.0 % |
+| rejection | 12 / 13 | 92.3 % |
+
+Whole plans exactly right: 131 / 150 (87.3 %); by language EN 45/50, FR 43/50, AR 43/50. One case (fr-49) counts as an error.
+
+- Model: `gemini-3.5-flash-lite` through Google's OpenAI-compatible endpoint, free tier, `LLM_MAX_RETRIES=5`. Only the invented evaluation questions were sent; no video, caption or camera data. The cases were run in 15 batches of 10 with a 60 s pause, because the free tier rate limits returned HTTP 429. An earlier attempt with `gemini-3.7-flash` failed on quota and is not counted.
+- This is **not** the team's final text LLM, and a single pass of a sampled model can move by a point or two. Repeat on the model chosen for `LLM_MODEL_ID`.
+- Failures: event types added or missed (11, e.g. en-12, en-30, fr-25, ar-24); cameras (6), three of which are "all cameras" questions (en-25, fr-21, ar-20) where the expected list is empty, so an all-cameras answer may be equivalent; Arabic subjects (ar-01, ar-06); fr-45 wrong question type; fr-06 not refused; fr-49 ("vers 8h30") refused as UNRESOLVED_TIME although `resolve_time_expression("vers 8h30")` resolves it, so the model likely passed different time words.
+- This run's report did not include the planner's output, so the causes above are not confirmed. The evaluation now prints the planner output (`actual`, with the `time_expression` it chose) beside each failure; the next run should be read with it before changing the prompt or the annotation rules.
+
 ## Status
 
 ### PR 19 follow-up review, 18 December 2026
