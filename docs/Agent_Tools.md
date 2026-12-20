@@ -2,10 +2,12 @@
 
 Owner: Ons (R09). Code: [`query/tools/toolkit.py`](../backend/src/recallcam_backend/query/tools/toolkit.py). Consumer: the [R08 loop](Answer_Agent.md). Create one `Toolkit` per question. A tool whose dependency is missing is not offered to the model.
 
-The [18 December SDK/streaming decision](Agent_Runtime_and_Streaming.md) requires
-adapting these tools to the OpenAI Agents SDK and exposing sanitized lifecycle events
-for chat activity cards. Preserve the rules below. SDK registration and lifecycle
-streaming are pending; this documentation change does not register live tools.
+Since 19 December 2026 each tool is given to the [OpenAI Agents SDK](Agent_Runtime_and_Streaming.md)
+as a `FunctionTool` with the same JSON schema, scope checks and time limit. Tools run
+one at a time. Each call sends a card to the chat: a public label (such as "Searching
+recordings"), `running`, then `completed` with the number of clips found, `failed` or
+`cancelled`. Arguments and results never leave the server. A tool name the model
+invents is answered with an error and recorded as `UNKNOWN_TOOL`.
 
 | Tool | What the model may ask | Needs |
 | --- | --- | --- |
@@ -32,6 +34,7 @@ The expected interfaces are in [`ports.py`](../backend/src/recallcam_backend/que
 ## Status
 
 - 17 December 2026 · [tool tests](../tests/test_agent_tools.py) passed (23 tests, Python 3.12, outside Docker) on the R03 synthetic corpus, with fixture captions, summaries, grounding predictor and inspector, including two runs through the R08 loop with a scripted LLM. Ruff and Black passed for the changed files.
+- 19 December 2026 · The same tests pass through the SDK runner, plus [card tests](../tests/test_answer_streaming.py) for several calls, no match and failure.
 - No real index, model or footage was used. Search accuracy is not measured.
 - Not yet: a PostgreSQL caption store (summaries are read by [`PostgresSummaries`](Grounded_Answers.md)), the live catalogue (P15, Mohamed Elgheith) and the query route.
 - The R05 ranker and the grounders take no timeout, so a slow search can exceed the query deadline before the loop regains control.

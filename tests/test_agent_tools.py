@@ -5,6 +5,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from chat_model import chat_model
 from test_hybrid_retrieval import (
     CAM,
     CHUNKS,
@@ -19,7 +20,7 @@ from test_hybrid_retrieval import (
 )
 from test_hybrid_retrieval import CAPTIONS as TEXTS
 
-from recallcam_backend.query.agent import AnswerAgent
+from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.authorization import Caller, Catalogue, RecordingState
 from recallcam_backend.query.grounding import MomentPrediction, TrainedGrounder
 from recallcam_backend.query.ranking import Ranker
@@ -32,6 +33,10 @@ from recallcam_shared.inference.llm import LLMReply, ToolCall
 QUERY = UUID("77777777-7777-4777-8777-777777777771")
 CALLER = Caller(UUID("44444444-4444-4444-8444-444444444444"), Role.OPERATOR)
 READY = RecordingState(VIDEO, CAM, "ready", REV)
+
+
+def AnswerAgent(llm, **options):  # noqa: N802 - the SDK agent, driven by a scripted chat fake
+    return SdkAnswerAgent(chat_model(llm), **options)
 
 
 def catalogue(state=READY):

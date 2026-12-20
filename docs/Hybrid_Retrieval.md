@@ -10,7 +10,7 @@ Owner: Boutheina (R03). Code: [`query/retrieval/`](../backend/src/recallcam_back
 | `dense_caption` | `DenseRetriever` over caption vectors | Text encoder and caption collection, P13 (Gheith Mahmoud) |
 | `dense_summary` | `DenseRetriever(kind="summary")` | Summary collection, P12/P13 (Ons, Gheith Mahmoud) |
 | `bm25` | `LexicalRetriever` | Lexical index, P13 (Gheith Mahmoud) |
-| `sql_events` | `EventRetriever` (search + count) | Event and track tables, P08/P09 (Ali) |
+| `sql_events` | `EventRetriever` (search + count) over [`PostgresEventStore`](../backend/src/recallcam_backend/query/retrieval/postgres.py) | P09 `events` and P08 `tracks` tables (Ali), **implemented** |
 
 The adapters these components call are the protocols in [`ports.py`](../backend/src/recallcam_backend/query/retrieval/ports.py). Index payloads use the P01 [`IndexPayload`](../shared/src/recallcam_shared/contracts/indexing.py). Hits are `RetrievalHit` records: retriever, rank, score, video, camera, revision, chunks, summary and event IDs, recording and absolute times.
 
@@ -22,6 +22,17 @@ The adapters these components call are the protocols in [`ports.py`](../backend/
 - **Events.** Event types and subjects filter events by the event's own time. Each event is attached to the chunk that contains its timestamp. Counts use distinct event IDs, so events listed in overlapping chunks count once. Subject matching ([`matching.py`](../backend/src/recallcam_backend/query/retrieval/matching.py)) requires every requested colour and carried object; an unset (uncertain) colour never matches. The SQL adapter must reproduce these rules.
 - **Search text.** The planner's `search_text`, otherwise a description composed from subjects and actions.
 
+## PostgreSQL event store
+
+[`PostgresEventStore`](../backend/src/recallcam_backend/query/retrieval/postgres.py) implements the event port over the P09 `events` table joined to P08 `tracks` on `(index_revision_id, video_id, track_id)`, as Ali's [handoff](Events.md#handoffs) describes. It applies the same rules as the fixture store:
+
+- Scope filters on camera, published revision (R04) and the event's own time `t_abs`, end exclusive. An empty scope runs no query.
+- SQL narrows subject filters on the indexed class and colour columns. The final check reuses `matching.subject_matches` on the stored P01 `Track`, so carried objects and the "unset colour never matches" rule are identical to the fixtures.
+- Counts are distinct `event_id`s, so overlapping chunks count once. Without subject filters, the count is a single SQL `count(DISTINCT event_id)`.
+- PostgreSQL has no chunk table yet: P06 keeps chunks in object-storage manifests, and Gheith Mahmoud has proposed `chunks` and `frames` tables. Without a `chunk_lookup`, a match shows the event's own span with a 5-second margin (clipped at the recording start) and cites every chunk of the event. Such windows fuse with each other in R05, but not with dense hits of the same chunk. With a lookup, events are grouped by the chunk containing their instant, exactly as the fixture store does.
+
+The port's `EventMatch` now carries the cited chunks and a window instead of a chunk payload, so both stores fit it.
+
 ## Fixture implementations
 
 [`memory.py`](../backend/src/recallcam_backend/query/retrieval/memory.py) provides a hashing encoder, an in-memory vector index, BM25 and an event store over P01 records. They exist for integration and tests only. The hashing encoder shares words, not meaning: no retrieval quality can be measured with it.
@@ -29,4 +40,5 @@ The adapters these components call are the protocols in [`ports.py`](../backend/
 ## Status
 
 - 17 December 2026 · `tests/test_hybrid_retrieval.py` passed (17 tests) on a synthetic corpus, outside Docker. Ruff and Black passed.
-- Not yet implemented: Qdrant, lexical and PostgreSQL adapters (waiting for P09/P10/P13 outputs), visual-retrieval tests, R04 authorization rules, R05 fusion. Recall@5 is not measured.
+- 19 December 2026 · `tests/test_event_store_database.py` passed (13 tests) on a migrated PostgreSQL 16 database (migrations up to `0011`), outside Docker: identical counts and event IDs to the fixture store for eight queries (all events, entries, exits, carried red backpack, black top entering, white car, an unknown trouser colour, car or suitcase), identical windows with a chunk lookup, overlapping chunks counted once, other revision, camera and time window excluded, and a Q2 count of 2 through R05 ranking. Full suite: 937 passed, 3 skipped; the one failure needs S3 object storage and fails without this change too.
+- Not yet implemented: Qdrant and lexical adapters (waiting for P13), the chunk lookup (waiting for a chunk table or manifest reader from P06), wiring the PostgreSQL store into the R12 investigation, visual-retrieval tests on real vectors. Recall@5 is not measured, and event accuracy on real footage belongs to P09.

@@ -1,21 +1,36 @@
-# R08 LLM client and bounded tool loop (partial)
+# R08 answering agent on the OpenAI Agents SDK (partial)
 
-Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the draft [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract.
+Owner: Ons (R08). Inputs: [R02 plan](Query_Planning.md) and [R05 ranked results](Fusion_Ranking.md). Output: the [`Answer`](../shared/src/recallcam_shared/contracts/answer.py) contract, version 1.0 ([R01](Query_Contracts.md)).
 
-## Agreed next implementation
+## Runtime
 
-18 December 2026: use the **OpenAI Agents SDK for Python** (`openai-agents`) for R08.
-Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md) for provider
-configuration, bounded execution, trace privacy and progressive checked output.
-Refactor the existing loop through the SDK while reusing R09 tools and R11 checks.
-**Migration is pending.** The implementation and verification below describe the
-current custom loop, not an SDK integration. Shared planner/P12 HTTP ports remain
-supported as the runtime is adapted.
+19 December 2026: R08 runs on the **OpenAI Agents SDK for Python** (`openai-agents==0.28.0`),
+as agreed in [Agent runtime and streaming](Agent_Runtime_and_Streaming.md). The SDK
+runs the model and the tool calls (`Runner.run_streamed`); RecallCam keeps the tools
+(R09), the checks (R11), the limits and the final `Answer`.
+
+- **Model:** [`answer_model(settings)`](../backend/src/recallcam_backend/query/answer_model.py)
+  builds an `OpenAIChatCompletionsModel` on `LLM_BASE_URL` and `LLM_MODEL_ID`, with the
+  `LLM_*` timeout, retries and output limit. It refuses an empty model ID and
+  `LLM_API_STYLE=lmstudio-native`. It never falls back to OpenAI's own endpoint or needs
+  an OpenAI key.
+- **Privacy:** SDK tracing is disabled before any agent is created
+  (`set_tracing_disabled(True)` and `RunConfig(tracing_disabled=True)`). Questions,
+  captions and tool results stay on the server; R13 keeps the local audit.
+- **Limits:** temperature 0, one tool at a time, `QUERY_MAX_TOOL_CALLS` tool calls (the
+  SDK stops offering tools after that), and the `QUERY_DEADLINE_SECONDS` deadline for the
+  whole question. No SDK sessions or memory: each question starts empty.
+- **Stop:** a cancel flag stops the SDK run; no tool or model call starts after it.
+- **Streaming:** text is shown sentence by sentence once R11 accepts it. See
+  [Investigation chat](Investigation_Chat.md#stream).
+- The planner (R02) and P12 summaries still use `HttpLLMClient`; only R08 moved.
 
 | Part | Code |
 | --- | --- |
-| Text-LLM HTTP client | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |
-| Tool loop | [`query/agent.py`](../backend/src/recallcam_backend/query/agent.py) |
+| SDK model for the answer | [`query/answer_model.py`](../backend/src/recallcam_backend/query/answer_model.py) |
+| Text-LLM HTTP client (planner, summaries) | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) |
+| Agent, SDK tools and checked segments | [`query/agent.py`](../backend/src/recallcam_backend/query/agent.py) |
+| Stream events (1.0) | [`contracts/stream.py`](../shared/src/recallcam_shared/contracts/stream.py) |
 | Port for the R09 tools | [`query/tools/base.py`](../backend/src/recallcam_backend/query/tools/base.py) |
 | Prompt | [`answer_agent.v0.2`](../configs/prompts/answer_agent.v0.2.md) |
 
@@ -51,13 +66,19 @@ Every failure is an `LLMError` with a code. Connection errors, timeouts and HTTP
 
 The deadline is checked between steps. A running tool is not interrupted, so each tool must respect the `timeout` it receives. Defaults are initial values, not measurements; the specification targets a median latency of 8 s or less.
 
-## To agree with Boutheina (R01)
+## Answer contract 1.0 (agreed with Boutheina, R01)
 
-- The `Answer` / `Citation` shape, then freeze it with the query contracts.
-- `RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) now adds it through `CaptionStore`, so R05 needs no change.
+Frozen on 18 December 2026 with the [query contracts](Query_Contracts.md). Two fields were added at the freeze:
+
+- `EvidenceItem.candidate_id`: the R05 candidate a clip comes from. Ranked results and moments located inside a candidate keep it; a clip seen twice keeps the first known value. It stays empty for summaries and other clips found without R05.
+- `Answer.count`: the SQL count of a counting (Q2) question. The agent takes the plan count from R05; without one, the `query_events` count that the text states. An answered count with no SQL number behind it becomes `NOT_FOUND`. The count also stays in `ToolTrace`.
+
+`RankedCandidate` carries no caption. The [R09 toolkit](Agent_Tools.md) adds it through `CaptionStore`, so R05 needs no change. Stream events for the [SDK migration](Agent_Runtime_and_Streaming.md) still need their own agreement.
 
 ## Status
 
-- 17 December 2026 · [client](../tests/test_llm_client.py) and [loop](../tests/test_answer_agent.py) tests passed (51 tests, Python 3.12, outside Docker) with mocked HTTP responses, a scripted LLM and a fixture tool. Ruff and Black passed for the new files.
+- 19 December 2026 · Moved to the SDK. The [loop](../tests/test_answer_agent.py), [tool](../tests/test_agent_tools.py), [R11](../tests/test_grounded_answers.py) and [streaming](../tests/test_answer_streaming.py) tests pass through the real SDK runner with a scripted model ([`tests/chat_model.py`](../tests/chat_model.py)). Full suite with PostgreSQL: 761 passed, 33 skipped (Python 3.12, outside Docker).
+- 17 December 2026 · [client](../tests/test_llm_client.py) and loop tests passed with mocked HTTP responses, a scripted LLM and a fixture tool.
+- Not checked yet: whether a given local server (for example LM Studio or vLLM) streams tool calls correctly through the SDK. Test it once `LLM_MODEL_ID` is chosen.
 - No real model has been called. Answer quality, tool-calling ability and latency are unknown.
 - The [R09 tools](Agent_Tools.md) exist with fixture dependencies. The [R12 route](Investigation_Chat.md) streams the progress of the loop, but returns HTTP 501 until an index is published.

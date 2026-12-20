@@ -7,17 +7,18 @@ import json
 from pathlib import Path
 
 import pytest
+from chat_model import chat_model
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from recallcam_backend.query.agent import (
     MAX_TOOL_RESULT_CHARS,
     MESSAGES,
     AgentLimits,
-    AnswerAgent,
 )
+from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.tools import ToolError, ToolResult, evidence_from_ranked
 from recallcam_shared.contracts.answer import Answer, AnswerFailure, AnswerStatus, ToolOutcome
-from recallcam_shared.contracts.query import RankedResults
+from recallcam_shared.contracts.query import QueryPlan, RankedResults
 from recallcam_shared.inference.llm import LLMError, LLMErrorCode, LLMReply, ToolCall
 from recallcam_shared.settings import Settings
 
@@ -25,6 +26,10 @@ FIXTURE = Path(__file__).parent / "contracts" / "fixtures" / "ranked_results.jso
 RANKED = RankedResults.model_validate_json(FIXTURE.read_text(encoding="utf-8"))
 PLAN, QUERY_ID = RANKED.plan, RANKED.query_id
 CLIP = evidence_from_ranked(RANKED)[0]
+
+
+def AnswerAgent(llm, **options):  # noqa: N802 - the SDK agent, driven by a scripted chat fake
+    return SdkAnswerAgent(chat_model(llm), **options)
 
 
 class SearchArguments(BaseModel):
@@ -98,8 +103,22 @@ def test_tool_evidence_is_numbered_and_citable():
     assert [c.id for c in answer.citations] == ["c1"]
     assert answer.tool_calls[0].evidence_ids == ["c1"] and answer.tool_calls[0].count == 3
     result = llm.seen[1][0][-1]
-    assert result.role == "tool" and result.tool_call_id == "call"
+    assert result.role == "tool" and result.tool_call_id.startswith("call")
     assert json.loads(result.content)["count"] == 3
+
+
+def test_counting_answer_keeps_the_count_it_states():
+    plan = QueryPlan.model_validate(
+        PLAN.model_dump(mode="json") | dict(question_type="Q2", aggregation="count")
+    )
+    first = FixtureSearch(ToolResult(evidence=(CLIP,), count=3))
+    second = FixtureSearch(ToolResult(evidence=(CLIP,), count=2))
+    second.name = "query_events"
+    llm = FakeLLM([search()], [search(name="query_events")], "3 entrées [c1].")
+    agent = AnswerAgent(llm, limits=AgentLimits(), clock=lambda: 0.0)
+    answer = agent.answer(QUERY_ID, plan, [first, second], None)
+    assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 3)
+    assert [t.count for t in answer.tool_calls] == [3, 2]  # not simply the last one
 
 
 def test_same_clip_keeps_its_id_and_gains_verification():
@@ -144,7 +163,12 @@ def test_bad_call_never_runs_and_is_reported_to_the_model(call, outcome):
     llm = FakeLLM([call], [search()], "Entrée [c1].")
     answer = ask(llm, [tool])
     assert [t.outcome for t in answer.tool_calls] == [outcome, ToolOutcome.OK]
-    assert "error" in json.loads(llm.seen[1][0][-1].content)
+    content = llm.seen[1][0][-1].content
+    # The SDK itself answers a call to an unknown tool, in plain text.
+    if content.startswith("{"):
+        assert "error" in json.loads(content)
+    else:
+        assert "not found" in content
     assert len(tool.calls) == 1 and answer.status == AnswerStatus.ANSWERED
 
 

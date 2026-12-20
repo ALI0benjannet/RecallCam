@@ -30,6 +30,8 @@ A missing caption on an active chunk stops the stage. So does an unavailable LLM
 
 The job must capture `summary.v0.1` as the LLM prompt version.
 
+The [R08 move to the OpenAI Agents SDK](Agent_Runtime_and_Streaming.md) concerns the online agent only. P12 keeps the shared `HttpLLMClient` and its `chat` calls; it does not stream, because summaries are written in the worker and nobody watches them being produced.
+
 ## Status
 
 - 17 December 2026 · [P12 tests](../tests/test_summaries.py) passed (26 tests) with synthetic records and a scripted LLM. The full suite passed on a temporary PostgreSQL 16 database (373 passed, 2 Redis cases skipped), including stage resume and deletion. Migration 0007 upgraded, rolled back and upgraded again; Alembic found no schema drift. Ruff and Black passed for the new files.

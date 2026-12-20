@@ -1,6 +1,6 @@
 # PostgreSQL application design
 
-Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Online-query tables remain proposed. See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
+Status: product decisions and proposed application design, with a first implementation/migration for `users`, `cameras` and `audit_events`. `videos` and `artifacts` now have a second migration; migration 0005 adds [jobs, stages, attempts and the outbox](Indexing_Queue.md). Migration 0009 adds the [online-query tables](Query_History.md). See [Recording library](Recording_Library.md) for the exact implemented subset and recovery limits. See [Authentication and administration](Authentication_and_Admin.md) for the implemented slice and its untested status. The [cahier des charges](RecallCam_Cahier_des_Charges.md), especially Sections 4, 5, 7 (M1/M7), 8 and 10, remains authoritative. This document adds application choices alongside [Architecture](Architecture.md) and [Sequential pipeline](Sequential_Pipeline.md).
 
 ## 1. Accounts and authorization
 
@@ -76,7 +76,7 @@ Keep upload state, media-metadata state and indexing-job state separate. A faile
 
 Repeated Process requests must return the existing pending/queued/running indexing job for that video. Enforce this in PostgreSQL, for example with a partial unique index over active indexing jobs, rather than relying on disabled buttons. An explicit later reprocess creates a new job/revision; a recoverable retry resumes the same logical job and adds an attempt. Keep an earlier valid index usable until its replacement passes finalization; expose only validated index revisions to normal retrieval.
 
-Pipeline-domain tables (chunks, keyframes, tracks, events, captions, summaries and their links) are still required. Online-query tables (conversations, queries with user/time/purpose, tool calls, returned evidence, answers, citations and feedback) are also still required. They will be designed with their respective contracts; this initial table scope does not remove them. Query audit must preserve every returned clip as required by P5/M7, not merely a generic action entry.
+Pipeline-domain tables (chunks, keyframes, tracks, events, captions, summaries and their links) are still required. Queries with user/time/purpose, tool calls, returned evidence, answers, citations and feedback are implemented by [R13](Query_History.md); conversations are not, because each question is independent. The remaining tables will be designed with their respective contracts. Query audit must preserve every returned clip as required by P5/M7, not merely a generic action entry.
 
 ## 4. Queue and progress views
 
