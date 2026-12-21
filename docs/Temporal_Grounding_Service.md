@@ -111,3 +111,7 @@ because the developer application's backend was stopped. No backend/worker resta
 LLM/VLM request, model download or original/index mutation was performed. Real cached
 model/recording and chat acceptance remain pending; passing fixture tests do not
 establish temporal localization quality.
+
+Mohamed Elgheith authorized merging the serving integration after its passing local
+gate. R06 algorithm accuracy/calibration and benchmark evaluation remain Gheith
+Mahmoud’s responsibility; real-model integration acceptance is still unverified.
