@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "producer_version": "recallcam-profile/0.1.0",
-  "config_revision": "local-profile/1",
+  "config_revision": "custom-profile/1",
   "cv_fps": 5,
   "chunk_duration_seconds": 10,
   "chunk_overlap_seconds": 2,
@@ -27,7 +27,7 @@
     "model_id": "REPLACE_TEXT_MODEL_ID",
     "model_version": "REPLACE_TEXT_ARTIFACT_VERSION",
     "embedding_space": "REPLACE_TEXT_SPACE",
-    "dimensions": 384
+    "dimensions": 768
   },
   "vlm_model": {
     "model_id": "qwen/qwen3-vl-4b",

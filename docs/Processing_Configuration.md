@@ -7,32 +7,111 @@ queued, running or attempted jobs automatically. This supplements the source
 specification's reproducibility requirements; P01 contracts and experiment
 configuration requirements remain unchanged.
 
-## Configure a profile
+## Shared team baseline
 
-1. Copy [processing.example.json](../configs/processing.example.json) to
+[`configs/processing.baseline.json`](../configs/processing.baseline.json) is the
+tracked, secret-free team default. Compose and `.env.example` point to
+`/app/configs/processing.baseline.json`; the existing configuration mount makes it
+available to backend and worker. Team members use the same model identities,
+versions, embedding spaces, prompts, sampling and batch policy. Neither this profile
+nor alternate secret-free profiles are excluded by Git or Docker ignore rules.
+
+For an agreed experiment or deployment-specific profile:
+
+1. Copy [processing.example.json](../configs/processing.example.json) to a
+   descriptive tracked filename, or to an ignored local filename such as
    `configs/processing.local.json`. The local file is excluded from Git and Docker
-   image contexts. Compose mounts `configs/` at `/app/configs` for Python services.
+   image contexts.
 2. Replace every `REPLACE_…` value with an agreed actual model/artifact version,
    selection policy and embedding space. Confirm both embedding dimensions with
    their encoder owners; the example dimensions are illustrative. Served VLM and
    LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
    `caption.v1` and `summary.v0.1`; never invent versions or use fixture models
    to make a production job appear ready.
-3. Set `PROCESSING_CONFIG_PATH=/app/configs/processing.local.json` in the root
-   `.env`. Recreate backend/worker after environment changes. Native development
-   uses a path readable by its process. Leave it blank to register explicitly
-   configuration-pending jobs. A configured unreadable or invalid profile returns
-   HTTP 503; there is no fallback. JSON profiles are serialized P01 configuration
-   inputs, not a replacement for experiment/Hydra tooling.
+3. Set `PROCESSING_CONFIG_PATH` in the root `.env` to the profile's container path
+   (or a path readable by a native process). Compose uses the shared baseline when
+   the variable is absent. Recreate backend/worker after environment changes. Leave
+   the path explicitly blank to register configuration-pending jobs. A configured
+   unreadable or invalid profile returns HTTP 503; there is no fallback. JSON
+   profiles are serialized P01 configuration inputs, not a replacement for
+   experiment/Hydra tooling.
 4. Configure the camera in administration, then explicitly request processing.
    **Processing queue → Processing settings** shows readiness and missing inputs.
    Existing incomplete, unstarted waiting jobs have **Resolve settings**, which
    rereads the deployment profile and captures missing camera configuration.
    Incomplete settings remain visibly pending after resolution.
 
-The sample is intentionally incomplete. Supported model artifacts, prompts and
-compatible vector spaces must be checked with actual stage implementations before
-activation. Schema-valid settings do not prove service availability or accuracy.
+| Setting | Team baseline |
+| --- | --- |
+| CV | YOLO11n, exact SHA-256-pinned `yolo11n.pt` from the P08 evaluation. |
+| Tracker | RecallCam's existing ByteTrack implementation, identified by its source SHA-256. |
+| Visual embeddings | `google/siglip-base-patch16-256-multilingual`, pinned revision, 768 dimensions. |
+| Text embeddings | `intfloat/multilingual-e5-base`, pinned revision, 768 dimensions. |
+| Captions | `qwen/qwen3-vl-4b`, Qwen3-VL-4B-Instruct upstream revision, `caption.v1`. |
+| Summaries | Existing team `gemini-3.5-flash-lite` route, explicitly provider-managed version, `summary.v0.1`. |
+| Sampling/chunking | 5 CV FPS; 10-second chunks, 2-second overlap, candidate keyframe every 2 seconds. |
+| Selection/batching | Existing activity and redundancy policies, source-versioned; batch size one. |
+
+These are the existing implemented baseline encoders and the evaluated small
+YOLO detector, not a new model comparison result. Both embedding dimensions are
+768; the older custom-profile template incorrectly illustrated E5 as 384 and has
+been corrected. Embedding-space IDs include the pinned model revision and the
+current pooling/prefix policy to avoid mixing incompatible vectors.
+
+The VLM revision identifies the **upstream model target**, not a verified checksum
+of the user's MLX/GGUF conversion. The earlier [local smoke check](Live_VLM_Verification.md)
+did not capture an immutable serving-artifact checksum. Installations must serve the
+agreed upstream model and record their actual conversion/quantization for experiments;
+this profile does not claim identical numerical results from different conversions.
+The hosted Gemini version is explicitly provider-managed: its model alias is not an
+immutable weights pin. No provider request was made to verify that route for this change.
+
+## Deployment settings and use
+
+1. Keep credentials, service URLs, device choices, model-cache/weights directories
+   and the profile's filesystem path in private `.env`. These vary by deployment.
+   Model choices and algorithm policy live in the committed profile. The configured
+   served IDs must agree with `VLM_MODEL_ID` and `LLM_MODEL_ID`; `.env.example` now
+   supplies the shared Gemini ID, while endpoints and credentials remain private.
+2. Use `PROCESSING_CONFIG_PATH=/app/configs/processing.baseline.json` in Compose.
+   Native development can use `configs/processing.baseline.json`. Compose uses the
+   shared default when the variable is absent; an explicitly blank value still
+   creates configuration-pending jobs. Python `Settings` retains its explicit-path
+   behavior for isolated callers/tests. Recreate backend/worker after `.env` changes.
+3. Save camera lines/zones and explicitly choose Process. Existing incomplete,
+   unstarted waiting jobs can use **Resolve settings**. Already attempted jobs keep
+   their captured profile; use a new revision to change their inputs. A complete
+   profile does not bypass missing camera configuration or the stage/publication gates.
+4. For an agreed experiment, copy [processing.example.json](../configs/processing.example.json)
+   to a descriptive tracked filename, complete its placeholders, increment its
+   revision and select it explicitly. Never put credentials or machine-specific
+   paths in a profile. Update source hashes if the tracked tracker/selection policy
+   changes; changing an encoder, its preprocessing or pooling also needs a new
+   embedding-space ID and matching query encoder configuration.
+
+A configured unreadable/invalid profile returns HTTP 503; there is no silent fallback.
+JSON profiles serialize P01 inputs and do not replace experiment/Hydra tooling.
+No frozen P01 schema, queue contract or database migration changes in this feature.
+
+## Model files and downloads
+
+Committing configuration does **not** download model weights. For this change only
+public metadata/config JSON was fetched, and the recorded P08/P10/P13 pins were
+cross-checked. The user's Qwen installation already exists in LM Studio. Availability
+of YOLO/SigLIP/E5 in the user's cache is unverified; no Docker, cache, serving or
+inference probe was run, and no model weights were downloaded.
+
+CV requires its matching file in `CV_WEIGHTS_DIR` before the perception stage, as
+[documented in P08](Perception.md#configured-stage). Its immutable public source is
+[YOLO11n at the pinned repository revision](https://huggingface.co/Ultralytics/YOLO11/blob/8b8ac7d1fae7468f85dbf89670dd66f41f485aab/yolo11n.pt).
+SigLIP/E5 use the persistent Hugging Face cache. Their existing adapters may download
+missing artifacts at the first **actual indexing attempt**. This work did not start
+an attempt or change that behavior. Slow/missing downloads remain an operational
+setup concern, not a completed readiness check. Users can provision caches later.
+
+Upstream references: [SigLIP pinned config](https://huggingface.co/google/siglip-base-patch16-256-multilingual/blob/8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6/config.json),
+[E5 pinned config](https://huggingface.co/intfloat/multilingual-e5-base/blob/d128750597153bb5987e10b1c3493a34e5a4502a/config.json),
+[Qwen upstream revision](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016eac8ec08e71b17).
 
 ## Snapshot and recovery boundary
 
@@ -84,3 +163,13 @@ Ruff, Black, all 37 frozen schemas, migrations through 0012, schema drift, stora
 checks, frontend typecheck/production build and disposable cleanup passed. Documentation
 link targets and personal/example environment key parity also passed. No live model,
 real indexing/publication, browser visual review or footage throughput check was run.
+
+## Shared baseline verification limits
+
+The baseline/configuration changes are on `feat/p04-shared-processing-config`,
+created from main `6ffb6c3`. The full worker assembly remains on the separate
+`feat/p03-full-processing-pipeline` branch until accepted and merged. At the user's
+request no tests, general lint/type checks, builds, Compose startup, native model
+requests or local validation gate were run for this change. Public metadata retrieval,
+configuration/document review and source formatting are not execution acceptance.
+No weights or footage were downloaded, and no job was enqueued or processed.

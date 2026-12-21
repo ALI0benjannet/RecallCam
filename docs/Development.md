@@ -130,7 +130,7 @@ unimplemented integrations.
 
 ### Processing profiles
 
-Follow [effective processing configuration](Processing_Configuration.md) for the optional `PROCESSING_CONFIG_PATH`. Leave it blank until model versions/spaces are agreed. Configure on the host or through the existing config mount; never copy credentials or local profiles into committed files.
+Use the tracked [shared baseline](../configs/processing.baseline.json), selected by Compose and `.env.example` through `PROCESSING_CONFIG_PATH=/app/configs/processing.baseline.json`. Model identities, versions, spaces and sampling are team choices; credentials, URLs, devices and filesystem paths remain private deployment settings. Alternate secret-free profiles can be committed. An explicitly blank path still pauses configuration readiness. See [effective configuration](Processing_Configuration.md); weights are not downloaded by committing a profile. Never copy credentials or local profiles into committed files.
 
 
 ## Full processing integration
@@ -139,10 +139,9 @@ Follow [effective processing configuration](Processing_Configuration.md) for the
 the P12 stored-input/HTTP adapter and per-claim P15 publication. It retains original
 footage, explicit enqueueing, FIFO, stage checkpoints and deletion fences. Summary
 and validation windows both use `Video.recording_timezone` (`Africa/Tunis` locally).
-No new migration or environment variable is required. The current private deployment
-has no processing-profile path/file, so incomplete jobs remain queued.
+No new migration or environment variable is required. The shared baseline supplies
+model pins and policy; private deployment settings and model artifacts remain
+required before real processing.
 
-At the user's request, this feature received source review/formatting only. New
-regression definitions cover production assembly, P12 coverage/clock, router-model
-selection and publisher binding; they were not executed. The full local gate, model
-requests, builds and browser/real-footage checks remain pending user testing.
+The local gate and runtime verification results for this integration are recorded
+in [Full processing integration](Full_Processing_Pipeline.md).
