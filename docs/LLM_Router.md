@@ -96,3 +96,38 @@ error body. Job snapshots are unchanged and hold no router setting.
   list-wrapped body), `response_format` for the planner and summaries, and a full agent run
   with tool results and checked text.
 - LM Studio readiness still checks `LLM_BASE_URL` only; it says nothing about routes.
+
+## Deployment review — 21 December 2026
+
+Mohamed Elgheith reviewed R08 at main `529a16e`. The Python router is implemented;
+full deployment readiness remains pending the findings below, owned by Ons (R08).
+
+The P04 Compose wiring now passes the router flags and all five route definitions to
+the backend and worker through their shared Python environment. Previously none of the
+new router variables were forwarded, so editing root `.env` alone could not enable it.
+A Compose configuration check with five fake keys confirmed both services receive every
+route and the frontend receives no LLM credentials. Recreate backend/worker after changes.
+To allow one call to reach all five configured routes, use
+`LLM_ROUTER_MAX_SWITCHES=4`; the default two permits at most three route attempts.
+
+Two additional fixture probes reproduced unresolved issues:
+
+- `RedisCooldowns.block` reads and then writes in separate Redis operations. Interleaved
+  writers can replace a longer cooldown with a shorter one. A new process then sees the
+  shorter end time. Ons needs an atomic update that preserves the latest end and TTL,
+  with a concurrent-write regression check.
+- `RoutedChatModel` gives each underlying SDK client the full timeout and does not bound
+  calls/streams with the remaining `Attempts` budget. A scripted model delayed 80 ms
+  returned successfully with a 20 ms router budget. Ons needs a remaining-time deadline
+  across attempts, sleeps and streaming, with timeout/cancellation regression checks.
+  The answering agent's outer question deadline exists separately; it does not enforce
+  the router's advertised per-call budget.
+
+These probes used in-memory Redis and scripted models; no provider requests or real
+credentials. Existing provider limitations above remain: real 429 responses, structured
+JSON output and a complete tool/results/checked-answer run still need verification.
+Keep routing disabled in an unconfigured local environment. Populate each `_PROJECT`
+with the actual quota-project identifier paired with its key; leave unused pairs blank.
+The full local gate passed on 21 December 2026: 1,263 tests passed, three skipped,
+plus container integration, schema checks and frontend typecheck/production build.
+The two additional probes above remain findings outside the existing passing suite.
