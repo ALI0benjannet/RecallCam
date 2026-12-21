@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Iterable, Iterator, MutableMapping, Sequence
 from dataclasses import dataclass
@@ -251,9 +252,14 @@ class Captioner:
                     f"{prompt}\n\n"
                     "Correction required: your previous response was rejected. "
                     f"{last_error} "
-                    "Return only the corrected JSON object for the same supplied evidence. "
+                    "Return only a raw JSON object with exactly the keys 'text' and "
+                    "'supporting_event_ids', with no Markdown fences or commentary, for the "
+                    "same supplied evidence. "
                     'Use only event_id strings from the supplied "events" list in '
                     '"supporting_event_ids"; never use track_id values or numbers. '
+                    "Describe people only as person or people; remove man, woman, boy, girl, "
+                    "male, female, elderly, teenager and any gender, age, ethnicity, religion "
+                    "or health wording. Do not write clock times or dates in text. "
                     "If the caption uses entry or exit wording, cite the supplied matching "
                     "ENTRY/ZONE_ENTER or EXIT/ZONE_EXIT event for the same track, or remove "
                     "the entry/exit wording. "
@@ -266,6 +272,7 @@ class Captioner:
             try:
                 result = self._validated_caption(reply.text, request, inputs, key)
             except CaptionOutputError as error:
+                logging.warning("Caption reply rejected on attempt %d: %s", attempt + 1, error)
                 last_error = error
                 continue
             if self.cache is not None:
@@ -277,8 +284,12 @@ class Captioner:
     def _validated_caption(
         self, reply_text: str, request: CaptionRequest, inputs: CaptionInputs, key: str
     ) -> Caption:
+        candidate = reply_text.strip()
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", candidate, re.DOTALL | re.IGNORECASE)
+        if fenced:
+            candidate = fenced.group(1).strip()
         try:
-            body = json.loads(reply_text)
+            body = json.loads(candidate)
         except (ValueError, TypeError):
             raise CaptionOutputError("The response must be a valid JSON object.") from None
         if not isinstance(body, dict) or set(body) != {"text", "supporting_event_ids"}:

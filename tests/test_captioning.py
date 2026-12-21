@@ -256,6 +256,28 @@ def test_json_response_is_validated_and_failures_not_cached(inputs):
     assert not cache
 
 
+def test_fenced_json_response_is_accepted(inputs):
+    class Fenced(VLM):
+        def describe(self, **kw):
+            self.calls.append(kw)
+            body = json.dumps({"text": "A person stands.", "supporting_event_ids": []})
+            return VLMReply(f"```json\n{body}\n```", self.model, 1)
+
+    client = Fenced()
+    result = captioner(client).caption(inputs)
+    assert result is not None and result.text == "A person stands."
+    assert len(client.calls) == 1
+
+
+def test_correction_prompt_names_personal_attribute_remedy(inputs):
+    client = VLM("A man stands.", ())
+    with pytest.raises(CaptionOutputError):
+        captioner(client).caption(inputs)
+    assert len(client.calls) == 2
+    assert "person or people" in client.calls[1]["prompt"]
+    assert "Markdown fences" in client.calls[1]["prompt"]
+
+
 def test_prompt_guards_and_real_registration_stays_pending(inputs):
     prompt = system_prompt()
     assert all(

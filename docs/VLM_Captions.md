@@ -178,3 +178,12 @@ The VLM adapter now accepts the `/v1beta/openai` base and a mocked test covers i
 user handles live testing, so that test, live Gemini captions, worker recreation and
 the full local gate remain pending. Existing failed jobs pin Qwen and need a fresh
 Process job to use Gemini.
+
+A fresh Gemini job (`c4888b15…`) then failed at captions chunk 0 with 0 committed
+records after two HTTP 200 replies were rejected by caption validation. The previous
+build logged only `CaptionOutputError`, so the exact validation reason is not recorded;
+chunk 0 supplies four frames, two person tracks and one same-track `ZONE_EXIT` event.
+The captioner now accepts Markdown-fenced JSON, adds explicit personal-attribute,
+timestamp and fencing remedies to the correction prompt, and logs safe rejection
+reasons. Worker reload, retry and the full local gate remain pending at the user's
+request.

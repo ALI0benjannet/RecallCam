@@ -139,8 +139,15 @@ switched to the larger hosted `gemini-3.5-flash-lite` VLM through Gemini's
 OpenAI-compatible endpoint, the VLM adapter was extended to accept the
 `/v1beta/openai` base, and the shared baseline moved to `recallcam-baseline/2`
 (provider-managed VLM version). Existing jobs still pin Qwen and need a fresh
-Process job to use Gemini. Live Gemini captions, worker reload, retest and the full
-local gate remain pending at the user's request.
+Process job to use Gemini. A fresh Gemini job (`c4888b15…`) completed prepare,
+perception and visual embeddings, then failed at captions chunk 0 with 0 committed
+records after two HTTP 200 replies were rejected by caption validation; the previous
+build logged only `CaptionOutputError`, so the exact validation reason is unknown.
+Chunk 0 supplies four frames, two person tracks and one same-track `ZONE_EXIT` event.
+The captioner now accepts Markdown-fenced JSON, adds explicit personal-attribute,
+timestamp and fencing remedies to the correction prompt, and logs safe rejection
+reasons. The worker was restarted; retry and the full local gate remain pending at
+the user's request.
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal
 grounding service hosting, representative dataset evaluation and performance targets
