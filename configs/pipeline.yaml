@@ -1,4 +1,4 @@
-# Initial processing choices; these are not yet loaded by the TODO stage handlers.
+# Policy overview. Runtime snapshots use the tracked processing.baseline.json profile.
 schema_version: "1.0"
 cv_fps: 5
 chunking:

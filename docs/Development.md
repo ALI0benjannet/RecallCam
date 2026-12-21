@@ -130,4 +130,10 @@ unimplemented integrations.
 
 ### Processing profiles
 
-Follow [effective processing configuration](Processing_Configuration.md) for the optional `PROCESSING_CONFIG_PATH`. Leave it blank until model versions/spaces are agreed. Configure on the host or through the existing config mount; never copy credentials or local profiles into committed files.
+Use the tracked [shared baseline](../configs/processing.baseline.json), selected by Compose and `.env.example` through `PROCESSING_CONFIG_PATH=/app/configs/processing.baseline.json`. Model identities, versions, spaces and sampling are team choices; credentials, URLs, devices and filesystem paths remain private deployment settings. Alternate secret-free profiles can be committed. An explicitly blank path still pauses configuration readiness. See [effective configuration](Processing_Configuration.md); weights are not downloaded by committing a profile.
+
+
+Shared-baseline change: model pins and encoder dimensions were checked against public
+upstream metadata and existing module notes. Tests/builds/Compose/native inference
+and the local gate were left to the user. No model weights were downloaded. Full
+processing wiring is a separate unmerged feature, not enabled by this configuration.

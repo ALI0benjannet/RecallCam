@@ -235,7 +235,7 @@ The isolated validation runner overrides the two model flags to false.
 
 ## Processing profile
 
-`PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; supplying a profile does not enable the unbound stage registry.
+Compose defaults `PROCESSING_CONFIG_PATH` to `/app/configs/processing.baseline.json`. This shared secret-free profile is tracked and included in image contexts, and is read when registering or explicitly resolving an unstarted job. Private `.env` keeps URLs, credentials, devices and local paths. An explicitly blank profile path still leaves jobs configuration-pending. Configuration never bypasses stage/publication admission. See the [profile guide](Processing_Configuration.md) for exact model pins, downloads and immutable retries. No model weights are bundled or downloaded by this configuration change.
 
 ## Index cleanup maintenance
 
