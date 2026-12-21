@@ -11,7 +11,7 @@ docker compose logs -f front
 
 Run those commands from the repository root after configuring root `.env` as in the [README](../README.md). Node dependencies live in the frontend image, while source/public directories are mounted for hot reload. Host `node_modules`, `.next` and `front/.env.local` are excluded. The Docker setup does not require host Node.js/npm.
 
-Browser requests default to the same frontend origin. `next.config.mjs` proxies `/api/*` and `/health/live` to the server-only `BACKEND_INTERNAL_URL`, defaulting to `http://backend:8000` in Compose. `NEXT_PUBLIC_API_BASE_URL` is an optional direct browser-reachable override; it must never be a Docker-only hostname. Only selected frontend variables enter this container; no backend/model credentials are passed to it.
+Browser requests default to the same frontend origin. `next.config.mjs` proxies `/api/*` and `/health/live` to the server-only `BACKEND_INTERNAL_URL`, defaulting to `http://backend:8000` in Compose. `BACKEND_PROXY_TIMEOUT_SECONDS` sets the rewrite timeout and `UPLOAD_MAX_BYTES` sets `experimental.proxyClientMaxBodySize` (Next's default 10 MB limit truncates larger uploads). `NEXT_PUBLIC_API_BASE_URL` is an optional direct browser-reachable override; it must never be a Docker-only hostname. Only selected frontend variables enter this container; no backend/model credentials are passed to it.
 
 Open `http://localhost:3000/login`. There is no public sign-up or default account. The first administrator is created through the backend bootstrap command. URLs are configured rather than selected by development operating system. `NEXT_PUBLIC_*` values are visible to the browser and must not contain secrets.
 

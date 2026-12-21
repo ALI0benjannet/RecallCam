@@ -211,6 +211,8 @@ services:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
       BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:8000}
       BACKEND_PROXY_TIMEOUT_SECONDS: ${BACKEND_PROXY_TIMEOUT_SECONDS:-3600}
+      # Keep Next's rewrite body limit aligned with the backend upload limit.
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-10737418240}
       WATCHPACK_POLLING: ${FRONT_WATCH_POLLING:-false}
     ports:
       - "${COMPOSE_BIND_ADDRESS:-127.0.0.1}:${FRONT_PORT:-3000}:3000"
