@@ -24,8 +24,13 @@ function StoredQuestion({ detail }: { detail: QuestionDetail }) {
   const reviewOf = useReviews({ [id]: detail.feedback });
   const result = detail.outcome?.type === "answer" ? detail.outcome : null;
   const review = result ? reviewOf(id) : undefined;
-  const selectClip = (clipId: string) =>
-    setSelection((previous) => ({ turnId: id, clipId, request: (previous?.request ?? 0) + 1 }));
+  const selectClip = (clipId: string, time?: number) =>
+    setSelection((previous) => ({
+      turnId: id,
+      clipId,
+      time,
+      request: (previous?.request ?? 0) + 1,
+    }));
   const facts = [
     ["Asked by", detail.user_name],
     ["Time", formatDate(detail.asked_at)],
