@@ -158,3 +158,11 @@ layout, manual model health and caption fixes are reconciled in one release bran
 HTTP model IDs/versions and endpoints are environment inputs; their concrete provenance
 is captured per job. `.env.example` is committed, private `.env` and cached weights are
 not. Shared Impeccable source/provenance is tracked without hooks or delegation.
+
+## Online query encoders
+
+The [query encoder services](Query_Embedding_Services.md) use the existing locked
+CPU runtime, outside the application backend. Build/start the two services with
+Compose; recreate backend after `.env` changes. Cached-model checks are separate
+from the model-free local validation gate. No new Python dependency or migration
+is introduced.

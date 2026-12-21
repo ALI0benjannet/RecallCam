@@ -140,9 +140,10 @@ server has already been deployed.
 
 - P15 publication/processing integration (Mohamed Elgheith) is still needed for actual
   searchable footage, **not** to submit normal questions or receive a no-data response.
-- R06 query encoder/frame hosting (Mohamed Elgheith, coordinating P10/R06 with Gheith
-  Mahmoud) needs a served matching encoder and configured collection/space values before
-  dense retrieval can run. BM25 and SQL do not require this encoder.
+- Query encoder HTTP serving is implemented by the [query embedding services](Query_Embedding_Services.md),
+  coordinated by Mohamed Elgheith using Gheith Mahmoud’s P10/P13 encoders. Matching
+  collection/space/version settings are supplied in `.env.example`; acceptance is recorded
+  in the service guide. R06 grounding/frame hosting remains separate.
 - R07 serving (Boutheina; hosting coordinated by Mohamed Elgheith) must implement the
   normalized grounding port, or an adapter around the existing grounders, before real
   temporal grounding is available. Its schema is already exposed.

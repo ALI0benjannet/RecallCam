@@ -112,3 +112,11 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 - One opt-in test with the real model (`RECALLCAM_E5_TEST=1`), passed in a temporary container: `intfloat/multilingual-e5-base` at revision `d128750597153bb5987e10b1c3493a34e5a4502a`, CPU PyTorch. "quelqu'un à vélo près de l'entrée", "camionnette garée" and "cyclist near the door" each score higher on the matching English caption.
 
 No real captions, P15 publication or retrieval quality were tested.
+
+## Query-serving handoff
+
+[Query embedding services](Query_Embedding_Services.md) now serve the same pinned
+E5/SigLIP encoders through HTTP. Compose and `.env.example` supply the matching
+query identities/spaces/collections. This supersedes the earlier unresolved query
+encoder hosting choice; serving acceptance is recorded in that document. Index
+formats, P13 ownership and processing-time embedding execution are unchanged.

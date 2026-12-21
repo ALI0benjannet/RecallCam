@@ -250,3 +250,10 @@ image dependency, environment key or migration is introduced. The worker and bac
 were rebuilt and recreated through Compose on 21 December 2026 from
 `feat/p03-full-processing-pipeline` with the shared baseline profile. Full live
 recording acceptance remains for the user's testing.
+
+## Query encoder containers
+
+`query-text-embeddings` and `query-visual-embeddings` reuse `WORKER_IMAGE` and the
+shared model cache, but run only HTTP query encoding. They publish no host ports
+and receive no database/storage credentials. Startup/liveness loads no weights;
+inference is lazy and cache-only by default. See [configuration and startup](Query_Embedding_Services.md).

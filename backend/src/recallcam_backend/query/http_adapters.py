@@ -22,6 +22,7 @@ class HttpQueryEncoder:
     embedding_space: str
     dimensions: int
     prefix: str = ""
+    model_version: str = ""
 
     def encode(self, texts: list[str]) -> list[list[float]]:
         try:
@@ -30,7 +31,17 @@ class HttpQueryEncoder:
                 json={"model": self.model, "input": [self.prefix + text for text in texts]},
             )
             response.raise_for_status()
-            data = sorted(response.json()["data"], key=lambda item: item["index"])
+            document = response.json()
+            if self.model_version:
+                expected = {
+                    "model": self.model,
+                    "model_version": self.model_version,
+                    "embedding_space": self.embedding_space,
+                    "dimensions": self.dimensions,
+                }
+                if any(document.get(key) != value for key, value in expected.items()):
+                    raise ValueError("Query encoder identity differs from the index configuration")
+            data = sorted(document["data"], key=lambda item: item["index"])
             if [item["index"] for item in data] != list(range(len(texts))):
                 raise ValueError("Wrong embedding indices")
             vectors = []

@@ -161,6 +161,7 @@ class InvestigationRuntime:
                     space,
                     getattr(settings, prefix + "dimensions"),
                     settings.query_text_embedding_prefix if family == "text" else "",
+                    model_version=getattr(settings, prefix + "model_version"),
                 )
                 setattr(search, name, DenseRetriever(retriever, encoder, index, collection, kind))
             grounder = None

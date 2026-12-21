@@ -266,3 +266,10 @@ uses the recording lock to fence active producers against deletion. A worker-onl
 maintenance scan cleans retired/deleting revisions and retries provider failures.
 The backend can return 202 for pending indexed deletion and never issues Qdrant
 cleanup requests. The normal indexing queue and live publication gates are unchanged.
+
+## Query encoder serving
+
+[Query embedding services](Query_Embedding_Services.md) host the existing pinned
+text and visual-query encoders in two internal CPU containers. The application API
+calls HTTP; indexing stays sequential in the worker. This completes the encoder
+serving implementation, with verification limits recorded in that document.

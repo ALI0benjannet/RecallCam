@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     query_text_embedding_base_url: AnyHttpUrl | None = None
     query_text_embedding_api_key: SecretStr = SecretStr("")
     query_text_embedding_model_id: str = ""
+    query_text_embedding_model_version: str = ""
     query_text_embedding_space: str = ""
     query_text_embedding_dimensions: int = Field(default=768, ge=1)
     query_text_embedding_prefix: str = "query: "
@@ -87,6 +88,7 @@ class Settings(BaseSettings):
     query_visual_embedding_base_url: AnyHttpUrl | None = None
     query_visual_embedding_api_key: SecretStr = SecretStr("")
     query_visual_embedding_model_id: str = ""
+    query_visual_embedding_model_version: str = ""
     query_visual_embedding_space: str = ""
     query_visual_embedding_dimensions: int = Field(default=768, ge=1)
     query_visual_collection: str = ""
@@ -121,6 +123,11 @@ class Settings(BaseSettings):
     llm_route_5_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_5_model_id: str = ""  # default: LLM_MODEL_ID
     query_max_tool_calls: int = Field(default=6, ge=0, le=20)
+    query_embedding_role: Literal["text", "visual"] = "text"
+    query_embedding_profile_path: Path = Path("configs/processing.baseline.json")
+    query_embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "cpu"
+    query_embedding_threads: int = Field(default=2, ge=1, le=16)
+    query_embedding_offline: bool = True
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     # P08 detector weights: `cv_model.model_id` names a file here, pinned by SHA-256.
