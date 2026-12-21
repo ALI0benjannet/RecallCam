@@ -146,3 +146,12 @@ The two new services were started in the developer stack. The application backen
 not recreated during this change, so its old environment still needs the startup step
 above before a chat uses the new URLs. Full UI/LLM acceptance remains with the user.
 Temporal grounding is still unavailable until its separate service is implemented.
+
+## Latest-main integration pending
+
+Integrated main `99fb032` without conflicts. The required repeat gate could not
+complete: OrbStack stopped during stack startup on both attempts. The first failed
+disposable stack was removed; `recallcam-check-6c7749a75f46` still needs runner-only
+cleanup once Docker is stable. Earlier passing checks remain valid for the earlier
+feature snapshot, not this main integration. Merge is pending. Application volumes
+were not deleted or reset.
