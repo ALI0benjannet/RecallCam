@@ -80,10 +80,13 @@ def oracle_events(
     settings: EventSettings | None = None,
 ) -> list[Event]:
     """Events that the ground truth produces under the job's P07/P09 rules."""
+    if not chunks:
+        return []
     extractor = EventExtractor(
         camera=camera,
         chunks=[ChunkWindow(c.chunk_id, c.t_start, c.t_end) for c in chunks],
         cv_fps=cv_fps,
+        recording_end=max(c.t_end for c in chunks),
         settings=settings,
     )
     events: list[Event] = []

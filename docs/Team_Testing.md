@@ -96,3 +96,11 @@ frontend typechecking/production build and cleanup successful. No new
 real-model calls, recording jobs or app restarts were initiated by the cleanup.
 Rendered desktop/mobile review and new-provider compatibility remain team acceptance.
 Outstanding router concurrency/per-call deadline findings stay with Ons (R08).
+
+## HallSeg validation boundary failure
+
+A new HallSeg run was correctly withheld from publication because a CV track extended
+64 ms beyond its 172.736-second source. The other eight validation checks passed.
+The [producer correction and recovery guidance](Perception_Timeline_Bounds.md) caps
+track/duration-event support and preserves strict validation. The failed outputs were
+not edited or re-enqueued.
