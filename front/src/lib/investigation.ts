@@ -1,5 +1,6 @@
 import { download, openStream, request } from "./api-client";
 import type { Page } from "./types";
+import type { SearchContext } from "./investigation-context";
 
 /** Draft 0.1 of the R08 answer contract, without the audit fields kept on the server. */
 export type EvidenceClip = {
@@ -142,12 +143,20 @@ export type QuestionDetail = QuestionSummary & {
   /** Only with audit:read. */
   tool_calls: ToolCall[] | null;
 };
+export type ActivityEntry =
+  | { id: string; kind: "progress"; step: Step }
+  | { id: string; kind: "tool"; card: ToolCard }
+  | { id: string; kind: "reset" };
 export type Turn = {
   id: string;
   question: string;
   step: Step | null;
   outcome: Outcome | null;
   tools?: ToolCard[];
+  /** Public stream events only; no private model reasoning or tool arguments. */
+  activity?: ActivityEntry[];
+  /** In-memory controls used for this message, so retry does not silently change scope. */
+  context?: SearchContext;
   /** The question's language, sent once the question is understood. */
   language?: Language | null;
   draft?: Draft | null;
@@ -193,7 +202,7 @@ export const exportEvidence = (id: string) =>
 export const stepLabels: Record<Step, string> = {
   planning: "Understanding the question",
   searching: "Searching the recordings",
-  writing: "Reading the evidence",
+  writing: "Preparing the response",
   looking_closer: "Looking closer at some clips",
   correcting: "Checking the answer again",
 };
