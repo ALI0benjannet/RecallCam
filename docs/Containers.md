@@ -244,9 +244,9 @@ Migration 0014 adds [P15 index destination/cleanup records](Index_Cleanup.md). T
 
 ## Connected processing runtime
 
-The [full runtime](Full_Processing_Pipeline.md) now uses the existing worker image's
+The [full runtime](Full_Processing_Pipeline.md) uses the existing worker image's
 CV/embedding packages, stage factories and HTTP VLM/LLM adapters. No new service,
-image dependency, environment key or migration is introduced. Recreate worker and
-backend after setting the local processing-profile path; rebuild the worker if its
-installed image predates CV/embedding runtime packaging. This integration was not
-started or tested through Compose at the user's request.
+image dependency, environment key or migration is introduced. The worker and backend
+were rebuilt and recreated through Compose on 21 December 2026 from
+`feat/p03-full-processing-pipeline` with the shared baseline profile. Full live
+recording acceptance remains for the user's testing.

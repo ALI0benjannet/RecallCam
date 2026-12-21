@@ -1,9 +1,10 @@
 # Full processing integration (P03/P11/P15)
 
 Mohamed Elgheith's integration connects the existing team modules in the normal
-worker. The feature starts from main `6ffb6c3` on
-`feat/p03-full-processing-pipeline`. Implementation is source-only until the user
-completes manual acceptance; no live recording or model was exercised for this change.
+worker. The branch starts from main `6ffb6c3`, is merged with the latest `origin/main`
+(including the shared processing baseline), and had its Compose worker and backend
+rebuilt and recreated on 21 December 2026. Full live recording acceptance is left to
+the user's testing.
 
 ## What Analyze does
 
@@ -56,15 +57,16 @@ processing identity. Router cooldown resources close after the summary stage.
 
 ## Configuration required before trying a video
 
-Follow [Processing configuration](Processing_Configuration.md). The user's local
-configuration at implementation time has no `PROCESSING_CONFIG_PATH` and no
-`configs/processing.local.json`. No profile, artifact version or embedding space
-has been invented to make jobs appear runnable.
+Follow [Processing configuration](Processing_Configuration.md). Compose and
+`.env.example` select the tracked
+[`processing.baseline.json`](../configs/processing.baseline.json) by default; private
+`.env` keeps URLs, credentials, devices and local paths. The shared profile supplies
+model pins, embedding spaces and policy; deployment artifacts must still be available.
 
-1. Create the ignored local profile from
-   [processing.example.json](../configs/processing.example.json). Replace all example
-   values with actual artifact versions, tracker/selection versions and compatible
-   embedding spaces/dimensions. Keep `caption.v1` and `summary.v0.1`.
+1. Use the tracked shared baseline, or copy
+   [processing.example.json](../configs/processing.example.json) to a descriptive
+   tracked or ignored local profile and replace all example values for an agreed
+   experiment. Keep `caption.v1` and `summary.v0.1`.
 2. Place the real detector file in the worker's `CV_WEIGHTS_DIR` and pin its SHA-256
    in `cv_model.model_version` (`sha256:<64 hex>`). The file name alone is not a pin.
    In Compose the default directory is `/home/app/.cache/recallcam/cv` in the model
@@ -74,11 +76,12 @@ has been invented to make jobs appear runnable.
    must provision these pinned artifacts first. Keep query encoders compatible
    with the exact indexed spaces. Indexing itself does not deploy those optional
    query encoder/grounding HTTP services.
-4. Set `PROCESSING_CONFIG_PATH=/app/configs/processing.local.json`. Keep configured
-   Qwen HTTP and summary LLM routes reachable, and approve an external provider
-   only for footage whose policy allows it. Recreate backend and worker after
-   environment changes. Source mounts already carry the new worker modules;
-   rebuild the worker if its existing image lacks the CV/embedding dependencies.
+4. Compose defaults `PROCESSING_CONFIG_PATH` to
+   `/app/configs/processing.baseline.json`; set it explicitly only for an alternate
+   profile. Keep configured Qwen HTTP and summary LLM routes reachable, and approve
+   an external provider only for footage whose policy allows it. Recreate backend
+   and worker after environment changes; rebuild the worker if its existing image
+   lacks the CV/embedding dependencies.
 5. Save a camera configuration, upload a short recording with its real start time
    and `Africa/Tunis`, then explicitly choose Process. For an already queued,
    incomplete **unstarted** job, use **Resolve settings**. This can make it runnable
@@ -106,10 +109,15 @@ manual deletion and retention use the existing worker cleanup/fence path.
 
 ## Manual acceptance and verification limits
 
-At the user's request, no tests, lint/type checks, builds, browser checks, Compose
-startup, native model requests or full `python scripts/check.py` run were performed
-for this feature. Source formatting and focused code/document review are recorded
-separately from verification. The branch must remain unmerged pending acceptance.
+At the user's request, the full local validation gate, browser checks and live
+recording acceptance were not completed by the agent; the user performs testing.
+The shared baseline is merged and the worker/backend were rebuilt and recreated through
+Compose on 21 December 2026. In the existing local deployment, the pre-existing
+queued `Walk1.mpg` job advanced through `prepare` and failed at `perception` with a
+`PreparationError` because its MPEG1 source frame timestamps are irregular (a 0.28 s
+first gap and duplicate 0.08 s/0.0 s gaps); the job is failed with the `prepare`
+checkpoint retained. No full seven-stage recording or publication has been verified.
+The branch must remain unmerged pending acceptance.
 
 User checks: observe a short real recording move through all seven stages; confirm
 saved tracks/events, caption/static coverage, summaries and actual Qdrant entries;

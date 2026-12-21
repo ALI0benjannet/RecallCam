@@ -143,5 +143,8 @@ No new migration or environment variable is required. The shared baseline suppli
 model pins and policy; private deployment settings and model artifacts remain
 required before real processing.
 
-The local gate and runtime verification results for this integration are recorded
-in [Full processing integration](Full_Processing_Pipeline.md).
+The shared baseline from `origin/main` is merged on
+`feat/p03-full-processing-pipeline`, and the Compose worker and backend were rebuilt
+and recreated from that branch on 21 December 2026. The full local gate and live
+recording acceptance are left to the user's testing; see
+[Full processing integration](Full_Processing_Pipeline.md).

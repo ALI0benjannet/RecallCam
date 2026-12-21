@@ -166,10 +166,9 @@ real indexing/publication, browser visual review or footage throughput check was
 
 ## Shared baseline verification limits
 
-The baseline/configuration changes are on `feat/p04-shared-processing-config`,
-created from main `6ffb6c3`. The full worker assembly remains on the separate
-`feat/p03-full-processing-pipeline` branch until accepted and merged. At the user's
-request no tests, general lint/type checks, builds, Compose startup, native model
-requests or local validation gate were run for this change. Public metadata retrieval,
-configuration/document review and source formatting are not execution acceptance.
-No weights or footage were downloaded, and no job was enqueued or processed.
+The shared baseline from `feat/p04-shared-processing-config` is merged with the full
+worker assembly on `feat/p03-full-processing-pipeline`; Compose and `.env.example`
+select it by default. The user performs the full local validation gate and live
+recording acceptance. No full-gate or live-acceptance result is claimed here, and no
+model weights are committed to Git. A configured profile is a readiness snapshot, not
+proof that weights, services or an index are healthy.
