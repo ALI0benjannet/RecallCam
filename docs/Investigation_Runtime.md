@@ -154,12 +154,15 @@ No fixtures or placeholder handlers are substituted for those handoffs.
 
 ## Manual verification requested by Mohamed Elgheith
 
-Implementation and documentation are **unverified**. At the user's explicit request,
+Mohamed Elgheith reported a successful manual test and explicitly authorized merging
+the runtime on 21 December 2026. The exact scenarios and provider traces were not
+provided, so this is user-reported application verification, not an independent
+measurement of retrieval accuracy or every integration. At the user's explicit request,
 the agent did not run tests, the local validation pipeline, provider calls, browser checks
 or a stack rebuild/start for this change. Only source edits and formatting were performed. Existing regression expectations were
 updated for empty-camera planning, all tool schemas, explicit no-index outcomes and
 HTTP 503 configuration failures; those tests were not executed.
-The feature branch must remain unmerged until the user supplies verification results.
+The user-approved runtime can be merged; the automated gate remains unrun for this change.
 
 From the repository root:
 
@@ -181,4 +184,4 @@ Dense search, inspection and grounding need their configured services and actual
 
 The next code verification gate remains `python scripts/check.py`, plus a real request
 showing tool execution, its result returned to Gemini and a final streamed outcome.
-Record the user's results and update [Feature status](Feature_Status.md) before merging.
+Record any further detailed results in [Feature status](Feature_Status.md).
