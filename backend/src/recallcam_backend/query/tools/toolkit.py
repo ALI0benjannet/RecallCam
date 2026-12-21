@@ -306,7 +306,7 @@ class Toolkit:
         return ToolResult({"level": arguments.level.value}, tuple(items))
 
     def _ground_moment(
-        self, arguments: GroundMomentArguments, evidence: Mapping[str, Citation], _: float
+        self, arguments: GroundMomentArguments, evidence: Mapping[str, Citation], timeout: float
     ) -> ToolResult:
         self._scope(self.plan)
         clip = self._known(arguments.evidence_id, evidence)
@@ -319,7 +319,13 @@ class Toolkit:
         if text is None:
             raise ToolError("Give the text to locate.")
         _check_text(text)
-        moments = self.grounder.ground(text, candidate, self._window(candidate))
+        # The HTTP/frame adapter cooperates with the remaining agent budget. Existing
+        # in-memory grounder ports retain their three-argument interface.
+        bounded = getattr(self.grounder, "ground_with_timeout", None)
+        if callable(bounded):
+            moments = bounded(text, candidate, self._window(candidate), timeout=timeout)
+        else:
+            moments = self.grounder.ground(text, candidate, self._window(candidate))
         items = []
         for moment in moments:
             if moment.candidate_id != candidate.candidate_id:

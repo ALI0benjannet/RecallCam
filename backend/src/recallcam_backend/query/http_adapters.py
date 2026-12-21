@@ -4,6 +4,7 @@ Embedding services implement OpenAI's /embeddings shape. Grounding is the normal
 RecallCam /ground port documented in Investigation_Runtime.md, not a vendor payload.
 """
 
+import base64
 import math
 from dataclasses import dataclass
 
@@ -56,16 +57,33 @@ class HttpGrounder:
     base_url: str
 
     def ground(
-        self, query: str, candidate: RankedCandidate, window: TimeRange
+        self,
+        query: str,
+        candidate: RankedCandidate,
+        window: TimeRange,
+        *,
+        frames=None,
+        timeout: float | None = None,
     ) -> list[GroundedMoment]:
         try:
+            body = {
+                "query": query,
+                "candidate": candidate.model_dump(mode="json"),
+                "window": window.model_dump(mode="json"),
+            }
+            if frames is not None:
+                body["frames"] = [
+                    {
+                        "reference": frame.reference.model_dump(mode="json"),
+                        "png": base64.b64encode(frame.image.data).decode("ascii"),
+                    }
+                    for frame in frames
+                ]
+            options = {"timeout": timeout} if timeout is not None else {}
             response = self.client.post(
                 self.base_url.rstrip("/") + "/ground",
-                json={
-                    "query": query,
-                    "candidate": candidate.model_dump(mode="json"),
-                    "window": window.model_dump(mode="json"),
-                },
+                json=body,
+                **options,
             )
             response.raise_for_status()
             items = response.json()["moments"]

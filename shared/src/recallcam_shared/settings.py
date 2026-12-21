@@ -92,6 +92,16 @@ class Settings(BaseSettings):
     query_visual_collection: str = ""
     query_grounding_base_url: AnyHttpUrl | None = None
     query_grounding_api_key: SecretStr = SecretStr("")
+    query_grounding_profile_path: Path = Path("configs/processing.baseline.json")
+    query_grounding_device: Literal["auto", "cpu", "cuda", "mps"] = "cpu"
+    query_grounding_threads: int = Field(default=2, ge=1, le=16)
+    query_grounding_offline: bool = True
+    query_grounding_fps: float = Field(default=1, ge=0.2, le=2)
+    query_grounding_max_frames: int = Field(default=150, ge=2, le=150)
+    query_grounding_max_window_seconds: float = Field(default=150, gt=0, le=150)
+    query_grounding_max_edge: int = Field(default=256, ge=64, le=512)
+    query_grounding_timeout_seconds: float = Field(default=45, gt=0, le=120)
+    query_grounding_external_provider_approved: bool = False
 
     # R08 router (off by default): authorized credentials grouped by quota project.
     # See docs/LLM_Router.md.

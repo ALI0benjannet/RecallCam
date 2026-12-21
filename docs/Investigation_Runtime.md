@@ -133,8 +133,10 @@ Grounding endpoints implement the normalized application port:
 `POST <base>/ground` returns `{"moments": [...]}` with at most 20 R01 `GroundedMoment`
 objects. Candidate/video/revision/camera/chunk identity, window bounds and relative-to-
 absolute clock agreement are validated. R09 rechecks publication/access afterwards.
-This documents a serving adapter contract; it does not claim that an R06/R07 model
-server has already been deployed.
+The [R06 service implementation](Temporal_Grounding_Service.md) extends this private
+HTTP envelope with ordered `{reference, png}` samples prepared by the authorized
+backend. R01 candidate/window/moment schemas remain unchanged. R07-only endpoints
+may keep the original envelope; deployment/verification limits are recorded in the guide.
 
 ## Remaining real-service handoffs
 

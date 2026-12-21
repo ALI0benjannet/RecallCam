@@ -176,3 +176,7 @@ VLM/LLM in `.env` using `.env.example`: endpoint, protocol, model ID, model vers
 private key. The implementation requires a vision-capable OpenAI-compatible service,
 not a particular model/provider. The shared processing profile captures these resolved
 values for each job. Existing successful indexes and captured jobs remain unchanged.
+
+Temporal grounding now has a separate [HTTP service implementation](docs/Temporal_Grounding_Service.md)
+using the existing R06 baseline and caller-authorized original frames. See its guide
+for the current validation/deployment limits before claiming live grounding readiness.

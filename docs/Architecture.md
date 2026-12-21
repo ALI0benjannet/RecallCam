@@ -266,3 +266,10 @@ uses the recording lock to fence active producers against deletion. A worker-onl
 maintenance scan cleans retired/deleting revisions and retries provider failures.
 The backend can return 202 for pending indexed deletion and never issues Qdrant
 cleanup requests. The normal indexing queue and live publication gates are unchanged.
+
+## Temporal grounding boundary
+
+The [grounding service](Temporal_Grounding_Service.md) performs R06 inference in a
+separate CPU container. The application API owns authorization, original verification
+and request-time FFmpeg sampling; it loads no encoder weights. Temporary files are
+removed after decoding/inference. Background/indexing ownership is unchanged.

@@ -158,3 +158,9 @@ layout, manual model health and caption fixes are reconciled in one release bran
 HTTP model IDs/versions and endpoints are environment inputs; their concrete provenance
 is captured per job. `.env.example` is committed, private `.env` and cached weights are
 not. Shared Impeccable source/provenance is tracked without hooks or delegation.
+
+## Temporal grounding serving
+
+See [the grounding guide](Temporal_Grounding_Service.md) for startup, environment
+keys, private frame transport and cache-only defaults. Existing locked dependencies
+are reused; no migration or public processing/answer contract change is introduced.

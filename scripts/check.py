@@ -38,6 +38,7 @@ def environment() -> dict[str, str]:
         VLM_MODEL_VERSION="",
         LLM_MODEL_ID="",
         LLM_MODEL_VERSION="",
+        QUERY_GROUNDING_BASE_URL="",
     )
     env["APP_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-app:local"
     env["WORKER_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-worker:local"

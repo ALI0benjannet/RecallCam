@@ -250,3 +250,10 @@ image dependency, environment key or migration is introduced. The worker and bac
 were rebuilt and recreated through Compose on 21 December 2026 from
 `feat/p03-full-processing-pipeline` with the shared baseline profile. Full live
 recording acceptance remains for the user's testing.
+
+## Temporal grounding container
+
+[query-grounding](Temporal_Grounding_Service.md) reuses the locked CPU worker image
+for request-time inference. It has no queue consumer or DB/storage credentials and
+no host port. The application backend supplies authorized bounded PNG samples and
+calls HTTP; only the separate inference process loads encoder weights.

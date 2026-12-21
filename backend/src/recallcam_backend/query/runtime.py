@@ -21,6 +21,7 @@ from recallcam_backend.query.frame_loading import (
     PostgresInspectionOriginals,
     PrivateClipFrameSource,
 )
+from recallcam_backend.query.grounding.client import PrivateHttpGrounder
 from recallcam_backend.query.http_adapters import HttpGrounder, HttpQueryEncoder
 from recallcam_backend.query.inspection import VLMClipInspector
 from recallcam_backend.query.investigation import Investigator
@@ -87,6 +88,44 @@ class _StoredInspector:
             return VLMClipInspector(
                 client, frames, max_frames=self.settings.vlm_max_frames
             ).inspect(clip, user_question=user_question, focus=focus, timeout=timeout)
+
+
+@dataclass
+class _StoredGrounder:
+    factory: sessionmaker
+    settings: Settings
+    caller: Caller
+    plan: QueryPlan
+
+    def ground(self, query, candidate, window):
+        return self.ground_with_timeout(
+            query, candidate, window, timeout=self.settings.query_grounding_timeout_seconds
+        )
+
+    def ground_with_timeout(self, query, candidate, window, *, timeout):
+        with ExitStack() as resources:
+            storage = S3Storage(self.settings)
+            resources.callback(storage.client.close)
+            resources.callback(storage.signer.close)
+            effective = self.settings.model_copy(
+                update={
+                    "inspection_max_edge": self.settings.query_grounding_max_edge,
+                    "vlm_max_image_bytes": 262144,
+                }
+            )
+            frames = PrivateClipFrameSource(
+                PostgresInspectionOriginals(self.factory, self.caller, self.plan),
+                storage,
+                effective,
+                frame_limit=self.settings.query_grounding_max_frames,
+            )
+            adapter = HttpGrounder(
+                _http_client(resources, self.settings, self.settings.query_grounding_api_key),
+                str(self.settings.query_grounding_base_url),
+            )
+            return PrivateHttpGrounder(adapter, frames, self.settings).ground_with_timeout(
+                query, candidate, window, timeout=timeout
+            )
 
 
 class InvestigationRuntime:
@@ -163,12 +202,6 @@ class InvestigationRuntime:
                     settings.query_text_embedding_prefix if family == "text" else "",
                 )
                 setattr(search, name, DenseRetriever(retriever, encoder, index, collection, kind))
-            grounder = None
-            if settings.query_grounding_base_url:
-                grounder = HttpGrounder(
-                    _http_client(resources, settings, settings.query_grounding_api_key),
-                    str(settings.query_grounding_base_url),
-                )
             investigator = Investigator(
                 planner=QueryPlanner(llm),
                 agent=_ConfiguredAnswerAgent(settings, policy),
@@ -178,7 +211,11 @@ class InvestigationRuntime:
                 default_timezone=settings.query_timezone,
                 captions=PostgresCaptions(self.factory),
                 summaries=PostgresSummaries(self.factory),
-                grounder=grounder,
+                grounder_factory=(
+                    (lambda caller, plan: _StoredGrounder(self.factory, settings, caller, plan))
+                    if settings.query_grounding_base_url
+                    else None
+                ),
                 inspector_factory=lambda caller, plan: _StoredInspector(
                     self.factory, settings, caller, plan
                 ),

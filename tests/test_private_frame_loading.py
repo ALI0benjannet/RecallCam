@@ -455,3 +455,11 @@ def test_real_private_object_stream_has_bounded_socket_reads(media, tmp_path):
         storage.delete_prefix(settings.s3_bucket, prefix)
         storage.client.close()
         storage.signer.close()
+
+
+def test_grounding_samples_fixed_rate_on_the_original_timeline(media):
+    source, _, _ = source_for(media)
+    original = media[0]
+    frames = source.frames(candidate(original, start=0, end=1.8), max_frames=2, fps=1, timeout=10)
+    assert [f.reference.t for f in frames] == pytest.approx([0, 1], abs=0.001)
+    assert not list(source.settings.data_dir.iterdir())

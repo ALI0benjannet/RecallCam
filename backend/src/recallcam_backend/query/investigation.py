@@ -109,6 +109,7 @@ class Investigator:
     grounder: Grounder | None = None
     inspector: ClipInspector | None = None
     inspector_factory: Callable[[Caller, QueryPlan], ClipInspector] | None = None
+    grounder_factory: Callable[[Caller, QueryPlan], Grounder] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     def run(
@@ -165,7 +166,9 @@ class Investigator:
             default_timezone=self.default_timezone,
             captions=self.captions,
             summaries=self.summaries,
-            grounder=self.grounder,
+            grounder=(
+                self.grounder_factory(caller, plan) if self.grounder_factory else self.grounder
+            ),
             inspector=(
                 self.inspector_factory(caller, plan) if self.inspector_factory else self.inspector
             ),
