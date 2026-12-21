@@ -260,10 +260,12 @@ def extract_frames(
         *PRESENTATION_TIMES,
         "-ss",
         f"{seek:.6f}",
-        "-i",
-        str(original),
+        # Input duration: the demuxer stops after the span. As an output option it never
+        # triggered (the select filter emits nothing later), so FFmpeg decoded to the end.
         "-t",
         f"{span:.6f}",
+        "-i",
+        str(original),
         "-map",
         "0:v:0",
         "-vf",
@@ -474,10 +476,12 @@ def iter_cv_frames(
         *PRESENTATION_TIMES,
         "-ss",
         f"{seek:.6f}",
-        "-i",
-        str(original),
+        # Input duration, as in `extract_frames`: stop reading after the batch instead of
+        # decoding the rest of the original for every batch.
         "-t",
         f"{offset + span + 2 * source_period:.6f}",
+        "-i",
+        str(original),
         "-map",
         "0:v:0",
         "-an",
