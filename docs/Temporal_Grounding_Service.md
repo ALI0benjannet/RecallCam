@@ -92,9 +92,22 @@ or person counts. Clickable answer timestamps remain a separate navigation featu
 
 ## Verification and merge status
 
-Implementation and focused verification are in progress on
-`feat/r06-temporal-grounding-service`. Docker stopped repeatedly during the preceding
-query-embedding main-sync gate; that merge remains pending. This service was developed
-independently from main `99fb032` rather than folding unmerged feature work into it.
-Full local validation and real cached-model/recording acceptance remain pending until
-Docker is stable. No original recording or index was changed.
+Implemented on `feat/r06-temporal-grounding-service`, integrating main `fb5d468`
+after the query-embedding feature was validated and merged. The earlier Docker
+availability blocker is resolved. Main's query encoder services and P06 FFmpeg
+batch-bound fix are preserved.
+
+Focused grounding, baseline and private-frame checks passed: **46 passed, 5 skipped**.
+These exercise synthetic HTTP vectors, R01 output compatibility, frame timing,
+authorization/revocation, limits, failure responses and scratch cleanup. Skips cover
+unconfigured database tests and opt-in real-model checks in that focused run. After integrating main, the full local gate passed: **1,344 Python tests passed,
+3 skipped**, plus **10 frontend timestamp tests**, lint/format, all contracts,
+migrations/schema drift, container integration, frontend production build and
+disposable-stack cleanup. The first run caught a merge-introduced formatting issue;
+it was fixed before this passing repeat. No application volumes were reset.
+
+The new service was started separately. A live recording smoke check did not execute
+because the developer application's backend was stopped. No backend/worker restart,
+LLM/VLM request, model download or original/index mutation was performed. Real cached
+model/recording and chat acceptance remain pending; passing fixture tests do not
+establish temporal localization quality.

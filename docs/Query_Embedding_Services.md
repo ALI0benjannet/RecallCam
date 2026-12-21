@@ -121,7 +121,8 @@ PY
 Then ask a descriptive question in Investigate and inspect `search_chunks` activity.
 Existing authorization, publication, citation and deletion checks remain in R03/R09.
 This feature does not force the LLM to choose a tool or fix planner/counting/caption
-quality. `ground_moment` still needs a separate live grounding deployment.
+quality. `ground_moment` uses a separate [grounding deployment](Temporal_Grounding_Service.md),
+whose implementation and acceptance status are tracked independently.
 
 ## Verification
 
@@ -145,7 +146,8 @@ were downloaded, no LLM/VLM requests were sent and no recording/index data was c
 The two new services were started in the developer stack. The application backend was
 not recreated during this change, so its old environment still needs the startup step
 above before a chat uses the new URLs. Full UI/LLM acceptance remains with the user.
-Temporal grounding is still unavailable until its separate service is implemented.
+Temporal grounding is implemented separately in [the grounding service](Temporal_Grounding_Service.md);
+its live model/recording acceptance remains separate from these encoder checks.
 
 ## Latest-main integration verified
 

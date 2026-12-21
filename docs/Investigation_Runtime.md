@@ -140,15 +140,17 @@ may keep the original envelope; deployment/verification limits are recorded in t
 
 ## Remaining real-service handoffs
 
-- P15 publication/processing integration (Mohamed Elgheith) is still needed for actual
-  searchable footage, **not** to submit normal questions or receive a no-data response.
+- P15 publication/processing integration (Mohamed Elgheith) has a real completed
+  recording receipt in [team testing](Team_Testing.md). Broader archive/recovery
+  acceptance remains; normal questions still work with an empty archive.
 - Query encoder HTTP serving is implemented by the [query embedding services](Query_Embedding_Services.md),
   coordinated by Mohamed Elgheith using Gheith Mahmoud’s P10/P13 encoders. Matching
   collection/space/version settings are supplied in `.env.example`; acceptance is recorded
-  in the service guide. R06 grounding/frame hosting remains separate.
+  in the service guide. R06 now has separate [private-frame HTTP hosting](Temporal_Grounding_Service.md);
+  real recording/chat grounding acceptance remains pending.
 - R07 serving (Boutheina; hosting coordinated by Mohamed Elgheith) must implement the
-  normalized grounding port, or an adapter around the existing grounders, before real
-  temporal grounding is available. Its schema is already exposed.
+  normalized grounding port, or an adapter around the existing trained grounder,
+  before trained temporal grounding is available. R06 baseline serving is independent.
 - R08 router cooldown/deadline findings remain with Ons as recorded in
   [the deployment review](LLM_Router.md#deployment-review--21-december-2026). The answering
   agent has its existing outer deadline. These findings are not an empty-index gate.

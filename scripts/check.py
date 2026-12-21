@@ -39,7 +39,6 @@ def environment() -> dict[str, str]:
         LLM_MODEL_ID="",
         LLM_MODEL_VERSION="",
         QUERY_GROUNDING_BASE_URL="",
-
         QUERY_TEXT_EMBEDDING_BASE_URL="",
         QUERY_VISUAL_EMBEDDING_BASE_URL="",
         QUERY_TEXT_EMBEDDING_MODEL_ID="",
