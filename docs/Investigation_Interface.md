@@ -65,6 +65,6 @@ Camera timezones and original-recording offsets determine playback positions. Am
 sources/dates open a source chooser; unsupported times remain plain text. Numeric
 citations remain available. This changes navigation, not timestamp accuracy.
 
-Ten focused Node tests passed. Full local gate passed; live seeking remains unverified.
+Ten focused Node tests passed. Full local gate passed; Mohamed Elgheith confirmed the timestamp navigation works and authorized merge.
 Chrome rendered the controls, but private playback reported backend unavailability.
-The user will continue testing. No backend contract or model behaviour changed.
+The earlier Chrome playback check encountered backend unavailability; the later successful user test completes this scoped acceptance. No backend contract or model behaviour changed.
