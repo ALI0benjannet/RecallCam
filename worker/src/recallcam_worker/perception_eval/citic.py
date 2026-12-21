@@ -17,6 +17,24 @@ from pathlib import Path
 
 VIDEO_FPS = 25.0
 
+# Clothing of the two annotated people, read on HallWide crops of every capture (21 Dec
+# 2026). The same two people appear in all captures; capture 3 swaps their GT IDs.
+# A dark charcoal T-shirt reads as black or grey; jeans and black trousers are strict.
+OUTFITS: dict[str, dict[str, frozenset[str]]] = {
+    "all-black": {"upper": frozenset({"black"}), "lower": frozenset({"black"})},
+    "print-and-jeans": {"upper": frozenset({"black", "grey"}), "lower": frozenset({"blue"})},
+}
+CAPTURE_OUTFITS: dict[int, dict[int, str]] = {
+    1: {1: "all-black", 2: "print-and-jeans"},
+    2: {1: "all-black", 2: "print-and-jeans"},
+    3: {1: "print-and-jeans", 2: "all-black"},
+}
+
+
+def capture_outfits(capture: int) -> dict[int, dict[str, frozenset[str]]]:
+    """Accepted colours per region for each GT person of a capture."""
+    return {person: OUTFITS[name] for person, name in CAPTURE_OUTFITS[capture].items()}
+
 
 @dataclass(frozen=True)
 class GroundTruthPoint:

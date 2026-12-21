@@ -92,3 +92,33 @@ def test_conflicting_votes_leave_the_colour_unset():
     for colour in (Colour.RED, Colour.BLUE, Colour.GREEN, Colour.RED, Colour.BLUE):
         votes.add(RegionColour(colour, 0.6))
     assert votes.decide() is None
+
+
+def hsv_pixel(hue: float, saturation: float, value: float) -> tuple[int, int, int]:
+    import colorsys
+
+    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue / 360, saturation, value))
+
+
+@pytest.mark.parametrize(
+    ("hsv", "expected"),
+    [
+        # Faded jeans as measured on CITIC-MTMC HallWide (hue 205-223, saturation ~0.1).
+        ((210, 0.10, 0.30), Colour.BLUE),
+        ((220, 0.12, 0.42), Colour.BLUE),
+        ((205, 0.25, 0.20), Colour.BLUE),
+        # Near-neutral greys keep their names, even with a slight cool cast.
+        ((210, 0.05, 0.60), Colour.GREY),
+        ((220, 0.06, 0.30), Colour.BLACK),
+        ((216, 0.05, 0.37), Colour.GREY),
+        # Outside the denim band: dark (black), bright (white) or not blue.
+        ((230, 0.15, 0.15), Colour.BLACK),
+        ((210, 0.10, 0.85), Colour.WHITE),
+        ((30, 0.12, 0.40), Colour.GREY),
+        ((150, 0.12, 0.40), Colour.GREY),
+        # Saturated blue is unchanged.
+        ((225, 0.60, 0.50), Colour.BLUE),
+    ],
+)
+def test_faded_denim_is_blue_while_near_neutral_greys_stay_grey(hsv, expected):
+    assert name_colour(*hsv_pixel(*hsv)) == expected

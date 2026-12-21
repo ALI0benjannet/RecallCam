@@ -189,9 +189,9 @@ export default function InvestigatePage() {
     setSelection(null);
     setActiveTurn(on ? sampleTurns[0].id : null);
   }
-  function selectClip(turnId: string, clipId: string) {
+  function selectClip(turnId: string, clipId: string, time?: number) {
     setActiveTurn(turnId);
-    setSelection((previous) => ({ turnId, clipId, request: (previous?.request ?? 0) + 1 }));
+    setSelection((previous) => ({ turnId, clipId, time, request: (previous?.request ?? 0) + 1 }));
   }
 
   const turns = sample ? sampleTurns : liveTurns;
@@ -277,7 +277,7 @@ export default function InvestigatePage() {
                 turn={turn}
                 active={turn.id === activeTurn}
                 selectedClip={selection?.turnId === turn.id ? selection.clipId : null}
-                onClip={(clipId) => selectClip(turn.id, clipId)}
+                onClip={(clipId, time) => selectClip(turn.id, clipId, time)}
                 onShowEvidence={() => {
                   setActiveTurn(turn.id);
                   setSelection(null);

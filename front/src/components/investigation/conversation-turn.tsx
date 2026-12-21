@@ -1,6 +1,8 @@
 "use client";
 
 import { Bot } from "lucide-react";
+import { AnswerTimestamp } from "@/components/investigation/answer-timestamp";
+import { answerParts } from "@/lib/answer-timestamps";
 import { ResponseActivity } from "@/components/investigation/response-activity";
 import { cn } from "cn";
 import { VerdictButtons, type Review } from "@/components/investigation/review";
@@ -13,6 +15,7 @@ import {
   type Answer,
   type Draft,
   type Outcome,
+  type Recording,
   type Turn,
 } from "@/lib/investigation";
 
@@ -27,14 +30,15 @@ function AnswerText({
   timeZone,
   selectedClip,
   onClip,
+  recordings,
 }: {
   answer: Answer;
+  recordings: Record<string, Recording>;
   timeZone: (videoId: string) => string;
   selectedClip: string | null;
-  onClip: (clipId: string) => void;
+  onClip: (clipId: string, time?: number) => void;
 }) {
   const numbers = citationNumbers(answer);
-  const clips = new Map(answer.citations.map((clip) => [clip.id, clip]));
   return (
     <div lang={answer.plan.language} className="max-w-[75ch] space-y-3 text-sm leading-7">
       {answer.text
@@ -42,29 +46,41 @@ function AnswerText({
         .filter((line) => line.trim())
         .map((line, index) => (
           <p key={index} dir="auto">
-            {line.split(/(\[c\d+\])/).map((part, position) => {
-              const clip = clips.get(/^\[(c\d+)\]$/.exec(part)?.[1] ?? "");
-              if (!clip) return part;
-              const time = formatClock(clip.t_start_abs, timeZone(clip.video_id));
-              return (
-                <button
-                  key={position}
-                  type="button"
-                  aria-label={`Play evidence ${numbers.get(clip.id)}, from ${time}`}
-                  title={`Play from ${time}`}
-                  aria-pressed={selectedClip === clip.id}
-                  onClick={() => onClip(clip.id)}
-                  className={cn(
-                    "mx-0.5 inline-grid h-6 min-w-6 place-items-center rounded-md px-1.5 align-baseline text-xs font-semibold tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97]",
-                    selectedClip === clip.id
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-sage text-sage-foreground hover:bg-highlight",
-                  )}
-                >
-                  {numbers.get(clip.id)}
-                </button>
-              );
-            })}
+            {answerParts(line, answer.citations, (id) => recordings[id]?.timezone ?? "").map(
+              (part, position) => {
+                if (part.kind === "text") return part.text;
+                if (part.kind === "timestamp")
+                  return (
+                    <AnswerTimestamp
+                      key={position}
+                      text={part.text}
+                      targets={part.targets}
+                      recordings={recordings}
+                      onClip={onClip}
+                    />
+                  );
+                const clip = part.clip;
+                const time = formatClock(clip.t_start_abs, timeZone(clip.video_id));
+                return (
+                  <button
+                    key={position}
+                    type="button"
+                    aria-label={`Play evidence ${numbers.get(clip.id)}, from ${time}`}
+                    title={`Play from ${time}`}
+                    aria-pressed={selectedClip === clip.id}
+                    onClick={() => onClip(clip.id)}
+                    className={cn(
+                      "mx-0.5 inline-grid h-6 min-w-6 place-items-center rounded-md px-1.5 align-baseline text-xs font-semibold tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97]",
+                      selectedClip === clip.id
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-sage text-sage-foreground hover:bg-highlight",
+                    )}
+                  >
+                    {numbers.get(clip.id)}
+                  </button>
+                );
+              },
+            )}
           </p>
         ))}
     </div>
@@ -151,7 +167,7 @@ export function ConversationTurn({
   turn: Turn;
   active: boolean;
   selectedClip: string | null;
-  onClip: (clipId: string) => void;
+  onClip: (clipId: string, time?: number) => void;
   onShowEvidence?: () => void;
   /** Only for questions asked on this page. */
   onRetry?: () => void;
@@ -193,6 +209,7 @@ export function ConversationTurn({
           <>
             <AnswerText
               answer={answer}
+              recordings={outcome.recordings}
               timeZone={(id) =>
                 outcome.recordings[id]?.timezone ?? answer.plan.time_range?.timezone ?? "UTC"
               }

@@ -254,7 +254,7 @@ def main() -> int:
                         "front",
                         "sh",
                         "-c",
-                        "npm run typecheck && npm run build -- --webpack",
+                        "npm test && npm run typecheck && npm run build -- --webpack",
                     ],
                     env,
                 )

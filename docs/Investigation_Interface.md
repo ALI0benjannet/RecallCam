@@ -57,3 +57,14 @@ rules; required purpose reused per question; Enter/Shift+Enter/IME; live text an
 while tools run; Stop/error/reset states; scrolling up during generation; citations and
 evidence; sample mode; history and audit permissions. Run the normal local gate before
 claiming automated verification.
+
+## Clickable answer timestamps
+
+Clock times in final answers now seek within the cited recording in chat and history.
+Camera timezones and original-recording offsets determine playback positions. Ambiguous
+sources/dates open a source chooser; unsupported times remain plain text. Numeric
+citations remain available. This changes navigation, not timestamp accuracy.
+
+Ten focused Node tests passed. Full local gate passed; Mohamed Elgheith confirmed the timestamp navigation works and authorized merge.
+Chrome rendered the controls, but private playback reported backend unavailability.
+The earlier Chrome playback check encountered backend unavailability; the later successful user test completes this scoped acceptance. No backend contract or model behaviour changed.
