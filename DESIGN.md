@@ -201,3 +201,7 @@ and source. Keep model results independent of worker-snapshot age. Per-model che
 buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
 page polling only read cached state. Preserve the palette, accessible status words and
 top-right notifications. This refinement is integrated into the consolidated team-testing release; rendered acceptance remains pending.
+
+Clickable clocks in checked answers use underlined forest text buttons, with keyboard
+focus and a shared source-choice dropdown when ambiguous. Reuse private player seeks
+and preserve numeric citations. Unsupported clock/source associations stay plain text.
