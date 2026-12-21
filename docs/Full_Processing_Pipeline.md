@@ -117,7 +117,8 @@ queued `Walk1.mpg` job advanced through `prepare` and failed at `perception` wit
 `PreparationError` because its MPEG1 source frame timestamps are irregular (a 0.28 s
 first gap and duplicate 0.08 s/0.0 s gaps); the job is failed with the `prepare`
 checkpoint retained. No full seven-stage recording or publication has been verified.
-The branch must remain unmerged pending acceptance.
+The branch was merged into `main` on 21 December 2026 at the user's request; live
+acceptance remains pending.
 
 User checks: observe a short real recording move through all seven stages; confirm
 saved tracks/events, caption/static coverage, summaries and actual Qdrant entries;
