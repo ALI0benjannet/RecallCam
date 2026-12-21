@@ -66,7 +66,7 @@ model pins, embedding spaces and policy; deployment artifacts must still be avai
 1. Use the tracked shared baseline, or copy
    [processing.example.json](../configs/processing.example.json) to a descriptive
    tracked or ignored local profile and replace all example values for an agreed
-   experiment. Keep `caption.v1` and `summary.v0.1`.
+   experiment. Keep `caption.v2` and `summary.v0.1`.
 2. Place the real detector file in the worker's `CV_WEIGHTS_DIR` and pin its SHA-256
    in `cv_model.model_version` (`sha256:<64 hex>`). The file name alone is not a pin.
    In Compose the default directory is `/home/app/.cache/recallcam/cv` in the model
@@ -125,6 +125,13 @@ saved tracks/events, caption/static coverage, summaries and actual Qdrant entrie
 confirm success makes it searchable through the existing catalogue; exercise a
 service failure and retry, worker interruption, replacement and deletion. A heartbeat,
 queue delivery or successful HTTP caption alone cannot establish this full flow.
+
+On 21 December the user's running job advanced through `prepare`, `perception` and
+`visual_embeddings` (22 chunks), then failed at `captions` after 11/22 chunks because
+Qwen returned track ID `"0"` as a `supporting_event_ids` value when no events were
+supplied. `caption.v2` and the bounded correction retry were added on a feature branch;
+the captured `caption.v1` job can be retried after the worker reloads. The worker has
+not been rebuilt and the full local gate remains unrun at the user's request.
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal
 grounding service hosting, representative dataset evaluation and performance targets

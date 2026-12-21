@@ -32,7 +32,7 @@
   "vlm_model": {
     "model_id": "qwen/qwen3-vl-4b",
     "model_version": "REPLACE_SERVED_VLM_ARTIFACT_VERSION",
-    "prompt_version": "caption.v1"
+    "prompt_version": "caption.v2"
   },
   "llm_model": {
     "model_id": "REPLACE_LLM_MODEL_ID",

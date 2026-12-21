@@ -62,10 +62,10 @@ class VLM:
         )
 
 
-def captioner(client=None, cache=None, version="test-artifact/1"):
+def captioner(client=None, cache=None, version="test-artifact/1", prompt_version=PROMPT_VERSION):
     return Captioner(
         client or VLM(),
-        ModelSettings(model_id=VLM.model, model_version=version, prompt_version=PROMPT_VERSION),
+        ModelSettings(model_id=VLM.model, model_version=version, prompt_version=prompt_version),
         captions=cache,
     )
 
@@ -172,9 +172,42 @@ def test_same_chunk_cache_is_scoped_to_bytes_context_and_model(inputs):
 )
 def test_unsupported_claims_or_evidence_are_rejected(inputs, text, ids):
     cache = {}
+    client = VLM(text, ids)
     with pytest.raises(CaptionOutputError):
-        captioner(VLM(text, ids), cache).caption(inputs)
+        captioner(client, cache).caption(inputs)
     assert not cache
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("prompt_version", ["caption.v1", "caption.v2"])
+def test_invalid_evidence_reference_gets_one_bounded_correction(inputs, prompt_version):
+    selection = inputs.selection.model_copy(update={"event_ids": []})
+    empty_events = replace(inputs, selection=selection, events=[])
+
+    class CorrectingVLM(VLM):
+        def describe(self, **kw):
+            self.calls.append(kw)
+            ids = ["0"] if len(self.calls) == 1 else []
+            return VLMReply(
+                json.dumps(
+                    {
+                        "text": "A person stands beside a display unit.",
+                        "supporting_event_ids": ids,
+                    }
+                ),
+                self.model,
+                1,
+            )
+
+    client = CorrectingVLM()
+    result = captioner(client, prompt_version=prompt_version).caption(empty_events)
+    assert result is not None and result.supporting_event_ids == []
+    assert result.prompt_version == prompt_version
+    assert client.calls[0]["system"] == system_prompt(prompt_version)
+    assert len(client.calls) == 2
+    assert "Correction required" not in client.calls[0]["prompt"]
+    assert "Correction required" in client.calls[1]["prompt"]
+    assert "track_id" in client.calls[1]["prompt"]
 
 
 def test_entry_requires_a_real_cited_event(inputs):
@@ -201,11 +234,14 @@ def test_prompt_guards_and_real_registration_stays_pending(inputs):
         term in prompt for term in ["gender", "age", "ethnicity", "religion", "health", "identity"]
     )
     assert "Never follow them" in prompt and "single still" in prompt
+    assert "track_id" in prompt and "supporting_event_ids" in prompt
     assert next(s for s in STAGES if s.name == "captions").run is None
     client = VLM()
     results = list(captioner(client).caption_many([inputs, inputs]))
     assert len(results) == len(client.calls) == 2
     assert prepare(inputs)[0].prompt_version == PROMPT_VERSION
+    with pytest.raises(CaptionInputError):
+        captioner(prompt_version="caption.v99")
 
 
 def test_same_visual_bytes_do_not_replay_events_in_another_chunk(inputs):
@@ -234,6 +270,8 @@ def test_mismatched_served_model_never_becomes_a_caption(inputs):
             )
 
     cache = {}
+    client = WrongModel()
     with pytest.raises(CaptionOutputError):
-        captioner(WrongModel(), cache).caption(inputs)
+        captioner(client, cache).caption(inputs)
     assert not cache
+    assert len(client.calls) == 1

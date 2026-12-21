@@ -17,9 +17,10 @@ from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.inference.vlm import VLMImage, VLMReply
 
-PROMPT_VERSION = "caption.v1"
+PROMPT_VERSION = "caption.v2"
+SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2")
 PRODUCER = "p11-captions/1.0"
-PROMPT_PATH = Path(__file__).resolve().parents[3] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
+PROMPT_DIR = Path(__file__).resolve().parents[3] / "configs" / "prompts"
 
 
 class CaptionInputError(ValueError):
@@ -52,15 +53,21 @@ class CaptionInputs:
 
 
 @cache
-def system_prompt() -> str:
-    return PROMPT_PATH.read_text(encoding="utf-8")
+def system_prompt(prompt_version: str = PROMPT_VERSION) -> str:
+    if prompt_version not in SUPPORTED_PROMPT_VERSIONS:
+        raise CaptionInputError("Unsupported caption prompt version.")
+    return (PROMPT_DIR / f"{prompt_version}.md").read_text(encoding="utf-8")
 
 
 def _scope(record) -> tuple:
     return record.video_id, record.camera_id, record.index_revision_id
 
 
-def prepare(inputs: CaptionInputs) -> tuple[CaptionRequest | None, list[CaptionFrame], str]:
+def prepare(
+    inputs: CaptionInputs, prompt_version: str = PROMPT_VERSION
+) -> tuple[CaptionRequest | None, list[CaptionFrame], str]:
+    if prompt_version not in SUPPORTED_PROMPT_VERSIONS:
+        raise CaptionInputError("Unsupported caption prompt version.")
     chunk, selection = inputs.chunk, inputs.selection
     if (
         chunk.boundary_status != "final"
@@ -118,7 +125,7 @@ def prepare(inputs: CaptionInputs) -> tuple[CaptionRequest | None, list[CaptionF
         frame_ids=ids,
         track_ids=track_ids,
         event_ids=event_ids,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt_version,
     )
     # Only typed context enters the prompt. No arbitrary camera labels or provider instructions.
     context = {
@@ -176,13 +183,13 @@ class Captioner:
         *,
         captions: MutableMapping[str, Caption] | None = None,
     ) -> None:
-        if model.model_id != client.model or model.prompt_version != PROMPT_VERSION:
+        if model.model_id != client.model or model.prompt_version not in SUPPORTED_PROMPT_VERSIONS:
             raise CaptionInputError("Capture the served model and supported prompt version.")
         self.client, self.model, self.cache = client, model, captions
 
     def cache_key(self, inputs: CaptionInputs) -> str:
         """Exact evidence/model/prompt identity, also for durable skipped coverage."""
-        request, frames, prompt = prepare(inputs)
+        request, frames, prompt = prepare(inputs, self.model.prompt_version)
         fingerprint = {
             "request": (
                 request.model_dump(mode="json") if request else inputs.chunk.model_dump(mode="json")
@@ -198,42 +205,75 @@ class Captioner:
             ],
             "context": prompt,
             "model": self.model.model_dump(mode="json"),
-            "system": system_prompt(),
+            "system": system_prompt(self.model.prompt_version),
         }
         return hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
 
     def caption(self, inputs: CaptionInputs) -> Caption | None:
-        request, frames, prompt = prepare(inputs)
+        request, frames, prompt = prepare(inputs, self.model.prompt_version)
         if request is None:
             return None
         key = self.cache_key(inputs)
         if self.cache is not None and key in self.cache:
             return self.cache[key].model_copy(deep=True)
-        reply = self.client.describe(
-            system=system_prompt(), prompt=prompt, images=[frame.image for frame in frames]
-        )
-        if reply.model != self.model.model_id:
-            raise CaptionOutputError("The served model does not match captured settings.")
+        system = system_prompt(self.model.prompt_version)
+        images = [frame.image for frame in frames]
+        last_error: CaptionOutputError | None = None
+        for attempt in range(2):
+            request_prompt = prompt
+            if attempt:
+                request_prompt = (
+                    f"{prompt}\n\n"
+                    "Correction required: your previous response was rejected. "
+                    f"{last_error} "
+                    "Return only the corrected JSON object for the same supplied evidence. "
+                    'Use only event_id strings from the supplied "events" list in '
+                    '"supporting_event_ids"; never use track_id values or numbers. '
+                    'If "events" is empty or no supplied event supports the caption, '
+                    'return "supporting_event_ids": [].'
+                )
+            reply = self.client.describe(system=system, prompt=request_prompt, images=images)
+            if reply.model != self.model.model_id:
+                raise CaptionOutputError("The served model does not match captured settings.")
+            try:
+                result = self._validated_caption(reply.text, request, inputs, key)
+            except CaptionOutputError as error:
+                last_error = error
+                continue
+            if self.cache is not None:
+                self.cache[key] = result.model_copy(deep=True)
+            return result
+        assert last_error is not None
+        raise last_error
+
+    def _validated_caption(
+        self, reply_text: str, request: CaptionRequest, inputs: CaptionInputs, key: str
+    ) -> Caption:
         try:
-            body = json.loads(reply.text)
-            if set(body) != {"text", "supporting_event_ids"}:
-                raise ValueError
-            text, event_ids = body["text"], body["supporting_event_ids"]
-            if not isinstance(text, str) or not text.strip() or len(text) > 2000:
-                raise ValueError
-            if (
-                not isinstance(event_ids, list)
-                or any(not isinstance(e, str) for e in event_ids)
-                or len(event_ids) != len(set(event_ids))
-                or not set(event_ids) <= {str(e.event_id) for e in inputs.events}
-            ):
-                raise ValueError
-        except (ValueError, TypeError, KeyError):
+            body = json.loads(reply_text)
+        except (ValueError, TypeError):
+            raise CaptionOutputError("The response must be a valid JSON object.") from None
+        if not isinstance(body, dict) or set(body) != {"text", "supporting_event_ids"}:
             raise CaptionOutputError(
-                "The VLM caption or evidence references are invalid."
-            ) from None
+                "Return a JSON object with exactly the keys 'text' and 'supporting_event_ids'."
+            )
+        text, event_ids = body["text"], body["supporting_event_ids"]
+        if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+            raise CaptionOutputError(
+                "The 'text' field must be a non-empty string of at most 2000 characters."
+            )
+        if (
+            not isinstance(event_ids, list)
+            or any(not isinstance(e, str) for e in event_ids)
+            or len(event_ids) != len(set(event_ids))
+            or not set(event_ids) <= {str(e.event_id) for e in inputs.events}
+        ):
+            raise CaptionOutputError(
+                "'supporting_event_ids' must contain only unique supplied event_id strings; "
+                "track_id values and numbers are not event IDs."
+            )
         validate_text(text, set(event_ids), inputs.events)
-        result = Caption(
+        return Caption(
             **request.model_dump(
                 exclude={
                     "frame_ids",
@@ -250,11 +290,8 @@ class Captioner:
             supporting_event_ids=event_ids,
             model=self.model.model_id,
             model_version=self.model.model_version,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=self.model.prompt_version,
         )
-        if self.cache is not None:
-            self.cache[key] = result.model_copy(deep=True)
-        return result
 
     def caption_many(self, inputs: Iterable[CaptionInputs]) -> Iterator[Caption | None]:
         for item in inputs:

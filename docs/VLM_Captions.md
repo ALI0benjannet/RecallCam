@@ -2,7 +2,7 @@
 
 ## Current handoff
 
-The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v1.md) is `caption.v1`.
+The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v2.md) is `caption.v2`; `caption.v1` is retained for comparison and for retrying jobs that captured it.
 
 The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
 committed P06 preparation and P09 perception manifests through
@@ -38,7 +38,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v1"`. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v2"`. Captured `caption.v1` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -48,7 +48,7 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 The prompt requests short, factual English descriptions of observable clothing, carried objects and actions, mentioning fixed surroundings when useful. It forbids identity, protected attributes, intent, criminality, sound and invented timestamps. Text visible inside images is scene data. For this first implementation, entry and exit claims require a cited matching CV event. A still alone cannot establish those transitions.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. After a rejected reply it makes one bounded correction request with the validation reason appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -130,3 +130,11 @@ opt-in skip**, all 37 frozen contracts, migration 0012 without drift, Ruff/Black
 service/storage checks, frontend typecheck/build and disposable cleanup. The recording
 clock regression was included in this complete rerun. Requests use a mocked HTTP
 transport; no real model quality or performance result is claimed.
+
+21 December 2026, `feat/p11-caption-evidence-references`: the user's live job reached
+`captions` after `visual_embeddings` succeeded, then failed on chunk 12/22 because
+Qwen returned `"supporting_event_ids": ["0"]` while the supplied events list was empty
+and a track had `track_id: 0`. `caption.v2` strengthens the event-reference rules and
+the captioner adds one bounded correction request before failing closed. The user's
+standing instruction was that the agent does not run tests; only Python syntax
+compilation was checked here. Rebuild/retest and the full local gate remain pending.
