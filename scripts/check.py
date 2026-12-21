@@ -30,6 +30,8 @@ def environment() -> dict[str, str]:
         DATABASE_URL="postgresql+psycopg://recallcam_check:disposable-local-check@postgres:5432/recallcam_check",
         RETENTION_SWEEP_INTERVAL_SECONDS="60",
         HEALTH_MODEL_PROBES_ENABLED="false",
+        STANDING_QUERIES_ENABLED="false",
+        SMTP_ENABLED="false",
         VLM_STARTUP_WARMUP_ENABLED="false",
         # Deployment model choices must not change isolated fixture assumptions or
         # cause an unconfigured test to acquire a real provider/profile implicitly.

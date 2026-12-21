@@ -34,6 +34,18 @@ class Settings(BaseSettings):
     playback_conversion_threads: int = Field(default=2, ge=1, le=16)
     playback_conversion_max_bytes: int = Field(default=20 * 1024**3, ge=1024**2, le=200 * 1024**3)
     retention_sweep_interval_seconds: int = Field(default=60, ge=15, le=86400)
+    standing_queries_enabled: bool = False
+    standing_query_interval_seconds: int = Field(default=10, ge=2, le=300)
+    standing_query_prompt_path: Path = Path("configs/prompts/standing_query.v1.md")
+    app_public_url: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "ssl"] = "starttls"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from_email: str = ""
+    smtp_timeout_seconds: float = Field(default=15, ge=1, le=60)
     ffprobe_binary: str = "ffprobe"
     ffmpeg_binary: str = "ffmpeg"
     data_dir: Path = Path("data")

@@ -205,3 +205,15 @@ top-right notifications. This refinement is integrated into the consolidated tea
 Clickable clocks in checked answers use underlined forest text buttons, with keyboard
 focus and a shared source-choice dropdown when ambiguous. Reuse private player seeks
 and preserve numeric citations. Unsupported clock/source associations stay plain text.
+
+## Watch rules and notifications
+
+R14 extends the existing Operate interface: a compact saved-rule list and an inline
+condition/schedule editor, using shared fields, buttons, confirmations and notification
+patterns. Camera line/zone choices show names. Keep the forest/sage palette and current
+menu structure. Supervisors/admins see Watch rules, Notifications and a header bell.
+The bell has a counter only for unread items; its latest-five menu retains read items.
+The inbox includes clear read/unread and email states, mark-read actions and private
+source-time playback. Reuse existing loading, empty, error/retry and top-right toast
+patterns. Opening the menu alone never marks all items read. No rendered verification
+was performed for this extension, as requested by the user.

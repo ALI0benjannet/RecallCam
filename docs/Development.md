@@ -172,3 +172,11 @@ CPU runtime, outside the application backend. Build/start the two services with
 Compose; recreate backend after `.env` changes. Cached-model checks are separate
 from the model-free local validation gate. No new Python dependency or migration
 is introduced.
+
+## R14 watch-rule implementation
+
+[Standing queries](Standing_Queries.md) adds migration 0015, owner-scoped management,
+worker-only evaluation/delivery and an unread notification experience. The full local
+gate passed with 1,375 Python tests, 3 skipped and 10 frontend tests; all builds and
+isolated cleanup passed. No graphical checks or real model/SMTP requests were made.
+Both deployment flags remain off until the documented activation/configuration steps.

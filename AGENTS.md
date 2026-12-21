@@ -70,6 +70,10 @@ Prepare video and timeline
 - Version prompts and processing/model settings; capture effective settings per job without storing secrets. Keep compatible embedding spaces for indexing and retrieval.
 - Preserve the specified privacy, dataset-licence, audit, citation, abstention, and deletion requirements. A configurable HTTP endpoint does not authorize sending restricted footage to an external provider.
 
+For R14 standing queries, read [watch rules and notifications](docs/Standing_Queries.md).
+Keep evaluation, scheduling and SMTP delivery in the worker; preserve rule ownership,
+camera-local eligibility, publication fencing and durable unread/delivery state.
+
 ## Development and verification
 
 - Inspect the relevant repository files before changing them. Read [README](README.md) and [Development](docs/Development.md). Check the tracker for current implementation and verification status.

@@ -264,3 +264,10 @@ calls HTTP; only the separate inference process loads encoder weights.
 shared model cache, but run only HTTP query encoding. They publish no host ports
 and receive no database/storage credentials. Startup/liveness loads no weights;
 inference is lazy and cache-only by default. See [configuration and startup](Query_Embedding_Services.md).
+
+## Standing queries and SMTP
+
+[R14](Standing_Queries.md) adds migration 0015, worker maintenance and SMTP configuration.
+Both opt-in flags default off. The existing worker image includes the request/index
+adapters; no additional inference model, service or dependency is introduced. Recreate
+backend and worker after changing environment; SMTP secrets never enter the frontend.

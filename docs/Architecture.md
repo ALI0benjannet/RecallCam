@@ -280,3 +280,10 @@ removed after decoding/inference. Background/indexing ownership is unchanged.
 text and visual-query encoders in two internal CPU containers. The application API
 calls HTTP; indexing stays sequential in the worker. This completes the encoder
 serving implementation, with verification limits recorded in that document.
+
+## Standing-query boundary
+
+[R14](Standing_Queries.md) evaluates eligible new publications in a worker maintenance
+loop. FastAPI handles rule/notification requests and authenticated WebSocket invalidations.
+PostgreSQL owns evaluation and SMTP outbox recovery; Redis carries no evidence or email
+contents. No scheduled evaluation or email sender runs in the API.

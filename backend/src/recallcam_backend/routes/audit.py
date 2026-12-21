@@ -6,7 +6,7 @@ from recallcam_backend.dependencies import DatabaseSession
 from recallcam_backend.security import require_permission
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.contracts.accounts import AuditEventPage, AuditEventRead
-from recallcam_shared.database.models import AuditEvent, Camera, User, Video
+from recallcam_shared.database.models import AuditEvent, Camera, User, Video, WatchRule
 
 router = APIRouter(prefix="/audit-events", tags=["audit"])
 
@@ -20,7 +20,7 @@ def list_audit_events(
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> AuditEventPage:
     actor, subject = aliased(User), aliased(User)
-    resource_name = func.coalesce(subject.display_name, Camera.name, Video.title)
+    resource_name = func.coalesce(subject.display_name, Camera.name, Video.title, WatchRule.name)
     base = (
         select(AuditEvent, actor.display_name, resource_name)
         .outerjoin(actor, AuditEvent.actor_id == actor.user_id)
@@ -45,6 +45,13 @@ def list_audit_events(
                 AuditEvent.resource_id == cast(Video.video_id, String),
             ),
         )
+    )
+    base = base.outerjoin(
+        WatchRule,
+        and_(
+            AuditEvent.resource_type == "watch_rule",
+            AuditEvent.resource_id == cast(WatchRule.rule_id, String),
+        ),
     )
     if search.strip():
         pattern = f"%{search.strip()}%"
@@ -78,6 +85,7 @@ def list_audit_events(
                     "camera": "Removed camera",
                     "user": "Former account",
                     "video": "Removed recording",
+                    "watch_rule": "Removed watch rule",
                 }.get(event.resource_type, event.resource_type.replace("_", " ").title()),
             )
         )

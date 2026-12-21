@@ -171,38 +171,7 @@ class InvestigationRuntime:
             # Share cooldowns (including Redis-outage fallback) across this API process.
             policy = self._routing()
             llm = resources.enter_context(HttpLLMClient(settings, policy=policy))
-            index = QdrantIndex.from_settings(
-                settings, timeout=settings.query_service_timeout_seconds
-            )
-            resources.callback(index.close)
-            search = HybridSearch(
-                events=EventRetriever(PostgresEventStore(self.factory)),
-                lexical=LexicalRetriever(QdrantLexicalIndex(index)),
-            )
-            for name, retriever, kind in (
-                ("caption", Retriever.DENSE_CAPTION, "chunk"),
-                ("summary", Retriever.DENSE_SUMMARY, "summary"),
-                ("visual", Retriever.DENSE_VISUAL, "chunk"),
-            ):
-                family = "visual" if name == "visual" else "text"
-                prefix = f"query_{family}_embedding_"
-                base = getattr(settings, prefix + "base_url")
-                model = getattr(settings, prefix + "model_id")
-                space = getattr(settings, prefix + "space")
-                collection = getattr(settings, f"query_{name}_collection")
-                if not all((base, model, space, collection)):
-                    continue
-                client = _http_client(resources, settings, getattr(settings, prefix + "api_key"))
-                encoder = HttpQueryEncoder(
-                    client,
-                    str(base),
-                    model,
-                    space,
-                    getattr(settings, prefix + "dimensions"),
-                    settings.query_text_embedding_prefix if family == "text" else "",
-                    model_version=getattr(settings, prefix + "model_version"),
-                )
-                setattr(search, name, DenseRetriever(retriever, encoder, index, collection, kind))
+            search = configured_search(resources, self.factory, settings)
             investigator = Investigator(
                 planner=QueryPlanner(llm),
                 agent=_ConfiguredAnswerAgent(settings, policy),
@@ -234,3 +203,38 @@ def _http_client(resources, settings, key):
             headers=headers,
         )
     )
+
+
+def configured_search(resources, factory, settings):
+    """Shared HTTP/index assembly for online questions and worker-owned standing queries."""
+    index = QdrantIndex.from_settings(settings, timeout=settings.query_service_timeout_seconds)
+    resources.callback(index.close)
+    search = HybridSearch(
+        events=EventRetriever(PostgresEventStore(factory)),
+        lexical=LexicalRetriever(QdrantLexicalIndex(index)),
+    )
+    for name, retriever, kind in (
+        ("caption", Retriever.DENSE_CAPTION, "chunk"),
+        ("summary", Retriever.DENSE_SUMMARY, "summary"),
+        ("visual", Retriever.DENSE_VISUAL, "chunk"),
+    ):
+        family = "visual" if name == "visual" else "text"
+        prefix = f"query_{family}_embedding_"
+        base = getattr(settings, prefix + "base_url")
+        model = getattr(settings, prefix + "model_id")
+        space = getattr(settings, prefix + "space")
+        collection = getattr(settings, f"query_{name}_collection")
+        if not all((base, model, space, collection)):
+            continue
+        client = _http_client(resources, settings, getattr(settings, prefix + "api_key"))
+        encoder = HttpQueryEncoder(
+            client,
+            str(base),
+            model,
+            space,
+            getattr(settings, prefix + "dimensions"),
+            settings.query_text_embedding_prefix if family == "text" else "",
+            model_version=getattr(settings, prefix + "model_version"),
+        )
+        setattr(search, name, DenseRetriever(retriever, encoder, index, collection, kind))
+    return search

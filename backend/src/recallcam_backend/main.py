@@ -26,6 +26,7 @@ from recallcam_backend.routes import (
     services,
     users,
     videos,
+    watch,
 )
 from recallcam_backend.security import TokenService, hash_password
 from recallcam_shared.database.connection import create_database_engine, create_session_factory
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         retention.router,
         services.router,
         queries.router,
+        watch.router,
     ):
         register_api_router(router)
 

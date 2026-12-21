@@ -2,7 +2,7 @@
 
 Video search and investigation with timestamped evidence. Docker Compose runs the frontend, backend, worker and infrastructure. Only LLM/VLM inference servers run natively or at another configured HTTP endpoint.
 
-The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, reports [indexing readiness](docs/Worker_Orchestration.md), handles playback preparation and runs retention sweeps. The connected pipeline has processed and published one real HallWide recording; see the scoped [team-testing receipt](docs/Team_Testing.md). [Investigate](docs/Investigation_Runtime.md) uses the configured LLM and authorized published data, including explicit no-index responses. [Query encoder services](docs/Query_Embedding_Services.md) supply semantic search; temporal grounding hosting and broader quality acceptance remain.
+The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, reports [indexing readiness](docs/Worker_Orchestration.md), handles playback preparation and runs retention sweeps. The connected pipeline has processed and published one real HallWide recording; see the scoped [team-testing receipt](docs/Team_Testing.md). [Investigate](docs/Investigation_Runtime.md) uses the configured LLM and authorized published data, including explicit no-index responses. [Query encoder services](docs/Query_Embedding_Services.md) supply semantic search; the baseline grounding HTTP service is integrated, while real grounding and broader quality acceptance remain.
 
 ## Project structure
 
@@ -188,3 +188,7 @@ services using the existing pinned indexing encoders and CPU runtime. Their URLs
 identity checks, cache-only defaults and startup instructions are documented in
 [Query embedding services](docs/Query_Embedding_Services.md). Recreate the backend
 after updating `.env` so dense retrieval is configured. Grounding remains separate.
+
+[R14 watch rules and notifications](docs/Standing_Queries.md) adds supervisor/admin saved
+conditions, worker-only evaluation over new publications, an unread inbox and opt-in TLS
+SMTP delivery. Apply migration 0015 and configure the private environment before activation.
