@@ -166,3 +166,13 @@ real worker stages and claim-bound publication. Configure real model artifacts a
 the ignored local processing profile before using Process; incomplete jobs remain
 queued. This source integration awaits user-run acceptance and the local validation
 gate. It introduces no automatic indexing on upload.
+
+
+## Team testing baseline
+
+See [Team testing](docs/Team_Testing.md) for the successful real recording, restored
+conversation interface, manual model checks and acceptance limits. Configure the HTTP
+VLM/LLM in `.env` using `.env.example`: endpoint, protocol, model ID, model version and
+private key. The implementation requires a vision-capable OpenAI-compatible service,
+not a particular model/provider. The shared processing profile captures these resolved
+values for each job. Existing successful indexes and captured jobs remain unchanged.

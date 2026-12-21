@@ -45,13 +45,19 @@ class ModelObservation(BaseModel):
             "message": (
                 "Last model request succeeded. Refresh to check again."
                 if self.connected
-                else f"Last model request failed ({self.error_code or 'UNAVAILABLE'}). Refresh or send a message to retry."
+                else (
+                    f"Last model request failed ({self.error_code or 'UNAVAILABLE'}). "
+                    "Refresh or send a message to retry."
+                )
             ),
         }
 
 
 def configuration_id(settings: Settings, name: ModelName) -> str:
-    fields = [f"{name}_{suffix}" for suffix in ("base_url", "api_style", "model_id", "api_key")]
+    fields = [
+        f"{name}_{suffix}"
+        for suffix in ("base_url", "api_style", "model_id", "model_version", "api_key")
+    ]
     if name == "llm":
         fields += ["llm_router_enabled", "llm_external_provider_approved"]
         fields += [

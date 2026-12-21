@@ -22,11 +22,13 @@ Follow the [feature branch workflow](docs/Feature_Branches.md). Work in the curr
 
 For application/authentication work also read [PostgreSQL application design](docs/PostgreSQL_App_Design.md), [Authentication and administration](docs/Authentication_and_Admin.md) and [Recording library](docs/Recording_Library.md). For frontend work read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) and [frontend agent instructions](front/AGENTS.md); reuse the shared Tailwind/shadcn UI and notification patterns.
 
-For R08-R13 agent/chat work, read [the agreed OpenAI Agents SDK and streaming direction](docs/Agent_Runtime_and_Streaming.md). Migrate R08 to the Python `openai-agents` runtime and extend R12 with progressive checked answer text, tool activity cards and working indicators. Existing components are partial; SDK migration/richer streaming are pending. Preserve R09 authorization, R11 evidence checks and provider privacy; coordinate R01 stream contracts and R13 history integration.
+For R08-R13 agent/chat work, read [the agreed OpenAI Agents SDK and streaming direction](docs/Agent_Runtime_and_Streaming.md). R08 uses the Python `openai-agents` runtime; R12 includes checked streaming, tool cards and working indicators. Preserve the current conversation layout and [manual/inference-driven health](docs/Manual_Model_Health.md). Read [team testing](docs/Team_Testing.md) for the latest scoped acceptance and remaining work. Preserve R09 authorization, R11 evidence checks and provider privacy; coordinate R01 stream contracts and R13 history integration.
 
 The architecture and pipeline supplement the cahier des charges; they do not override it. Revisit the relevant specification sections for each task. Surface conflicts rather than silently changing requirements or treating examples and recommendations as mandatory values. Record routine implementation decisions without unnecessarily blocking independent work.
 
 ## Architecture rules
+
+- For frontend design, implementation and review, use the project-local [Impeccable skill](.agents/skills/impeccable/SKILL.md) with the [RecallCam integration rules](docs/Impeccable.md). Read existing product/design context first, retain the agreed UI system, and work in the current session without delegation unless explicitly requested. Load only references relevant to the task; do not apply this skill to backend-only work.
 
 - FastAPI owns application logic, user requests/responses, uploads, storage coordination, video/job registration, job status, and the specified online query workflow.
 - A separate background worker owns all video-indexing orchestration and processing. Share domain code and schemas in the same repository where useful.
@@ -35,7 +37,7 @@ The architecture and pipeline supplement the cahier des charges; they do not ove
 - Recording upload/FFprobe/one-thumbnail generation belongs to the backend and never automatically enqueues processing. Administrators can explicitly request separate worker playback conversion after a decoding error; preserve originals. Read [Playback preparation](docs/Playback_Preparation.md) for RQ/JSON, durable outbox, recovery and deletion rules. Header media-worker presence means playback preparation, not indexing readiness.
 - Keep durable metadata, tracks, events, and job progress in PostgreSQL. Preserve the specified vector, lexical/BM25, and object-storage representations. Qdrant is the specification's recommended vector database.
 - VLM and LLM inference run in separate services reached through HTTP. Neither FastAPI nor the worker loads their weights or performs their inference in-process. Use provider adapters with normalized application interfaces.
-- The current VLM choice is Qwen3-VL-4B-Instruct. The tested MLX 4-bit artifact is a deployment option, not a platform requirement. CV/tracker and embedding choices follow the specification and evaluation.
+- VLM/LLM serving is provider-neutral. Configure endpoints, API style, credentials, model IDs and model versions in private `.env`; commit its `.env.example` template. Resolve HTTP model references before capturing a job snapshot. Keep shared prompts, CV/encoder pins and pipeline policy in the tracked profile. Never hardcode model names or provider URLs in application code.
 
 ## Sequential indexing rules
 

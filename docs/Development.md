@@ -148,3 +148,13 @@ The shared baseline from `origin/main` is merged on
 and recreated from that branch on 21 December 2026. The full local gate and live
 recording acceptance are left to the user's testing; see
 [Full processing integration](Full_Processing_Pipeline.md).
+
+
+## Consolidated team-testing release
+
+[Team testing](Team_Testing.md) records the real successful job/publication receipt,
+user-reported chat questions and the latest verification result. The newer conversation
+layout, manual model health and caption fixes are reconciled in one release branch.
+HTTP model IDs/versions and endpoints are environment inputs; their concrete provenance
+is captured per job. `.env.example` is committed, private `.env` and cached weights are
+not. Shared Impeccable source/provenance is tracked without hooks or delegation.

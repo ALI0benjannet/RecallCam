@@ -64,7 +64,7 @@ class LLMReply:
 
 
 class HttpLLMClient:
-    """OpenAI-compatible chat completions (LM Studio, vLLM, Ollama and similar servers)."""
+    """Stateless requests to a configured OpenAI-compatible chat-completions service."""
 
     def __init__(
         self,

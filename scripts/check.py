@@ -31,6 +31,13 @@ def environment() -> dict[str, str]:
         RETENTION_SWEEP_INTERVAL_SECONDS="60",
         HEALTH_MODEL_PROBES_ENABLED="false",
         VLM_STARTUP_WARMUP_ENABLED="false",
+        # Deployment model choices must not change isolated fixture assumptions or
+        # cause an unconfigured test to acquire a real provider/profile implicitly.
+        PROCESSING_CONFIG_PATH="",
+        VLM_MODEL_ID="",
+        VLM_MODEL_VERSION="",
+        LLM_MODEL_ID="",
+        LLM_MODEL_VERSION="",
     )
     env["APP_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-app:local"
     env["WORKER_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-worker:local"

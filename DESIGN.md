@@ -168,7 +168,7 @@ tool activity cards (running/completed/failed/cancelled) and concise working ind
 Use shared forest/sage tokens, semantic statuses and accessible labels/reduced motion.
 Show completion, interruption and correction/reset distinctly; preserve clickable
 citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
-off the UI. This target is pending implementation, extending the existing chat.
+off the UI. Checked text/tool streaming and the refined conversation layout are implemented. Keep verification scoped to [Team testing](docs/Team_Testing.md).
 
 
 ## Model service indicators
@@ -200,4 +200,4 @@ Use neutral Not checked before an observation, then green/red with last observed
 and source. Keep model results independent of worker-snapshot age. Per-model check
 buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
 page polling only read cached state. Preserve the palette, accessible status words and
-top-right notifications. This feature is pending the user's manual review.
+top-right notifications. This refinement is integrated into the consolidated team-testing release; rendered acceptance remains pending.

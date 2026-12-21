@@ -1,4 +1,4 @@
-"""P11 captioning over supplied, validated inputs. Live stage registration remains pending."""
+"""Provider-neutral captioning over supplied, validated evidence and captured settings."""
 
 import hashlib
 import json
@@ -159,31 +159,6 @@ ENTRY_WORDING = re.compile(r"\benter(s|ed|ing)?\b", re.I)
 EXIT_WORDING = re.compile(r"\bexit(s|ed|ing)?\b", re.I)
 
 
-def _complete_entry_exit_evidence(
-    text: str, event_ids: Sequence[str], events: Sequence[Event]
-) -> list[str]:
-    """Attach a supplied matching event when the model cited its track but omitted the event."""
-    supplied = set(event_ids)
-    cited = {str(event.event_id) for event in events if str(event.event_id) in supplied}
-    cited_tracks = {event.track_id for event in events if str(event.event_id) in cited}
-    cited_types = {event.event_type.value for event in events if str(event.event_id) in cited}
-    completed = list(event_ids)
-    for pattern, matching_types in (
-        (ENTRY_WORDING, {"ENTRY", "ZONE_ENTER"}),
-        (EXIT_WORDING, {"EXIT", "ZONE_EXIT"}),
-    ):
-        if not pattern.search(text) or cited_types & matching_types:
-            continue
-        matches = [
-            str(event.event_id)
-            for event in events
-            if event.event_type.value in matching_types and event.track_id in cited_tracks
-        ]
-        if len(matches) == 1 and matches[0] not in completed:
-            completed.append(matches[0])
-    return completed
-
-
 def validate_text(text: str, cited: set[str], events: Sequence[Event]) -> None:
     # Conservative checks supplement the prompt. They do not establish semantic faithfulness.
     if re.search(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b", text):
@@ -311,7 +286,8 @@ class Captioner:
                 "'supporting_event_ids' must contain only unique supplied event_id strings; "
                 "track_id values and numbers are not event IDs."
             )
-        event_ids = _complete_entry_exit_evidence(text, event_ids, inputs.events)
+        # A same-track event elsewhere in this chunk is not a model-authored citation.
+        # Let the bounded correction repair missing support rather than guessing it here.
         validate_text(text, set(event_ids), inputs.events)
         return Caption(
             **request.model_dump(

@@ -48,11 +48,9 @@ activity list is transient UI state; persisted history retains its existing audi
 
 ## Verification
 
-Implementation is pending the user's manual review. No browser tests, typecheck, build,
-model calls or local validation pipeline were run, following the user's request to test
-personally. Source formatting only. Impeccable's context engine was unavailable earlier
+The user authorized integrating this interface for team testing on the consolidated release. The original branch received source formatting only. Consolidated local-gate results are recorded in [Team testing](Team_Testing.md); no real model calls or browser review were added by this UI cleanup. Source formatting only. Impeccable's context engine was unavailable earlier
 in this session; the documented local-context fallback and relevant references were used.
-No rendered review or engine scan is claimed. Keep this UI feature unmerged until approved.
+No rendered review or engine scan is claimed. It is now integrated with the runtime and manual model health; rendered acceptance is still pending.
 
 Manual checks: desktop/mobile layout; collapsed-context validation/focus; camera/date/DST
 rules; required purpose reused per question; Enter/Shift+Enter/IME; live text and Activity

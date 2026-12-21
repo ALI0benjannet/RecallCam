@@ -180,7 +180,12 @@ HTTP adapters translate these operations into a configured server's protocol. Th
 
 Changing only a URL is sufficient when two services expose the same supported protocol. A different provider protocol requires a matching adapter; it must not spread provider-specific branches through API handlers or pipeline stages.
 
-The shared baseline VLM is **`gemini-3.5-flash-lite`**, called through Gemini's OpenAI-compatible HTTP endpoint with a provider-managed version. **Qwen3-VL-4B-Instruct** remains a supported local alternative; `lmstudio-community/Qwen3-VL-4B-Instruct-MLX-4bit` is the artifact already tested on one development machine. A different platform or service may expose the same model family under another runtime, artifact, or served identifier. Record the actual model and quantization in provenance; do not assume all variants produce identical results.
+The VLM and LLM are configured OpenAI-compatible HTTP services. Endpoints, protocols,
+credentials, IDs and model versions come from `.env`; code contains no model choice or
+provider URL fallback. Shared profiles reference these values and snapshot resolution
+captures concrete provenance. Vision support and the requested structured outputs must
+be supported by the selected deployment. Legacy native protocol support is optional.
+
 
 The text LLM is independently configurable. CV, tracking, and embedding choices continue to follow their specification modules and evaluation. This document does not require them to use HTTP or choose their exact deployment location.
 
@@ -248,7 +253,7 @@ Compose packages all application and infrastructure services, while LLM/VLM serv
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
 
-[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. The shared baseline uses hosted `gemini-3.5-flash-lite` with `caption.v2`; LM Studio (`qwen/qwen3-vl-4b`) remains configurable. Full live acceptance remains pending.
+[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. The shared prompt is `caption.v2`; HTTP model identity comes from `.env`. [Team testing](Team_Testing.md) records one complete real publication and user-reported questions.
 
 ### Effective job inputs
 

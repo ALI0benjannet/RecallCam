@@ -1,8 +1,8 @@
 """R08 text-LLM router: one routing policy for the HTTP client and the answering agent.
 
 A route is one authorized credential on one OpenAI-compatible endpoint, tied to the
-quota project it bills. Google applies Gemini API rate limits per project, not per key,
-so a rate limit cools down the whole project: two keys of one project are never treated
+quota project it bills. A rate limit cools down the whole configured project:
+two keys of one project are never treated
 as two capacities. A call tries the first eligible route, retries transient failures
 with bounded backoff, and moves to another project only after a rate limit, a daily
 quota or an exhausted retry budget; it never cycles through every key and never waits
@@ -35,11 +35,8 @@ from recallcam_shared.settings import MAX_LLM_ROUTES, Settings
 
 logger = logging.getLogger(__name__)
 
-GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 LOCAL_PROJECT = "local"
 MAX_BACKOFF_SECONDS = 8.0
-# Google documents that requests-per-day quotas reset at midnight Pacific time.
-QUOTA_DAY_ZONE = ZoneInfo("America/Los_Angeles")
 _LOCAL_HOSTS = {"localhost", "host.docker.internal"}
 
 
@@ -110,7 +107,7 @@ def routes_from(settings: Settings) -> list[Route]:
             Route(
                 name=name,
                 project=project,
-                base_url=str(base_url or GEMINI_OPENAI_BASE_URL).rstrip("/"),
+                base_url=str(base_url or settings.llm_base_url).rstrip("/"),
                 model_id=model_id or settings.llm_model_id.strip(),
                 api_key=key,
             )
@@ -149,7 +146,7 @@ def _is_local(url: str) -> bool:
 
 class FailureKind(StrEnum):
     RATE_LIMIT = "rate_limit"  # temporary: per-minute limits or an overloaded project
-    DAILY_QUOTA = "daily_quota"  # requests per day spent; resets at midnight Pacific
+    DAILY_QUOTA = "daily_quota"  # resets at the deployment's configured quota midnight
     TRANSIENT = "transient"  # timeout, connection or server error
     CREDENTIAL = "credential"  # this key was refused; another route may still work
     FATAL = "fatal"  # the request itself is wrong; no route can help
@@ -159,7 +156,7 @@ class FailureKind(StrEnum):
 class Failure:
     kind: FailureKind
     error: LLMError
-    retry_after: float | None = None  # seconds, from Retry-After or google.rpc.RetryInfo
+    retry_after: float | None = None  # seconds, from Retry-After or structured retry metadata
 
 
 def failure_of_status(
@@ -167,7 +164,7 @@ def failure_of_status(
 ) -> Failure:
     """Classify an HTTP error from the provider's documented details. Never keeps the body."""
     if status == 429:
-        quota_ids, delay = _google_details(body)
+        quota_ids, delay = _quota_details(body)
         delay = _header_delay(headers, now) or delay
         if any("perday" in q.lower() or "daily" in q.lower() for q in quota_ids):
             return Failure(
@@ -204,8 +201,8 @@ def transient(code: LLMErrorCode, message: str) -> Failure:
     return Failure(FailureKind.TRANSIENT, LLMError(code, message))
 
 
-def _google_details(body: Any) -> tuple[list[str], float | None]:
-    """quotaId values and RetryInfo delay from a google.rpc.Status error body."""
+def _quota_details(body: Any) -> tuple[list[str], float | None]:
+    """Quota identifiers and retry delays from structured provider error details."""
     if isinstance(body, (bytes, str)):
         try:
             body = json.loads(body)
@@ -221,12 +218,12 @@ def _google_details(body: Any) -> tuple[list[str], float | None]:
         if not isinstance(detail, dict):
             continue
         kind = str(detail.get("@type", ""))
-        if kind.endswith("google.rpc.QuotaFailure"):
+        if kind.endswith(".QuotaFailure"):
             for violation in detail.get("violations") or []:
                 if isinstance(violation, dict):
                     quota_ids.append(str(violation.get("quotaId", "")))
                     quota_ids.append(str(violation.get("quotaMetric", "")))
-        elif kind.endswith("google.rpc.RetryInfo"):
+        elif kind.endswith(".RetryInfo"):
             delay = _duration(detail.get("retryDelay"))
     return quota_ids, delay
 
@@ -256,10 +253,11 @@ def _header_delay(headers: Any, now: datetime | None) -> float | None:
     return max(0.0, (moment - (now or datetime.now(UTC))).total_seconds())
 
 
-def next_quota_day(now: datetime) -> datetime:
-    local = now.astimezone(QUOTA_DAY_ZONE)
+def next_quota_day(now: datetime, timezone: str = "UTC") -> datetime:
+    zone = ZoneInfo(timezone)
+    local = now.astimezone(zone)
     midnight = datetime.combine(local.date() + timedelta(days=1), datetime.min.time())
-    return midnight.replace(tzinfo=QUOTA_DAY_ZONE).astimezone(UTC)
+    return midnight.replace(tzinfo=zone).astimezone(UTC)
 
 
 # --- Shared cooldowns ---------------------------------------------------------------
@@ -388,6 +386,7 @@ class RoutePolicy:
         limits: RouterLimits,
         *,
         wall: Callable[[], float] = time.time,
+        quota_timezone: str = "UTC",
     ) -> None:
         if not routes:
             raise LLMError(LLMErrorCode.NOT_CONFIGURED, "No LLM route is configured.")
@@ -395,6 +394,8 @@ class RoutePolicy:
         self.cooldowns = cooldowns
         self.limits = limits
         self.wall = wall
+        ZoneInfo(quota_timezone)
+        self.quota_timezone = quota_timezone
 
     def start(self, budget: float, clock: Callable[[], float]) -> "Attempts":
         return Attempts(self, deadline=clock() + budget, clock=clock)
@@ -414,7 +415,9 @@ class RoutePolicy:
         """Block the route's project; return the wall-clock end."""
         now = self.wall()
         if failure.kind == FailureKind.DAILY_QUOTA:
-            until = next_quota_day(datetime.fromtimestamp(now, UTC)).timestamp()
+            until = next_quota_day(
+                datetime.fromtimestamp(now, UTC), self.quota_timezone
+            ).timestamp()
         else:
             until = now + (
                 failure.retry_after
@@ -505,4 +508,5 @@ def policy_for(settings: Settings, cooldowns: Cooldowns | None = None) -> RouteP
         routes_from(settings),
         cooldowns if cooldowns is not None else cooldowns_for(settings),
         RouterLimits.from_settings(settings),
+        quota_timezone=settings.llm_quota_timezone,
     )

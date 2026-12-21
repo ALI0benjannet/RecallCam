@@ -87,14 +87,11 @@ warm-up. Recreate backend and worker after applying configuration/source changes
 
 ## Implementation and manual review
 
-Feature branch: `feat/manual-model-health`, based on main `6ffb6c3`. Implemented but
-**unverified**, following the user's instruction to test personally. No model requests,
-browser checks, test suite, full local gate or app rebuild/start were run for this change.
-Only source formatting was performed. Fixture regression definitions were added/updated
-for tiny stateless probes, observation recovery/configuration identity, mocked-adapter
-isolation, no automatic model traffic and worker-staleness independence; they were not run. Keep it separate from the UI refinement until
-the user reviews both. Existing router cooldown/per-call deadline findings remain open
-with Ons; this feature does not claim to fix or validate those separately.
+The standalone feature began on `feat/manual-model-health`; the user has now authorized
+its integration with the caption fixes and restored chat layout for team testing.
+See [Team testing](Team_Testing.md) for consolidated gate results. No provider probes
+or browser walkthrough were run by this cleanup. Existing router concurrency/per-call
+deadline findings remain open with Ons and are not claimed fixed here.
 
 Manual checks: opening/refreshing a page generates no provider traffic; an explicit
 individual check sends only the tiny prompt; status persists without re-probing; a real

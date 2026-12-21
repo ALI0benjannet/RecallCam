@@ -105,7 +105,12 @@ def media(tmp_path):
         check=True,
         timeout=15,
     )
-    config = Settings(_env_file=None, data_dir=tmp_path / "scratch", inspection_max_edge=128)
+    config = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "scratch",
+        inspection_max_edge=128,
+        vlm_model_id="fixture-vision",
+    )
     info = probe_video(path, config)
     original = InspectionOriginal(
         VideoSource(
@@ -162,7 +167,12 @@ def test_real_decoder_connects_to_inspector_via_mocked_http(media):
         )
 
     settings = media[2].model_copy(
-        update={"vlm_base_url": "http://model.test", "vlm_max_retries": 0}
+        update={
+            "vlm_base_url": "http://model.test",
+            "vlm_api_style": "lmstudio-native",
+            "vlm_model_id": "fixture-vision",
+            "vlm_max_retries": 0,
+        }
     )
     with HttpVLMClient(settings, transport=httpx.MockTransport(handler)) as client:
         result = VLMClipInspector(client, source, max_frames=2).inspect(

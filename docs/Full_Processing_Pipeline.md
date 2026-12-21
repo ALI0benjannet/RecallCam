@@ -3,8 +3,8 @@
 Mohamed Elgheith's integration connects the existing team modules in the normal
 worker. The branch starts from main `6ffb6c3`, is merged with the latest `origin/main`
 (including the shared processing baseline), and had its Compose worker and backend
-rebuilt and recreated on 21 December 2026. Full live recording acceptance is left to
-the user's testing.
+rebuilt and recreated on 21 December 2026. A real recording subsequently completed
+all seven stages and was published; see [acceptance evidence](Team_Testing.md).
 
 ## What Analyze does
 
@@ -22,7 +22,7 @@ assembles these handlers for that worker:
 | `prepare` · P06 | Original → FFprobe timeline, provisional chunks, stored candidate JPEGs and batch manifests. |
 | `perception` · P08/P09 | 5 FPS by initial policy → CV/tracking, attributes, PostgreSQL tracks/events, activity and redundancy decisions, final chunks/selections. |
 | `visual_embeddings` · P10 | Retained stored frames → SigLIP vectors pooled per final chunk, saved in manifests. |
-| `captions` · P11 | Selected frames and supported events → HTTP Qwen captions; explicit static coverage without a caption where selected. |
+| `captions` · P11 | Selected frames and supported events → HTTP VLM captions; explicit static coverage without a caption where selected. |
 | `summaries` · P12 | Committed chunks/selections, caption coverage, tracks/events → HTTP LLM summaries, stored in PostgreSQL and object storage. |
 | `text_embeddings` · P13 | Captions/summaries → E5; visual/text vectors and BM25 entries → Qdrant, with destination inventory and manifests. |
 | `finalize` · P14/P15 | Read actual stored outputs and Qdrant points → validate → atomically publish the revision and mark the job successful. |
@@ -78,7 +78,7 @@ model pins, embedding spaces and policy; deployment artifacts must still be avai
    query encoder/grounding HTTP services.
 4. Compose defaults `PROCESSING_CONFIG_PATH` to
    `/app/configs/processing.baseline.json`; set it explicitly only for an alternate
-   profile. Keep configured Qwen HTTP and summary LLM routes reachable, and approve
+   profile. Keep configured VLM and summary LLM routes reachable, and approve
    an external provider only for footage whose policy allows it. Recreate backend
    and worker after environment changes; rebuild the worker if its existing image
    lacks the CV/embedding dependencies.
@@ -109,16 +109,11 @@ manual deletion and retention use the existing worker cleanup/fence path.
 
 ## Manual acceptance and verification limits
 
-At the user's request, the full local validation gate, browser checks and live
-recording acceptance were not completed by the agent; the user performs testing.
-The shared baseline is merged and the worker/backend were rebuilt and recreated through
-Compose on 21 December 2026. In the existing local deployment, the pre-existing
-queued `Walk1.mpg` job advanced through `prepare` and failed at `perception` with a
-`PreparationError` because its MPEG1 source frame timestamps are irregular (a 0.28 s
-first gap and duplicate 0.08 s/0.0 s gaps); the job is failed with the `prepare`
-checkpoint retained. No full seven-stage recording or publication has been verified.
-The branch was merged into `main` on 21 December 2026 at the user's request; live
-acceptance remains pending.
+The database receipt confirms a successful real recording through all seven stages,
+with every P14 validation check true and the publication pointer matching the revision.
+Mohamed Elgheith also reports successful questions through the chat. This is a scoped
+manual result, not a benchmark, multilingual evaluation or failure-recovery acceptance.
+See [the exact recording/job and release checks](Team_Testing.md).
 
 User checks: observe a short real recording move through all seven stages; confirm
 saved tracks/events, caption/static coverage, summaries and actual Qdrant entries;
@@ -126,28 +121,7 @@ confirm success makes it searchable through the existing catalogue; exercise a
 service failure and retry, worker interruption, replacement and deletion. A heartbeat,
 queue delivery or successful HTTP caption alone cannot establish this full flow.
 
-On 21 December the user's running job advanced through `prepare`, `perception` and
-`visual_embeddings` (22 chunks), then failed at `captions` after 11/22 chunks because
-Qwen returned track ID `"0"` as a `supporting_event_ids` value when no events were
-supplied. `caption.v2` and the bounded correction retry were added on a feature branch.
-After the worker reloaded, retrying the captured `caption.v1` job corrected the `["0"]`
-reply and advanced to chunk 16/22, where Qwen wrote "enters" while citing only a
-same-track `ZONE_EXIT` event; the correction retry repeated it. The captioner now
-attaches the single supplied matching same-track entry/exit event before validation
-and the correction message names that remedy. On 21 December the deployment was
-switched to the larger hosted `gemini-3.5-flash-lite` VLM through Gemini's
-OpenAI-compatible endpoint, the VLM adapter was extended to accept the
-`/v1beta/openai` base, and the shared baseline moved to `recallcam-baseline/2`
-(provider-managed VLM version). Existing jobs still pin Qwen and need a fresh
-Process job to use Gemini. A fresh Gemini job (`c4888b15…`) completed prepare,
-perception and visual embeddings, then failed at captions chunk 0 with 0 committed
-records after two HTTP 200 replies were rejected by caption validation; the previous
-build logged only `CaptionOutputError`, so the exact validation reason is unknown.
-Chunk 0 supplies four frames, two person tracks and one same-track `ZONE_EXIT` event.
-The captioner now accepts Markdown-fenced JSON, adds explicit personal-attribute,
-timestamp and fencing remedies to the correction prompt, and logs safe rejection
-reasons. The worker was restarted; retry and the full local gate remain pending at
-the user's request.
+The successful run and current verification limits are recorded in [Team testing](Team_Testing.md). Earlier failures are preserved in [troubleshooting history](Processing_Troubleshooting_History.md).
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal
 grounding service hosting, representative dataset evaluation and performance targets

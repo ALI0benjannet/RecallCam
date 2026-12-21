@@ -70,16 +70,11 @@ class HttpVLMClient:
         base = str(settings.vlm_base_url).rstrip("/")
         path = urlsplit(base).path.rstrip("/")
         self.style = settings.vlm_api_style
-        wrong_path = (
-            path.endswith("/api/v1/chat")
-            if self.style == "lmstudio-native"
-            else not (path.endswith("/v1") or path.endswith("/v1beta/openai"))
-        )
+        wrong_path = path.endswith(("/api/v1/chat", "/chat/completions"))
         if wrong_path or urlsplit(base).query or urlsplit(base).fragment:
             raise VLMError(
                 VLMErrorCode.NOT_CONFIGURED,
-                "Use a server root for lmstudio-native or a /v1 or Gemini /v1beta/openai "
-                "base for openai-compatible.",
+                "Configure the API base URL, without a chat endpoint, query or fragment.",
             )
         suffix = "/api/v1/chat" if self.style == "lmstudio-native" else "/chat/completions"
         self._url = base + suffix

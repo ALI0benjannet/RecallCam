@@ -178,10 +178,7 @@ def answer_model(
     settings: Settings, policy: RoutePolicy | None = None
 ) -> tuple[RoutedChatModel, ModelSettings]:
     if settings.llm_api_style != "openai-compatible":
-        raise AnswerModelUnavailable(
-            "The answering agent needs LLM_API_STYLE=openai-compatible (LM Studio serves it "
-            "under /v1)."
-        )
+        raise AnswerModelUnavailable("The answering agent needs LLM_API_STYLE=openai-compatible.")
     if not settings.llm_router_enabled and not settings.llm_model_id:
         raise AnswerModelUnavailable("Set LLM_MODEL_ID to the served text model.")
     try:

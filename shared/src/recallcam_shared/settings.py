@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,9 +51,10 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="recallcam-api", min_length=1)
     jwt_access_token_minutes: int = Field(default=60, ge=1, le=1440)
 
-    vlm_api_style: Literal["lmstudio-native", "openai-compatible"] = "lmstudio-native"
-    vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234")
-    vlm_model_id: str = "qwen/qwen3-vl-4b"
+    vlm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
+    vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
+    vlm_model_id: str = ""
+    vlm_model_version: str = ""
     vlm_api_key: SecretStr = SecretStr("")
     vlm_timeout_seconds: float = Field(default=180, gt=0)
     # Per-request limits, independent of the upstream frame-selection policy.
@@ -66,6 +68,7 @@ class Settings(BaseSettings):
     llm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
     llm_model_id: str = ""
+    llm_model_version: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
     llm_max_retries: int = Field(default=2, ge=0, le=5)
@@ -96,25 +99,26 @@ class Settings(BaseSettings):
     llm_external_provider_approved: bool = False  # team approval to send query data out
     llm_router_max_switches: int = Field(default=2, ge=0, le=MAX_LLM_ROUTES - 1)
     llm_router_cooldown_seconds: float = Field(default=60, gt=0, le=3600)  # 429 without delay
+    llm_quota_timezone: str = "UTC"
     llm_route_1_project: str = ""
     llm_route_1_api_key: SecretStr = SecretStr("")
-    llm_route_1_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_1_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_1_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_2_project: str = ""
     llm_route_2_api_key: SecretStr = SecretStr("")
-    llm_route_2_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_2_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_2_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_3_project: str = ""
     llm_route_3_api_key: SecretStr = SecretStr("")
-    llm_route_3_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_3_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_3_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_4_project: str = ""
     llm_route_4_api_key: SecretStr = SecretStr("")
-    llm_route_4_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_4_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_4_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_5_project: str = ""
     llm_route_5_api_key: SecretStr = SecretStr("")
-    llm_route_5_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_5_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_5_model_id: str = ""  # default: LLM_MODEL_ID
     query_max_tool_calls: int = Field(default=6, ge=0, le=20)
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
@@ -142,6 +146,15 @@ class Settings(BaseSettings):
     @classmethod
     def empty_profile_path(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("llm_quota_timezone")
+    @classmethod
+    def valid_quota_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Configure a valid LLM_QUOTA_TIMEZONE.") from None
+        return value
 
     @field_validator("indexing_concurrency", mode="before")
     @classmethod

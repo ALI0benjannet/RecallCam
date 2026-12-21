@@ -46,6 +46,6 @@ def test_api_is_live_without_claiming_query_implementation():
             result = await client.post(
                 "/api/queries", json=body, headers={"Authorization": f"Bearer {token}"}
             )
-            assert result.status_code == 501
+            assert result.status_code == 503
 
     asyncio.run(check())

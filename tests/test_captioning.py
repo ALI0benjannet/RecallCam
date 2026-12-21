@@ -217,17 +217,17 @@ def test_entry_requires_a_real_cited_event(inputs):
     assert result.supporting_event_ids == [event.event_id]
 
 
-def test_entry_wording_completes_missing_same_track_event_without_retry(inputs):
+def test_entry_wording_does_not_guess_a_missing_same_track_citation(inputs):
     entry = inputs.events[0]
     zone_exit = entry.model_copy(update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT})
     selection = inputs.selection.model_copy(
-        update={"event_ids": [str(entry.event_id), str(zone_exit.event_id)]}
+        update={"event_ids": [entry.event_id, zone_exit.event_id]}
     )
     evidence = replace(inputs, selection=selection, events=[entry, zone_exit])
     client = VLM("A person entered.", [str(zone_exit.event_id)])
-    result = captioner(client).caption(evidence)
-    assert result.supporting_event_ids == [zone_exit.event_id, entry.event_id]
-    assert len(client.calls) == 1
+    with pytest.raises(CaptionOutputError, match="Entry needs"):
+        captioner(client).caption(evidence)
+    assert len(client.calls) == 2
 
 
 def test_entry_wording_is_not_completed_from_another_track(inputs):
@@ -236,7 +236,7 @@ def test_entry_wording_is_not_completed_from_another_track(inputs):
         update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT, "track_id": 99}
     )
     selection = inputs.selection.model_copy(
-        update={"event_ids": [str(entry.event_id), str(other_track_exit.event_id)]}
+        update={"event_ids": [entry.event_id, other_track_exit.event_id]}
     )
     evidence = replace(inputs, selection=selection, events=[entry, other_track_exit])
     client = VLM("A person entered.", [str(other_track_exit.event_id)])
@@ -315,6 +315,7 @@ def test_same_visual_bytes_do_not_replay_events_in_another_chunk(inputs):
 def test_mismatched_served_model_never_becomes_a_caption(inputs):
     class WrongModel(VLM):
         def describe(self, **kw):
+            self.calls.append(kw)
             return VLMReply(
                 '{"text":"A person stands.","supporting_event_ids":[]}', "other-model", 1
             )

@@ -27,10 +27,11 @@ The router is for failover, not for adding free quota.
 | `LLM_EXTERNAL_PROVIDER_APPROVED` | Required when a route leaves the deployment (any host that is not loopback, private or `host.docker.internal`). Questions, captions and summaries would then reach that provider. Set it only after the team approved the provider for this data ([AGENTS.md](../AGENTS.md)) |
 | `LLM_ROUTE_<n>_PROJECT` | The quota project of the key; required with the key |
 | `LLM_ROUTE_<n>_API_KEY` | The key. Server-side only |
-| `LLM_ROUTE_<n>_BASE_URL` | Default `https://generativelanguage.googleapis.com/v1beta/openai` (Gemini's [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)) |
+| `LLM_ROUTE_<n>_BASE_URL` | Default `LLM_BASE_URL`; no provider URL is hardcoded |
 | `LLM_ROUTE_<n>_MODEL_ID` | Default `LLM_MODEL_ID` |
 | `LLM_ROUTER_MAX_SWITCHES` | Moves to another route within one call. Default 2 |
 | `LLM_ROUTER_COOLDOWN_SECONDS` | Cooldown after a 429 that gives no delay. Default 60 |
+| `LLM_QUOTA_TIMEZONE` | Daily quota reset timezone, configured in `.env`; code defaults to UTC |
 | `LLM_MAX_RETRIES`, `LLM_TIMEOUT_SECONDS` | Unchanged: retries of one route, and the budget of one call |
 
 Gemini's free tier lets Google's reviewers read inputs and asks not to send personal data
@@ -42,7 +43,7 @@ personal data: approval should name a paid project or an equivalent agreement.
 | Failure | Action |
 | --- | --- |
 | 429, per-minute limit | The project cools down for `Retry-After`, else the `google.rpc.RetryInfo` delay, else `LLM_ROUTER_COOLDOWN_SECONDS`. The call moves to the next route of **another** project. With no other project, it waits once if the cooldown ends within its budget |
-| 429 with a `PerDay` quota ID | Daily quota spent: the project cools down until midnight Pacific time, when Google resets requests-per-day quotas. Never retried; the short `RetryInfo` delay is ignored |
+| 429 with a `PerDay` quota ID | Daily quota spent: the project cools down until midnight in the configured `LLM_QUOTA_TIMEZONE`. Never retried; the short `RetryInfo` delay is ignored |
 | 401, 403 | This key is skipped for the call, without cooling the project; another key may work |
 | 408, 5xx, timeout, connection | Same route again with backoff (0.5 s, 1 s…, at most 8 s), up to `LLM_MAX_RETRIES`, then another route |
 | Other 4xx | The request is wrong: no retry anywhere |

@@ -46,6 +46,7 @@ def configured():
         llm_base_url="http://text.invalid/v1",
         llm_api_key="fake-test-secret",
         vlm_base_url="http://vision.invalid",
+        vlm_model_id="fixture-vision",
         vlm_api_style="lmstudio-native",
     )
 

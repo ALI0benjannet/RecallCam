@@ -126,6 +126,7 @@ class _BoundTool:
     description: str
     arguments: type[BaseModel]
     handler: Callable[[Any, Mapping[str, Citation], float], ToolResult]
+    had_index: Callable[[], bool]
 
     def run(
         self, arguments: Any, *, evidence: Mapping[str, Citation], timeout: float
@@ -133,7 +134,11 @@ class _BoundTool:
         try:
             return self.handler(arguments, evidence, timeout)
         except AccessDenied as error:
-            if error.code == QueryErrorCode.INDEX_UNAVAILABLE:
+            if (
+                error.code == QueryErrorCode.INDEX_UNAVAILABLE
+                and not evidence
+                and not self.had_index()
+            ):
                 return ToolResult(
                     {
                         "availability": "no_index",
@@ -161,6 +166,7 @@ class Toolkit:
     inspector: ClipInspector | None = None
     recording_seconds: Mapping[UUID, float] = field(default_factory=dict)
     _candidates: dict[tuple, RankedCandidate] = field(default_factory=dict, init=False)
+    _had_index: bool = field(default=False, init=False)
 
     def tools(self) -> list[Tool]:
         search = self.ranker.search
@@ -202,11 +208,12 @@ class Toolkit:
                 self._inspect_clip,
             ),
         ]
-        return [_BoundTool(*spec) for _, *spec in offered]
+        return [_BoundTool(*spec, lambda: self._had_index) for _, *spec in offered]
 
     def seed(self, results: RankedResults) -> dict[UUID, str]:
         """Register first-pass R05 results so they can be refined, and return their captions."""
         self._remember(results)
+        self._had_index = True
         return self._captions(results)
 
     def overview(self) -> Overview | None:
@@ -415,7 +422,9 @@ class Toolkit:
         return self._visible(items, plan)
 
     def _scope(self, plan: QueryPlan) -> SearchScope:
-        return build_scope(self.caller, plan, self.catalogue())
+        scope = build_scope(self.caller, plan, self.catalogue())
+        self._had_index = True
+        return scope
 
     def _rank(self, plan: QueryPlan) -> tuple[RankedResults, dict[Retriever, str]]:
         scope = self._scope(plan)

@@ -124,6 +124,8 @@ def _llm(settings: Settings):
 
 
 def _vlm(settings: Settings):
+    if not settings.vlm_model_id.strip():
+        raise LLMError(LLMErrorCode.NOT_CONFIGURED, "Set VLM_MODEL_ID before checking the service.")
     native = settings.vlm_api_style == "lmstudio-native"
     base = str(settings.vlm_base_url).rstrip("/")
     if native:
