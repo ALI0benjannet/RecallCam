@@ -71,13 +71,39 @@ Findings:
 - **Identity is not stable across a long passage.** Tracks split when a person is small or occluded, typically 2–3 tracks per pass. Counts and events are unaffected, but "how long did this person stay" answers would need re-identification (P13/R08 scope).
 - **P06 edge case, fixed.** *PC* of capture 3 has an audio track 18 ms longer than its video. P06 used to plan a last CV frame from the container duration, then failed with "damaged or irregular frame timing". The first run here therefore used a copy without audio (`-an -c:v copy`, through `--video`). Gheith Mahmoud fixed it in [PR #43](https://github.com/ALI0benjannet/RecallCam/pull/43): frames now stop at the video stream's end. On 21 Dec 2026 capture 3 *PC* ran from the original file with its audio. Results were identical to the copy: 819 frames, recall 71.0 % (411/579), 56 unmatched, 5 identity switches, count error 0 %, activity recall 92.3 %, 51/102 VLM frames. The copy is no longer needed; `--video` stays for other local files.
 
+## Colour accuracy (P17)
+
+21 December 2026, same nine runs and settings, re-run with the colour score; every other measure above was reproduced exactly. P08 names an upper and a lower colour per person track ([method](Perception.md#attributes-and-association)). Each track is assigned to the annotated person it was matched to in most frames (at least 5); shorter fragments are left out. The clothing was read on *HallWide* crops of each capture; the same two people appear in all three, with swapped IDs in capture 3:
+
+| Person | Upper accepted | Lower accepted |
+| --- | --- | --- |
+| All in black | black | black |
+| Dark charcoal T-shirt with a green print, blue jeans | black or grey | blue |
+
+*Accuracy* is over tracks that named a colour; *coverage* is the share that named one (an unset colour is allowed by P01 and is not an error).
+
+| Region | Accuracy | Coverage | Confusions |
+| --- | --- | --- | --- |
+| **Upper** | **100 %** (38/38) | 81 % of 47 tracks | none; the T-shirt read black 17 times, grey 3 |
+| **Lower** | **47 %** (15/32) | 68 % of 47 tracks | black trousers → grey 6 of 21; **jeans → grey 8, black 3, never blue** |
+
+By camera, lower colour: *HallWide* 0 of 16 correct, every one read grey or black; *PC* and *PF* 15 of 16 correct, but the jeans were mostly left unset there.
+
+Findings:
+
+- **Upper colours are reliable** on this footage, also for the dark T-shirt.
+- **Lower colours are not.** Blue jeans were never named blue. On *HallWide*, under bright overhead light with a reflective floor, black trousers and jeans both read grey. A "blue trousers" or "black trousers" question would miss these people.
+- **Unset is the safer failure.** Where the camera is further and the light softer (*PC*, *PF*), the jeans mostly stayed unset instead of being named wrongly.
+- **Next step.** Tune the HSV naming for low-saturation dark blues and for dark colours under strong light (denim is usually saturation 0.15–0.35 at low value), then re-run this score. Any change must keep `tests/test_colours.py` and be checked on other footage, not tuned to these two people only.
+
 ## Limits
 
 - **Small sample.** Each line sees about four crossings per capture. The count error is exact on this footage but has wide uncertainty: these runs cannot show an error below a few percent.
 - **No box annotations.** Detection precision is not measured. Unmatched predictions were checked visually instead.
+- **Colours: two people, two outfits.** The colour score covers black, grey and blue only, on 47 tracks of the same two people. Other colours, lighting and night scenes are not measured.
 - **Indoor, well lit, two people.** These clips have no crowds, vehicles, bags or night scenes. The M2 targets must still be measured on P05 camera-days.
 - **Development use.** The licence is non-commercial with share-alike. `approved_by` for CITIC-MTMC is still empty in the P05 and SurvQA manifests.
 
 ## Verification
 
-`tests/test_perception_eval.py` (10): MOT15 parsing, projection and visible floor, CV-grid sampling, oracle events through the P09 line rules, frame matching with identity switches, event matching, selection scores, report summary, and the real stage on an FFmpeg clip. Full local gate after the change (`python scripts/check.py`): PASS, 1038 passed, one pre-existing opt-in skip.
+`tests/test_perception_eval.py` (13): colour scoring per track (person assignment, short fragments, accuracy, coverage, frame weighting, confusion), the capture 3 clothing swap and summed colour reports, plus MOT15 parsing, projection and visible floor, CV-grid sampling, oracle events through the P09 line rules, frame matching with identity switches, event matching, selection scores, report summary, and the real stage on an FFmpeg clip. Full local gate after the change (`python scripts/check.py`): PASS, 1038 passed, one pre-existing opt-in skip.

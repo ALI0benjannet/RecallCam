@@ -15,13 +15,15 @@ from test_perception_stage import CAMERA_CONFIGURATION, RedFigureDetector, make_
 from test_selection import REVISION, SCOPE, START, VIDEO, chunks
 
 from recallcam_shared.contracts.enums import EventType
-from recallcam_shared.contracts.perception import BoundingBox
+from recallcam_shared.contracts.perception import BoundingBox, Track
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.contracts.track_observations import TrackObservation
 from recallcam_worker.perception_eval.__main__ import camera_configuration, main, summarize
 from recallcam_worker.perception_eval.citic import (
+    CAPTURE_OUTFITS,
     CameraModel,
     GroundTruthPoint,
+    capture_outfits,
     load_ground_truth,
     point_in_polygon,
 )
@@ -29,6 +31,7 @@ from recallcam_worker.perception_eval.runner import evaluation_config, run_perce
 from recallcam_worker.perception_eval.scoring import (
     Sighting,
     oracle_events,
+    score_colours,
     score_events,
     score_observations,
     score_selection,
@@ -168,6 +171,53 @@ def test_observations_are_matched_per_frame_with_identity_switches():
         "identity_switches": 1,
     }
     assert score["mean_distance"] == pytest.approx(0.01 * 16 / 9, abs=1e-4)
+    assert score["track_people"] == {"7": {"1": 4}, "8": {"1": 5}}  # 9 matched nobody
+
+
+def track(track_id: int, upper: str | None, lower: str | None) -> Track:
+    attributes = {}
+    for region, colour in (("upper", upper), ("lower", lower)):
+        if colour is not None:
+            attributes |= {f"{region}_colour": colour, f"{region}_colour_confidence": 0.7}
+    return Track.model_validate(
+        {
+            "producer_version": "test", **SCOPE,
+            "track_id": track_id, "class": "person",
+            "confidence": 0.9, "t_start": 0, "t_end": 1, "t_start_abs": START,
+            "t_end_abs": START + timedelta(seconds=1), "attributes": attributes,
+        }
+    )  # fmt: skip
+
+
+def test_colours_are_scored_per_track_against_the_person_it_followed():
+    outfits = capture_outfits(1)  # person 1 all black, person 2 print T-shirt and jeans
+    tracks = [
+        track(1, "black", "grey"),  # person 1: upper right, black trousers read as grey
+        track(2, "grey", "blue"),  # person 2: both right (charcoal T-shirt may read grey)
+        track(3, None, "black"),  # person 2: no upper colour, jeans read as black
+        track(4, "red", "red"),  # a 3-frame fragment: counted apart
+    ]
+    people = {"1": {"1": 40}, "2": {"2": 30, "1": 2}, "3": {"2": 10}, "4": {"1": 3}}
+    score = score_colours(tracks, people, outfits)
+    assert score["short_tracks"] == 1
+    assert [(r["track"], r["person"], r["frames"]) for r in score["tracks"]] == [
+        (1, 1, 40), (2, 2, 30), (3, 2, 10)]  # fmt: skip
+    upper, lower = score["upper"], score["lower"]
+    assert (upper["evaluated"], upper["named"], upper["correct"]) == (3, 2, 2)
+    assert upper["coverage"] == pytest.approx(2 / 3, abs=1e-4) and upper["accuracy"] == 1.0
+    assert (lower["named"], lower["correct"], lower["accuracy"]) == (
+        3,
+        1,
+        pytest.approx(1 / 3, abs=1e-4),
+    )
+    assert lower["frame_weighted_accuracy"] == pytest.approx(30 / 80)
+    assert lower["confusion"] == {"black": {"grey": 1}, "blue": {"blue": 1, "black": 1}}
+
+
+def test_capture_three_swaps_the_clothing_of_the_ground_truth_ids():
+    assert CAPTURE_OUTFITS[1] == CAPTURE_OUTFITS[2] == {1: "all-black", 2: "print-and-jeans"}
+    assert capture_outfits(3)[1] == capture_outfits(1)[2]
+    assert capture_outfits(3)[2]["lower"] == frozenset({"black"})
 
 
 def test_events_are_counted_and_matched_in_time(model):
@@ -251,6 +301,39 @@ def test_summarize_combines_reports(tmp_path):
     assert summary["person_recall"] == 0.9 and summary["identity_switches"] == 2
     assert summary["activity_recall"] == 0.5
     assert summary["static_share_without_annotated_people"] == 0.75
+    assert "colours" not in summary  # reports from before the colour score
+
+
+def test_summarize_adds_up_colour_scores(tmp_path):
+    score = score_colours(
+        [track(1, "black", "grey"), track(2, "black", "blue")],
+        {"1": {"1": 20}, "2": {"2": 20}},
+        capture_outfits(1),
+    )
+    base = {
+        "capture": 1, "camera": "HallWide", "frames": 10, "seconds": 1.0,
+        "frames_per_second": 10.0, "predicted_tracks": {},
+        "observations": {"ground_truth": 1, "matched": 1, "recall": 1.0,
+                         "unmatched_predicted": 0, "identity_switches": 0, "people": {}},
+        "events": {k: {"ground_truth": 0, "predicted": 0, "matched": 0,
+                       "ground_truth_times": [], "predicted_times": []} for k in ("ENTRY", "EXIT")}
+        | {"count_error": None},
+        "selection": {"annotated_activity_chunks": 0, "activity_recall": None,
+                      "chunks_without_annotated_people": 0,
+                      "static_share_without_annotated_people": None,
+                      "vlm_frames": 0, "candidate_frames": 0},
+        "colours": score,
+    }  # fmt: skip
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"r{index}.json"
+        path.write_text(json.dumps(base))
+        paths.append(str(path))
+    colours = summarize(argparse.Namespace(reports=paths))["colours"]
+    assert colours["runs"] == 2
+    assert (colours["upper"]["named"], colours["upper"]["correct"]) == (4, 4)
+    assert (colours["lower"]["named"], colours["lower"]["correct"]) == (4, 2)
+    assert colours["lower"]["confusion"] == {"black": {"grey": 2}, "blue": {"blue": 2}}
 
 
 @needs_ffmpeg

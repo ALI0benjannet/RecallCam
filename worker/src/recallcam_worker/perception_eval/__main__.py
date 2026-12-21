@@ -18,9 +18,17 @@ from uuid import NAMESPACE_URL, uuid5
 
 from recallcam_shared.contracts.perception import CameraConfiguration
 
-from .citic import CameraModel, load_ground_truth
+from .citic import CameraModel, capture_outfits, load_ground_truth
 from .runner import evaluation_config, run_perception
-from .scoring import oracle_events, score_events, score_observations, score_selection, sightings
+from .scoring import (
+    REGIONS,
+    oracle_events,
+    score_colours,
+    score_events,
+    score_observations,
+    score_selection,
+    sightings,
+)
 
 
 def _line(text: str) -> tuple[float, float, float, float]:
@@ -129,6 +137,11 @@ def citic(args: argparse.Namespace) -> dict:
         "events": score_events(expected, events, tolerance=args.tolerance),
         "selection": score_selection(chunks, selections, truth),
     }
+    report["colours"] = score_colours(
+        [t for t in tracks if t.track_id in people],
+        report["observations"]["track_people"],
+        capture_outfits(args.capture),
+    )
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     _print(report)
@@ -160,6 +173,14 @@ def _print(report: dict) -> None:
         f"chunks, static share without annotated people {static} of {empty}, "
         f"VLM frames {s['vlm_frames']}/{s['candidate_frames']}"
     )
+    if "colours" in report:  # reports written before the colour score have none
+        c = report["colours"]
+        for region in REGIONS:
+            r = c[region]
+            print(
+                f"  {region} colour: accuracy {r['accuracy']} ({r['correct']}/{r['named']}), "
+                f"coverage {r['coverage']} of {r['evaluated']} tracks, confusion {r['confusion']}"
+            )
 
 
 def summarize(args: argparse.Namespace) -> dict:
@@ -191,6 +212,7 @@ def summarize(args: argparse.Namespace) -> dict:
         sums["candidates"] += s["candidate_frames"]
         _print(r)
     t = sums["truth_events"]
+    colours = _colour_totals([r["colours"] for r in reports if "colours" in r])
     summary = {
         **total,
         "seconds": round(total["seconds"], 1),
@@ -206,9 +228,36 @@ def summarize(args: argparse.Namespace) -> dict:
         ),
         "vlm_frames": sums["vlm"],
         "candidate_frames": sums["candidates"],
+        **({"colours": colours} if colours else {}),
     }
     print(json.dumps(summary, indent=2))
     return summary
+
+
+def _colour_totals(scores: list[dict]) -> dict:
+    if not scores:
+        return {}
+    totals = {}
+    for region in REGIONS:
+        rows = [row for c in scores for row in c["tracks"]]
+        named = [row for row in rows if row[region] is not None]
+        correct = sum(c[region]["correct"] for c in scores)
+        confusion: dict[str, dict[str, int]] = {}
+        for c in scores:
+            for accepted, found in c[region]["confusion"].items():
+                for colour, n in found.items():
+                    bucket = confusion.setdefault(accepted, {})
+                    bucket[colour] = bucket.get(colour, 0) + n
+        totals[region] = {
+            "evaluated": len(rows),
+            "named": len(named),
+            "coverage": round(len(named) / len(rows), 4) if rows else None,
+            "correct": correct,
+            "accuracy": round(correct / len(named), 4) if named else None,
+            "confusion": confusion,
+        }
+    totals["runs"] = len(scores)
+    return totals
 
 
 def main(argv: list[str] | None = None) -> int:

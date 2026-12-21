@@ -12,14 +12,14 @@ detection or an unannotated person, so it is reported as `unmatched`, not as an 
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from recallcam_shared.contracts.enums import EventType, ObjectClass
-from recallcam_shared.contracts.perception import BoundingBox, CameraConfiguration, Event
+from recallcam_shared.contracts.perception import BoundingBox, CameraConfiguration, Event, Track
 from recallcam_shared.contracts.preparation import Chunk
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.contracts.track_observations import TrackObservation
@@ -130,6 +130,7 @@ def score_observations(
     matched = 0
     distances: list[float] = []
     assigned: dict[int, list[int]] = defaultdict(list)  # person → matched track per frame
+    track_people: dict[int, Counter] = defaultdict(Counter)  # track → matched frames per person
     for t in sorted(set(truth_by_t) | set(by_t)):
         pairs = []
         for sighting in truth_by_t.get(t, []):
@@ -147,6 +148,7 @@ def score_observations(
             matched += 1
             distances.append(distance)
             assigned[person].append(track)
+            track_people[track][person] += 1
 
     predicted = sum(len(v) for v in by_t.values())
     people = {}
@@ -168,7 +170,73 @@ def score_observations(
         "mean_distance": round(sum(distances) / len(distances), 4) if distances else None,
         "identity_switches": sum(p["identity_switches"] for p in people.values()),
         "people": people,
+        # Keys are strings so the report stays JSON; values: matched frames per person.
+        "track_people": {
+            str(track): {str(k): v for k, v in sorted(c.items())}
+            for track, c in sorted(track_people.items())
+        },
     }
+
+
+REGIONS = ("upper", "lower")
+
+
+def score_colours(
+    tracks: Sequence[Track],
+    track_people: dict[str, dict[str, int]],
+    outfits: dict[int, dict[str, frozenset[str]]],
+    *,
+    min_frames: int = 5,
+) -> dict:
+    """P08 colour attributes of person tracks against each annotated person's clothing.
+
+    A track belongs to the person it was matched to in most frames, if at least
+    ``min_frames``; shorter fragments are counted apart. ``outfits`` maps a person to the
+    colours accepted for each region. Accuracy is over tracks that named a colour; coverage
+    is the share that did. ``frame_weighted`` weights each track by its matched frames.
+    """
+    by_id = {t.track_id: t for t in tracks}
+    result: dict = {"min_frames": min_frames, "short_tracks": 0, "tracks": []}
+    totals = {
+        region: {"evaluated": 0, "named": 0, "correct": 0, "frames": 0, "frames_correct": 0,
+                 "frames_named": 0, "confusion": defaultdict(Counter)}
+        for region in REGIONS
+    }  # fmt: skip
+    for key, people in sorted(track_people.items(), key=lambda item: int(item[0])):
+        person, frames = max(((int(p), n) for p, n in people.items()), key=lambda x: (x[1], -x[0]))
+        if frames < min_frames or person not in outfits or int(key) not in by_id:
+            result["short_tracks"] += 1
+            continue
+        attributes = by_id[int(key)].attributes
+        row = {"track": int(key), "person": person, "frames": frames}
+        for region in REGIONS:
+            colour = getattr(attributes, f"{region}_colour")
+            accepted = outfits[person][region]
+            total = totals[region]
+            total["evaluated"] += 1
+            total["frames"] += frames
+            named = colour.value if colour is not None else None
+            row[region] = named
+            if named is None:
+                continue
+            total["named"] += 1
+            total["frames_named"] += frames
+            total["confusion"]["/".join(sorted(accepted))][named] += 1
+            if named in accepted:
+                total["correct"] += 1
+                total["frames_correct"] += frames
+        result["tracks"].append(row)
+    for region, total in totals.items():
+        result[region] = {
+            "evaluated": total["evaluated"],
+            "named": total["named"],
+            "coverage": _ratio(total["named"], total["evaluated"]),
+            "correct": total["correct"],
+            "accuracy": _ratio(total["correct"], total["named"]),
+            "frame_weighted_accuracy": _ratio(total["frames_correct"], total["frames_named"]),
+            "confusion": {k: dict(v) for k, v in sorted(total["confusion"].items())},
+        }
+    return result
 
 
 def score_events(

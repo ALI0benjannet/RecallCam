@@ -111,4 +111,6 @@ On resume, the stage reloads `state` from the last committed manifest and replay
 
 **Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
 
-Not yet verified: detection precision against box annotations, colour accuracy under real lighting, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.
+**Colour accuracy (21 Dec 2026).** On CITIC-MTMC, upper colours were 100 % correct (38/38, coverage 81 %); lower colours 47 % (15/32): blue jeans were never named blue, and on *HallWide* black trousers read grey. See [Perception evaluation](Perception_Evaluation.md#colour-accuracy-p17).
+
+Not yet verified: detection precision against box annotations, colour accuracy beyond black, grey and blue and at night, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.
