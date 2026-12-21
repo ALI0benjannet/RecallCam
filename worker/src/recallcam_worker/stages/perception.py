@@ -150,11 +150,17 @@ class PerceptionStage:
                 state, event_state, selection_state = self._load_state(
                     writer.checkpoint.output_manifest, folder
                 )
+            recording_end = (
+                min(source.duration_seconds, info.video_end)
+                if info.video_end is not None
+                else source.duration_seconds
+            )
             engine = PerceptionEngine(
                 video_id=context.video_id,
                 camera_id=context.camera_id,
                 index_revision_id=context.index_revision_id,
                 cv_fps=config.cv_fps,
+                recording_end=recording_end,
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
                 cv_model=config.cv_model,
                 detector=self.detector,
@@ -165,6 +171,7 @@ class PerceptionStage:
                 camera=writer.camera,
                 chunks=[ChunkWindow(c.chunk_id, c.t_start, c.t_end) for c in chunks],
                 cv_fps=config.cv_fps,
+                recording_end=recording_end,
                 settings=self.events,
                 state=event_state,
             )
@@ -252,8 +259,15 @@ class PerceptionStage:
     ) -> list[tuple[Chunk, FrameSelection]]:
         for observation in sorted(output.observations, key=lambda o: (o.t, o.track_id)):
             selector.observation(observation)
+        last_seen = {}
+        for observation in output.observations:
+            last_seen[observation.track_id] = max(
+                last_seen.get(observation.track_id, observation.t), observation.t
+            )
         for track in output.tracks:
-            selector.track_ended(track.track_id, track.t_end - 1 / config.cv_fps)
+            selector.track_ended(
+                track.track_id, last_seen.get(track.track_id, track.t_end - 1 / config.cv_fps)
+            )
         selector.events(events)
         selector.ongoing_stays(extractor.ongoing(position))
         return selector.finish() if last else selector.advance(position)

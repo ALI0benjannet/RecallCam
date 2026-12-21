@@ -34,9 +34,10 @@ from recallcam_shared.contracts.camera_configuration import crossing, line_side,
 from recallcam_shared.contracts.enums import EventType, ObjectClass
 from recallcam_shared.contracts.perception import CameraConfiguration, Event, Point
 from recallcam_shared.contracts.track_observations import TrackObservation
+from recallcam_worker.timeline import observation_end, recording_bound
 
-PRODUCER = "p09-events/0.1"
-STATE_VERSION = 1
+PRODUCER = "p09-events/0.2"
+STATE_VERSION = 2
 VEHICLES = frozenset(
     {ObjectClass.CAR.value, ObjectClass.MOTORCYCLE.value, ObjectClass.BICYCLE.value}
 )
@@ -103,9 +104,11 @@ class EventExtractor:
         camera: CameraConfiguration,
         chunks: Sequence[ChunkWindow],
         cv_fps: float,
+        recording_end: float,
         settings: EventSettings | None = None,
         state: dict[str, Any] | None = None,
     ):
+        self.recording_end = recording_bound(recording_end)
         self.camera = camera
         self.chunks = sorted(chunks, key=lambda chunk: chunk.t_start)
         self.period = 1 / cv_fps
@@ -120,6 +123,8 @@ class EventExtractor:
         return {
             "version": STATE_VERSION,
             "settings": self.settings.as_dict(),
+            "recording_end": self.recording_end,
+            "cv_fps": 1 / self.period,
             "configuration_id": str(self.camera.configuration_id),
             "tracks": {str(k): asdict(v) for k, v in self.tracks.items()},
         }
@@ -127,6 +132,8 @@ class EventExtractor:
     def _restore(self, state: dict[str, Any]) -> None:
         if state.get("version") != STATE_VERSION:
             raise ValueError("Unsupported event checkpoint version.")
+        if state["recording_end"] != self.recording_end or state["cv_fps"] != 1 / self.period:
+            raise ValueError("The event recording timeline or sampling rate changed.")
         if state["settings"] != self.settings.as_dict() or state["configuration_id"] != str(
             self.camera.configuration_id
         ):
@@ -139,6 +146,8 @@ class EventExtractor:
         self, observation: TrackObservation, object_class: str, confidence: float
     ) -> list[Event]:
         """Feed one confirmed observation; observations of a track must be in time order."""
+        if not 0 <= observation.t < self.recording_end:
+            raise ValueError("An event observation lies outside the recording timeline.")
         track = self.tracks.get(observation.track_id)
         if track is None:
             track = self.tracks[observation.track_id] = _TrackState(object_class)
@@ -293,7 +302,7 @@ class EventExtractor:
         }[kind]
 
     def _close(self, scope, track_id, kind, window: _Window, events, *, zone_id=None, minimum=None):
-        t_end = window.last_t + self.period
+        t_end = observation_end(window.last_t, self.period, self.recording_end)
         if t_end - window.t < (minimum if minimum is not None else self._minimum(kind)):
             return
         start_abs = datetime.fromisoformat(window.t_abs)
