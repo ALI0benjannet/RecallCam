@@ -96,6 +96,7 @@ x-python-service: &python-service
     QUERY_TEXT_EMBEDDING_BASE_URL: "${QUERY_TEXT_EMBEDDING_BASE_URL:-}"
     QUERY_TEXT_EMBEDDING_API_KEY: "${QUERY_TEXT_EMBEDDING_API_KEY:-}"
     QUERY_TEXT_EMBEDDING_MODEL_ID: "${QUERY_TEXT_EMBEDDING_MODEL_ID:-}"
+    QUERY_TEXT_EMBEDDING_MODEL_VERSION: "${QUERY_TEXT_EMBEDDING_MODEL_VERSION:-}"
     QUERY_TEXT_EMBEDDING_SPACE: "${QUERY_TEXT_EMBEDDING_SPACE:-}"
     QUERY_TEXT_EMBEDDING_DIMENSIONS: "${QUERY_TEXT_EMBEDDING_DIMENSIONS:-768}"
     QUERY_TEXT_EMBEDDING_PREFIX: "${QUERY_TEXT_EMBEDDING_PREFIX-query: }"
@@ -104,6 +105,7 @@ x-python-service: &python-service
     QUERY_VISUAL_EMBEDDING_BASE_URL: "${QUERY_VISUAL_EMBEDDING_BASE_URL:-}"
     QUERY_VISUAL_EMBEDDING_API_KEY: "${QUERY_VISUAL_EMBEDDING_API_KEY:-}"
     QUERY_VISUAL_EMBEDDING_MODEL_ID: "${QUERY_VISUAL_EMBEDDING_MODEL_ID:-}"
+    QUERY_VISUAL_EMBEDDING_MODEL_VERSION: "${QUERY_VISUAL_EMBEDDING_MODEL_VERSION:-}"
     QUERY_VISUAL_EMBEDDING_SPACE: "${QUERY_VISUAL_EMBEDDING_SPACE:-}"
     QUERY_VISUAL_EMBEDDING_DIMENSIONS: "${QUERY_VISUAL_EMBEDDING_DIMENSIONS:-768}"
     QUERY_VISUAL_COLLECTION: "${QUERY_VISUAL_COLLECTION:-}"
@@ -139,6 +141,47 @@ x-python-service: &python-service
     - ./alembic.ini:/app/alembic.ini:ro
     - app_data:/app/data
     - model_cache:/home/app/.cache
+
+# Query inference uses the locked worker image without starting a queue consumer.
+x-query-embedding-service: &query-embedding-service
+  image: ${WORKER_IMAGE:-recallcam-worker:dev}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: worker
+    args:
+      PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+  init: true
+  command: ["python", "-m", "uvicorn", "recallcam_shared.embeddings.service:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+  environment: &query-embedding-environment
+    QUERY_EMBEDDING_PROFILE_PATH: ${QUERY_EMBEDDING_PROFILE_PATH:-/app/configs/processing.baseline.json}
+    QUERY_EMBEDDING_DEVICE: ${QUERY_EMBEDDING_DEVICE:-cpu}
+    QUERY_EMBEDDING_THREADS: ${QUERY_EMBEDDING_THREADS:-2}
+    QUERY_EMBEDDING_OFFLINE: ${QUERY_EMBEDDING_OFFLINE:-true}
+    QUERY_TEXT_EMBEDDING_MODEL_ID: ${QUERY_TEXT_EMBEDDING_MODEL_ID:-}
+    QUERY_TEXT_EMBEDDING_MODEL_VERSION: ${QUERY_TEXT_EMBEDDING_MODEL_VERSION:-}
+    QUERY_TEXT_EMBEDDING_SPACE: ${QUERY_TEXT_EMBEDDING_SPACE:-}
+    QUERY_TEXT_EMBEDDING_DIMENSIONS: ${QUERY_TEXT_EMBEDDING_DIMENSIONS:-768}
+    QUERY_TEXT_EMBEDDING_API_KEY: ${QUERY_TEXT_EMBEDDING_API_KEY:-}
+    QUERY_VISUAL_EMBEDDING_MODEL_ID: ${QUERY_VISUAL_EMBEDDING_MODEL_ID:-}
+    QUERY_VISUAL_EMBEDDING_MODEL_VERSION: ${QUERY_VISUAL_EMBEDDING_MODEL_VERSION:-}
+    QUERY_VISUAL_EMBEDDING_SPACE: ${QUERY_VISUAL_EMBEDDING_SPACE:-}
+    QUERY_VISUAL_EMBEDDING_DIMENSIONS: ${QUERY_VISUAL_EMBEDDING_DIMENSIONS:-768}
+    QUERY_VISUAL_EMBEDDING_API_KEY: ${QUERY_VISUAL_EMBEDDING_API_KEY:-}
+    HF_HOME: /home/app/.cache/huggingface
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    TOKENIZERS_PARALLELISM: "false"
+  volumes:
+    - ./shared/src:/app/shared/src:ro
+    - ./configs:/app/configs:ro
+    - model_cache:/home/app/.cache
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=4).close()"]
+    interval: 15s
+    timeout: 5s
+    start_period: 20s
+    retries: 5
+  restart: unless-stopped
 
 services:
   query-grounding:
@@ -176,6 +219,18 @@ services:
       start_period: 20s
       retries: 5
     restart: unless-stopped
+
+  query-text-embeddings:
+    <<: *query-embedding-service
+    environment:
+      <<: *query-embedding-environment
+      QUERY_EMBEDDING_ROLE: text
+
+  query-visual-embeddings:
+    <<: *query-embedding-service
+    environment:
+      <<: *query-embedding-environment
+      QUERY_EMBEDDING_ROLE: visual
 
   migrate:
     <<: *python-service

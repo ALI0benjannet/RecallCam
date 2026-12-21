@@ -164,3 +164,11 @@ not. Shared Impeccable source/provenance is tracked without hooks or delegation.
 See [the grounding guide](Temporal_Grounding_Service.md) for startup, environment
 keys, private frame transport and cache-only defaults. Existing locked dependencies
 are reused; no migration or public processing/answer contract change is introduced.
+
+## Online query encoders
+
+The [query encoder services](Query_Embedding_Services.md) use the existing locked
+CPU runtime, outside the application backend. Build/start the two services with
+Compose; recreate backend after `.env` changes. Cached-model checks are separate
+from the model-free local validation gate. No new Python dependency or migration
+is introduced.

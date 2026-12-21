@@ -273,3 +273,10 @@ The [grounding service](Temporal_Grounding_Service.md) performs R06 inference in
 separate CPU container. The application API owns authorization, original verification
 and request-time FFmpeg sampling; it loads no encoder weights. Temporary files are
 removed after decoding/inference. Background/indexing ownership is unchanged.
+
+## Query encoder serving
+
+[Query embedding services](Query_Embedding_Services.md) host the existing pinned
+text and visual-query encoders in two internal CPU containers. The application API
+calls HTTP; indexing stays sequential in the worker. This completes the encoder
+serving implementation, with verification limits recorded in that document.

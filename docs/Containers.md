@@ -257,3 +257,10 @@ recording acceptance remains for the user's testing.
 for request-time inference. It has no queue consumer or DB/storage credentials and
 no host port. The application backend supplies authorized bounded PNG samples and
 calls HTTP; only the separate inference process loads encoder weights.
+
+## Query encoder containers
+
+`query-text-embeddings` and `query-visual-embeddings` reuse `WORKER_IMAGE` and the
+shared model cache, but run only HTTP query encoding. They publish no host ports
+and receive no database/storage credentials. Startup/liveness loads no weights;
+inference is lazy and cache-only by default. See [configuration and startup](Query_Embedding_Services.md).

@@ -21,6 +21,8 @@ def test_personal_configuration_cannot_redirect_test_services(monkeypatch):
     assert env["VLM_API_KEY"] == ""
     assert env["PROCESSING_CONFIG_PATH"] == ""
     assert env["VLM_MODEL_ID"] == env["LLM_MODEL_ID"] == ""
+    assert env["QUERY_TEXT_EMBEDDING_BASE_URL"] == env["QUERY_VISUAL_EMBEDDING_BASE_URL"] == ""
+    assert env["QUERY_TEXT_EMBEDDING_MODEL_VERSION"] == ""
     assert "COMPOSE_FILE" not in env
     assert env["DOCKER_CONTEXT"] == "desktop-linux"
     assert env["APP_IMAGE"].startswith(env["COMPOSE_PROJECT_NAME"])
