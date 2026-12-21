@@ -183,3 +183,12 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 ## Shared shell refinement (UI01)
 
 [The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinements. Preserve its central route metadata, collapsible desktop icon rail, sidebar scroll/footer separation, Radix account menu, confirmed sign-out dialog and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
+
+## Investigation conversation layout
+
+Follow [R12 interface refinement](docs/Investigation_Interface.md): a wider conversation
+with a question-only composer, context controls above the right evidence panel, and a
+collapsible public Activity log per response. Reuse forest/sage tokens, existing controls
+and top-right notifications. Keep readable prose, RTL/citations and independent-message
+semantics. Never display private model reasoning as activity. This refinement awaits the
+user’s rendered review.

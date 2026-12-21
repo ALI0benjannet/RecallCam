@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Check, LoaderCircle, Minus, X } from "lucide-react";
+import { Bot } from "lucide-react";
+import { ResponseActivity } from "@/components/investigation/response-activity";
 import { cn } from "cn";
 import { VerdictButtons, type Review } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
@@ -11,11 +11,8 @@ import {
   formatClock,
   stepLabels,
   type Answer,
-  toolText,
   type Draft,
-  type Language,
   type Outcome,
-  type ToolCard,
   type Turn,
 } from "@/lib/investigation";
 
@@ -39,7 +36,7 @@ function AnswerText({
   const numbers = citationNumbers(answer);
   const clips = new Map(answer.citations.map((clip) => [clip.id, clip]));
   return (
-    <div lang={answer.plan.language} className="max-w-[68ch] space-y-3 text-sm leading-7">
+    <div lang={answer.plan.language} className="max-w-[75ch] space-y-3 text-sm leading-7">
       {answer.text
         .split(/\n+/)
         .filter((line) => line.trim())
@@ -74,41 +71,6 @@ function AnswerText({
   );
 }
 
-const toolIcons = {
-  running: <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />,
-  completed: <Check className="size-3" />,
-  failed: <X className="size-3" />,
-  cancelled: <Minus className="size-3" />,
-};
-/** What the server looked up. Only a key is sent; arguments and results stay on the server. */
-function ToolCards({ tools, language }: { tools: ToolCard[]; language: Language }) {
-  if (!tools.length) return null;
-  const text = toolText[language];
-  return (
-    <ul lang={language} dir="auto" className="flex flex-wrap gap-1.5" aria-label="Lookups">
-      {tools.map((tool) => (
-        <li
-          key={tool.call_id}
-          className={cn(
-            "tool-pill",
-            tool.state === "running" && "bg-sage text-sage-foreground",
-            tool.state === "failed" && "text-destructive",
-          )}
-        >
-          {toolIcons[tool.state]}
-          <span>{text.labels[tool.tool] ?? text.labels.other}</span>
-          <span className="sr-only">, {text.states[tool.state]}</span>
-          {tool.state === "completed" && (
-            <span className="tabular-nums text-muted-foreground/80">
-              · {text.found(tool.found ?? 0)}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** Checked text received so far. Markers show their number; they play once the answer ends. */
 function DraftText({ draft, incomplete }: { draft: Draft; incomplete: boolean }) {
   const ids = [...new Set([...draft.text.matchAll(/\[(c\d+)\]/g)].map((match) => match[1]))];
@@ -117,7 +79,7 @@ function DraftText({ draft, incomplete }: { draft: Draft; incomplete: boolean })
       dir="auto"
       aria-busy={!incomplete}
       className={cn(
-        "max-w-[68ch] space-y-3 text-sm leading-7",
+        "max-w-[75ch] space-y-3 text-sm leading-7",
         incomplete && "text-muted-foreground",
       )}
     >
@@ -161,7 +123,7 @@ function Unanswered({ outcome, onRetry }: { outcome: Outcome; onRetry?: () => vo
       <p
         dir="auto"
         className={cn(
-          "max-w-[68ch] text-sm leading-7",
+          "max-w-[75ch] text-sm leading-7",
           outcome.type === "error" && "text-destructive",
         )}
       >
@@ -196,25 +158,25 @@ export function ConversationTurn({
   review?: Review;
   evidenceRemoved?: boolean;
 }) {
-  const element = useRef<HTMLElement>(null);
   const { outcome } = turn;
-  const live = !!onRetry;
-  useEffect(() => {
-    // The sample is read from the top; only a question just asked needs to come into view.
-    if (live) element.current?.scrollIntoView({ block: "nearest" });
-  }, [outcome, live]);
   const answer = outcome?.type === "answer" ? outcome.answer : null;
   const draft = turn.draft?.text ? turn.draft : null;
   return (
-    <article ref={element} className="space-y-4 px-5 py-6 sm:px-6">
+    <article className="mx-auto w-full max-w-[90ch] space-y-5 px-5 py-6 sm:px-7 sm:py-7">
       <h3
         dir="auto"
-        className="ml-auto w-fit max-w-[85%] rounded-xl bg-sage px-4 py-2.5 text-sm font-medium leading-6 text-sage-foreground [overflow-wrap:anywhere]"
+        className="ml-auto w-fit max-w-[85%] rounded-2xl bg-sage px-4 py-2.5 text-sm font-medium leading-6 text-sage-foreground [overflow-wrap:anywhere]"
       >
         {turn.question}
       </h3>
+      <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+        <span className="grid size-7 place-items-center rounded-lg bg-sage text-primary">
+          <Bot className="size-4" aria-hidden />
+        </span>
+        RecallCam
+      </div>
       <div className="space-y-4">
-        <ToolCards tools={turn.tools ?? []} language={turn.language ?? "en"} />
+        <ResponseActivity turn={turn} />
         {/* The final answer replaces the streamed text; unfinished text stays marked. */}
         {draft && (!outcome || outcome.type === "stopped" || outcome.type === "error") && (
           <DraftText draft={draft} incomplete={!!outcome} />
@@ -238,16 +200,18 @@ export function ConversationTurn({
               onClip={onClip}
             />
             {evidenceRemoved && (
-              <p className="max-w-[68ch] text-sm leading-7 text-muted-foreground">
+              <p className="max-w-[75ch] text-sm leading-7 text-muted-foreground">
                 A recording behind this answer was deleted. The answer and the descriptions of its
                 clips were removed with it.
               </p>
             )}
-            {!evidenceRemoved && notes[answer.status] && (
-              <p className="mt-2 max-w-[68ch] text-xs leading-5 text-muted-foreground">
-                {notes[answer.status]}
-              </p>
-            )}
+            {!evidenceRemoved &&
+              (answer.status !== "NOT_FOUND" || allClips(answer).length > 0) &&
+              notes[answer.status] && (
+                <p className="mt-2 max-w-[75ch] text-xs leading-5 text-muted-foreground">
+                  {notes[answer.status]}
+                </p>
+              )}
             {answer.confidence !== null && (
               <p className="mt-2 text-xs tabular-nums text-muted-foreground">
                 Confidence {Math.round(answer.confidence * 100)}%
