@@ -147,11 +147,10 @@ not recreated during this change, so its old environment still needs the startup
 above before a chat uses the new URLs. Full UI/LLM acceptance remains with the user.
 Temporal grounding is still unavailable until its separate service is implemented.
 
-## Latest-main integration pending
+## Latest-main integration verified
 
-Integrated main `99fb032` without conflicts. The required repeat gate could not
-complete: OrbStack stopped during stack startup on both attempts. The first failed
-disposable stack was removed; `recallcam-check-6c7749a75f46` still needs runner-only
-cleanup once Docker is stable. Earlier passing checks remain valid for the earlier
-feature snapshot, not this main integration. Merge is pending. Application volumes
-were not deleted or reset.
+Integrated main `99fb032` without conflicts. The first repeat gates could not complete because OrbStack stopped during startup.
+After the user restored Docker, both failed disposable projects were cleaned up and
+the required repeat gate passed: 1,328 Python tests passed, 3 skipped, 10 frontend
+timestamp tests passed, and lint/format, contracts, migrations, builds and cleanup
+succeeded. Application volumes were not deleted or reset. Merge is authorized.
