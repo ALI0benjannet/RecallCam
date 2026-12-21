@@ -40,6 +40,7 @@ from recallcam_worker.perception import (
 )
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.preparation import (
+    CV_MAX_GAP_SECONDS,
     Recording,
     describe_source,
     iter_cv_frames,
@@ -100,6 +101,8 @@ class PerceptionStage:
     batch_timeout_seconds: float = 600
     scale_width: int | None = None  # delivered width; boxes stay normalized to the original
     pixel_format: str = "bgr24"
+    # Variable-rate and MPEG-1 originals skip short holes; longer ones fail the job.
+    max_gap_seconds: float = CV_MAX_GAP_SECONDS
 
     def __call__(self, context: JobContext, writer: BatchWriter) -> None:
         config = writer.settings
@@ -179,6 +182,7 @@ class PerceptionStage:
                     timeout_seconds=self.batch_timeout_seconds,
                     scale_width=self.scale_width,
                     pixel_format=self.pixel_format,
+                    max_gap_seconds=self.max_gap_seconds,
                 )
                 position = [batch.t_start]
                 output = engine.process(_tap(frames, selector, position), self.detector_batch)
@@ -213,7 +217,9 @@ class PerceptionStage:
                     batch.index,
                     manifest,
                     processed=engine.frames_done,
-                    total=max(total, engine.frames_done),
+                    # Slots without a frame are skipped, so the final batch closes the
+                    # count on the frames actually processed (P10-P14 require equality).
+                    total=engine.frames_done if last else max(total, engine.frames_done),
                     unit="frames",
                     persist=lambda session, t=output.tracks, e=events: save_perception(
                         session, t, e

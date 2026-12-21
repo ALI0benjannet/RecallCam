@@ -26,6 +26,16 @@ PRODUCER = "p06-prepare/0.1"
 FRAME_NAMESPACE = uuid5(NAMESPACE_URL, "recallcam:p06:frame")
 # Float tolerance for grid arithmetic; far below one frame period at any real rate.
 EPSILON = 1e-6
+# Seek this far before a CV batch, as candidate extraction does: MPEG-PS (`.mpg`) and other
+# byte-seeking demuxers can otherwise land on the next keyframe and lose the batch start.
+CV_SEEK_MARGIN_SECONDS = 1.0
+# Longest run without a decoded frame that the CV stream accepts. Variable-rate and MPEG-1
+# originals have short holes; a longer run means a damaged or truncated original.
+CV_MAX_GAP_SECONDS = 2.0
+# Order and time frames by presentation timestamps. After a seek, MPEG-PS decode times put
+# each picture one frame late (the 5.20 s slot showed the 5.16 s picture). Candidate and
+# CV frames share frame IDs, so both extractions use the same flag.
+PRESENTATION_TIMES = ("-fflags", "+igndts")
 MAX_DIAGNOSTIC_BYTES = 4 * 1024**2
 
 
@@ -247,6 +257,7 @@ def extract_frames(
         "file",
         "-format_whitelist",
         MEDIA_DEMUXERS,
+        *PRESENTATION_TIMES,
         "-ss",
         f"{seek:.6f}",
         "-i",
@@ -409,18 +420,43 @@ def iter_cv_frames(
     timeout_seconds: float,
     scale_width: int | None = None,
     pixel_format: str = "rgb24",
+    max_gap_seconds: float = CV_MAX_GAP_SECONDS,
 ) -> Iterator[CVFrame]:
-    """Stream one batch of CV frames from a single FFmpeg process, in time order."""
+    """Stream one batch of CV frames from a single FFmpeg process, in time order.
+
+    Each slot gets the first decoded frame inside it, with its real decoded time. A slot
+    without a frame is skipped (variable-rate holes, duplicate timestamps); a run of
+    missing slots longer than `max_gap_seconds`, inside or at either end of the batch,
+    fails as a damaged or irregular original.
+    """
     if pixel_format not in PIXEL_BYTES:
         raise PreparationError(f"Unsupported CV pixel format: {pixel_format}.")
     width, height = _output_size(source, scale_width)
     frame_bytes = width * height * PIXEL_BYTES[pixel_format]
     source_period, slot_eps = 1 / source.frame_rate, 1e-4
     span = batch.t_end - batch.t_start
+    seek = max(0.0, batch.t_start - CV_SEEK_MARGIN_SECONDS)
+    offset = batch.t_start - seek  # filter time 0 is the seek position
+    rel = f"(t-{offset:.6f})"
+    prev = f"(prev_selected_t-{offset:.6f})"
     chooser = (
-        f"lt(t,{span - slot_eps:.6f})*(isnan(prev_selected_t)+"
-        f"gt(floor(t*{cv_fps}+{slot_eps}),floor(prev_selected_t*{cv_fps}+{slot_eps})))"
+        f"gte(t,{offset - EPSILON:.6f})*lt(t,{offset + span - slot_eps:.6f})*"
+        f"(isnan(prev_selected_t)+"
+        f"gt(floor({rel}*{cv_fps}+{slot_eps}),floor({prev}*{cv_fps}+{slot_eps})))"
     )
+    slots = math.ceil(span * cv_fps - EPSILON)
+    last_planned = (
+        batch.first_slot + (batch.expected if regular_source(source, cv_fps) else slots) - 1
+    )
+    max_missing = math.floor(max_gap_seconds * cv_fps + EPSILON)
+
+    def check_gap(missing: int, at: float) -> None:
+        if missing > max_missing:
+            raise PreparationError(
+                f"No CV frame for {missing / cv_fps:.1f}s from {at:.3f}s (limit "
+                f"{max_gap_seconds:g}s); the original is damaged or its frame timing is irregular."
+            )
+
     filters = f"select='{chooser}',showinfo"
     if (width, height) != (source.width, source.height):
         filters += f",scale={width}:{height}"
@@ -435,12 +471,13 @@ def iter_cv_frames(
         "file",
         "-format_whitelist",
         MEDIA_DEMUXERS,
+        *PRESENTATION_TIMES,
         "-ss",
-        f"{batch.t_start:.6f}",
+        f"{seek:.6f}",
         "-i",
         str(original),
         "-t",
-        f"{span + 2 * source_period:.6f}",
+        f"{offset + span + 2 * source_period:.6f}",
         "-map",
         "0:v:0",
         "-an",
@@ -490,18 +527,14 @@ def iter_cv_frames(
             relative = times.get(timeout=max(1.0, timeout_seconds))
             if relative is None:
                 raise PreparationError("CV frame timing is unavailable from FFmpeg.")
-            t = round(batch.t_start + relative, 6)
-            slot = batch.first_slot + math.floor(relative * cv_fps + slot_eps)
+            t = round(seek + relative, 6)
+            slot = batch.first_slot + math.floor((relative - offset) * cv_fps + slot_eps)
             target = slot / cv_fps
-            regular = regular_source(source, cv_fps)
-            if (
-                slot <= last_slot
-                or t < target - 1e-3
-                or (regular and t >= target + source_period - 1e-4)
-            ):
+            if slot <= last_slot or t < target - 1e-3:
                 raise PreparationError(
                     f"CV frame for {target:.3f}s decoded at {t:.3f}s; frame timing is irregular."
                 )
+            check_gap(slot - last_slot - 1, (last_slot + 1) / cv_fps)
             last_slot = slot
             delivered += 1
             yield CVFrame(
@@ -527,7 +560,7 @@ def iter_cv_frames(
             raise PreparationError("CV frame extraction exceeded its time limit.")
         if code != 0:
             raise PreparationError("FFmpeg could not decode the CV frames of the original.")
-        if delivered == 0 or (regular_source(source, cv_fps) and delivered != batch.expected):
+        if delivered == 0 or last_planned - last_slot > max_missing:
             raise PreparationError(
                 f"Decoded {delivered} of {batch.expected} CV frames; "
                 "the original is damaged or its frame timing is irregular."
