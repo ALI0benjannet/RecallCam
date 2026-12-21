@@ -21,7 +21,7 @@ packages P08's official headless Ultralytics runtime alongside the P10 CPU embed
 runtime. [CV runtime verification](#cv-runtime-verification) passed the full local
 gate on 19 December 2026. Packaging does not register a stage or activate indexing.
 
-The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and waits for the missing handlers. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the unimplemented AI stage order. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
+The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and now assembles all seven real handlers and a claim-bound publisher; jobs wait for complete captured configuration. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the sequential indexing order without loading models. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
 ## Configuration and network addresses
 
@@ -133,7 +133,7 @@ At the user's request, no Docker build, Compose launch/config validation, HTTP r
 
 ## Recording uploads and service presence
 
-The Python image already installs FFmpeg/FFprobe. New locked boto3/Redis dependencies require a rebuild. [Recording library](Recording_Library.md) describes migration 0002, limits, browser-facing `S3_PUBLIC_ENDPOINT_URL`, temporary private playback and standby heartbeat status. Set the public storage URL to the browser-reachable host/port, retaining the internal Docker endpoint for SDK transfers. `BACKEND_PROXY_TIMEOUT_SECONDS` controls the upload rewrite timeout. No model pipeline is started. For this slice no images or migration were executed by the agent; only migration failure logs were read and the identified source error corrected.
+The Python image already installs FFmpeg/FFprobe. New locked boto3/Redis dependencies require a rebuild. [Recording library](Recording_Library.md) describes migration 0002, limits, browser-facing `S3_PUBLIC_ENDPOINT_URL`, temporary private playback and standby heartbeat status. Set the public storage URL to the browser-reachable host/port, retaining the internal Docker endpoint for SDK transfers. `BACKEND_PROXY_TIMEOUT_SECONDS` controls the upload rewrite timeout, and `UPLOAD_MAX_BYTES` is passed to the front container to set Next's rewrite body limit (`proxyClientMaxBodySize`). No model pipeline is started. For this slice no images or migration were executed by the agent; only migration failure logs were read and the identified source error corrected.
 
 The later media worker adds RQ and migration 0003. [Playback preparation](Playback_Preparation.md) lists the rebuild/migrate/recreate commands and `PLAYBACK_CONVERSION_*` settings, now passed through Compose. It runs CPU FFmpeg in the worker, using shared scratch storage and private S3 artifacts. This change was not built, started, migrated or tested by the agent. Existing Python images must be rebuilt before the source imports RQ.
 
@@ -235,8 +235,18 @@ The isolated validation runner overrides the two model flags to false.
 
 ## Processing profile
 
-Compose defaults `PROCESSING_CONFIG_PATH` to `/app/configs/processing.baseline.json`. This shared secret-free profile is tracked and included in image contexts, and is read when registering or explicitly resolving an unstarted job. Private `.env` keeps URLs, credentials, devices and local paths. An explicitly blank profile path still leaves jobs configuration-pending. Configuration never bypasses stage/publication admission. See the [profile guide](Processing_Configuration.md) for exact model pins, downloads and immutable retries. No model weights are bundled or downloaded by this configuration change.
+Compose defaults `PROCESSING_CONFIG_PATH` to `/app/configs/processing.baseline.json`. This shared secret-free profile is tracked and included in image contexts, and is read by the backend when registering or explicitly resolving an unstarted job. Private `.env` keeps URLs, credentials, devices and local paths. An explicitly blank profile path still leaves jobs configuration-pending. Configuration never bypasses stage/publication admission. The production stage registry is now connected; supplying a complete profile can make explicitly queued jobs runnable; see [manual acceptance](Full_Processing_Pipeline.md). See the [profile guide](Processing_Configuration.md) for exact model pins, downloads and immutable retries. No model weights are bundled or downloaded by this configuration.
 
 ## Index cleanup maintenance
 
 Migration 0014 adds [P15 index destination/cleanup records](Index_Cleanup.md). The media worker scans eligible work at `INDEX_CLEANUP_INTERVAL_SECONDS=10`, independently of opt-in recording expiry. This enables no AI indexing. Indexed manual deletion can return 202 while the worker finishes physical cleanup. Recreate backend/worker after environment changes.
+
+
+## Connected processing runtime
+
+The [full runtime](Full_Processing_Pipeline.md) uses the existing worker image's
+CV/embedding packages, stage factories and HTTP VLM/LLM adapters. No new service,
+image dependency, environment key or migration is introduced. The worker and backend
+were rebuilt and recreated through Compose on 21 December 2026 from
+`feat/p03-full-processing-pipeline` with the shared baseline profile. Full live
+recording acceptance remains for the user's testing.

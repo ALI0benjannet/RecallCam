@@ -1,7 +1,7 @@
 """P13 stage: write visual, caption, summary and BM25 entries in checkpointed batches.
 
-Not registered in `STAGES` yet: `sources` needs the stored P06-P12 outputs, and live
-admission needs every stage plus P15 publication. Each batch upserts stable point IDs
+The production runtime supplies stored P06-P12 outputs through the configured
+factory. Each batch upserts stable point IDs
 to Qdrant, then records them in an object-storage manifest that P14 validates.
 """
 

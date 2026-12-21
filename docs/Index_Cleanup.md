@@ -1,9 +1,9 @@
 # P15 index retirement and recording deletion
 
 This extends [publication](Index_Publication.md), [P13](Text_Indexes.md) and the
-shared deletion path for the specification's P6 requirement. Live publication stays
-disabled pending full pipeline integration. Gheith Mahmoud’s P14 validator is now
-available on main; the summary clock must be agreed with Ons before live activation.
+shared deletion path for the specification's P6 requirement. The [full runtime](Full_Processing_Pipeline.md)
+now connects P14 and claim-bound publication. P12 and P14 share the saved recording
+timezone; real execution and acceptance remain pending.
 
 ## Inventory and producer fencing
 
@@ -22,9 +22,10 @@ an in-flight upsert; late producers cannot recreate points after it commits.
 Malformed existence responses or unconfirmed deletion completion fail closed.
 
 `FencedStorage` protects uploads through `writer.artifact_write()`. The configured
-P10/P11/P13/P14 factories use it. **P06/P08/P12 factories must also receive this wrapper
-when registered.** Direct unfenced component calls are test/development boundaries.
-The global stage registry and publisher remain unbound. P01 contracts are unchanged.
+P06/P08/P10/P11/P12/P13/P14 factories all use it in the production runtime.
+Direct unfenced component calls are test/development boundaries. Production stage
+and claim-bound publisher registration is implemented; full acceptance remains
+pending. P01 contracts are unchanged.
 
 P13 was not globally enabled before this migration; no existing managed points are
 assumed/backfilled. Earlier experimental/manual collections must be inventoried

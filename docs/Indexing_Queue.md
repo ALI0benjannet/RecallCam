@@ -2,7 +2,7 @@
 
 An administrator selects **Process** in the recording library or on a recording's detail page. The recording remains playable. Open **Processing queue** to see the waiting order. Upload, playback conversion and indexing are separate requests.
 
-**Current boundary** — P02 ends at Redis dispatch. The [P03 consumer](Worker_Orchestration.md) reports readiness separately and leaves jobs waiting while real stage handlers are unavailable. The Playback indicator only reports the media worker. A queue entry does not make a recording searchable.
+**Current boundary** — P02 ends at Redis dispatch. The [P03 consumer](Worker_Orchestration.md) reports readiness separately; the [production runtime](Full_Processing_Pipeline.md) now registers all real stages and the publisher, while incomplete captured configurations leave jobs waiting. The Playback indicator only reports the media worker. A queue entry does not make a recording searchable.
 
 ## API
 

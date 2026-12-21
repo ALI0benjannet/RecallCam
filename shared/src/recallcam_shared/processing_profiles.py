@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from recallcam_shared.contracts.common import Contract, NonEmptyStr
 from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
+from recallcam_shared.inference.llm_router import LLMError, routes_from
 from recallcam_shared.settings import Settings
 
 FORMAT = "processing-snapshot/1"
@@ -61,6 +62,20 @@ class RuntimePolicy(Contract):
 class SelectedModels(Contract):
     vlm: str
     llm: str
+
+
+def selected_llm_model(settings: Settings) -> str:
+    """Resolve an unambiguous router model without making an HTTP request."""
+    if settings.llm_model_id.strip():
+        return settings.llm_model_id.strip()
+    if settings.llm_router_enabled:
+        try:
+            models = {route.model_id for route in routes_from(settings)}
+        except LLMError:
+            return ""
+        if len(models) == 1:
+            return models.pop()
+    return ""
 
 
 def pending(
@@ -154,7 +169,7 @@ def load_profile(path: Path | None) -> ProcessingConfig | None:
 def capture_configuration(
     settings: Settings, camera: CameraConfiguration | None, profile: ProcessingConfig | None
 ) -> tuple[str, dict]:
-    selected = SelectedModels(vlm=settings.vlm_model_id.strip(), llm=settings.llm_model_id.strip())
+    selected = SelectedModels(vlm=settings.vlm_model_id.strip(), llm=selected_llm_model(settings))
     issues = pending(profile, camera, selected)
     snapshot = JobConfiguration(
         profile_revision=profile.config_revision if profile else None,

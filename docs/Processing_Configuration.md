@@ -16,6 +16,31 @@ available to backend and worker. Team members use the same model identities,
 versions, embedding spaces, prompts, sampling and batch policy. Neither this profile
 nor alternate secret-free profiles are excluded by Git or Docker ignore rules.
 
+For an agreed experiment or deployment-specific profile:
+
+1. Copy [processing.example.json](../configs/processing.example.json) to a
+   descriptive tracked filename, or to an ignored local filename such as
+   `configs/processing.local.json`. The local file is excluded from Git and Docker
+   image contexts.
+2. Replace every `REPLACE_…` value with an agreed actual model/artifact version,
+   selection policy and embedding space. Confirm both embedding dimensions with
+   their encoder owners; the example dimensions are illustrative. Served VLM and
+   LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
+   `caption.v1` and `summary.v0.1`; never invent versions or use fixture models
+   to make a production job appear ready.
+3. Set `PROCESSING_CONFIG_PATH` in the root `.env` to the profile's container path
+   (or a path readable by a native process). Compose uses the shared baseline when
+   the variable is absent. Recreate backend/worker after environment changes. Leave
+   the path explicitly blank to register configuration-pending jobs. A configured
+   unreadable or invalid profile returns HTTP 503; there is no fallback. JSON
+   profiles are serialized P01 configuration inputs, not a replacement for
+   experiment/Hydra tooling.
+4. Configure the camera in administration, then explicitly request processing.
+   **Processing queue → Processing settings** shows readiness and missing inputs.
+   Existing incomplete, unstarted waiting jobs have **Resolve settings**, which
+   rereads the deployment profile and captures missing camera configuration.
+   Incomplete settings remain visibly pending after resolution.
+
 | Setting | Team baseline |
 | --- | --- |
 | CV | YOLO11n, exact SHA-256-pinned `yolo11n.pt` from the P08 evaluation. |
@@ -122,14 +147,10 @@ attempted inputs requires a new job/revision under the existing active-job polic
 Use `writer.settings` for P01 models/sampling/chunking and `writer.camera` for
 geometry. Use `writer.execution_settings(deployment_settings)` for captured
 processing limits, devices and model IDs combined with current HTTP addresses and
-credentials. Never reread a mutable profile inside a stage. The configured P11
-HTTP stage uses this binding; remaining factories must use it when registered.
+credentials. Never reread a mutable profile inside a stage. Every factory in the production runtime uses this binding.
 Online query limits and query-time R10 inspection stay request/deployment policies.
 
-**Activation remains pending.** The seven-stage registry and publisher are still
-unbound. P13 indexes and P14 validation from Gheith Mahmoud are required for Mohamed
-Elgheith's P15 live publication. This change runs no real indexing job and publishes
-no searchable recording.
+**Production wiring is implemented.** The [full runtime](Full_Processing_Pipeline.md) registers all seven factories and binds P15 publication to each claim. Real profile/artifact provisioning and user-run acceptance remain pending. This change runs no real indexing job and publishes no searchable recording.
 
 ## Verification
 
@@ -145,10 +166,9 @@ real indexing/publication, browser visual review or footage throughput check was
 
 ## Shared baseline verification limits
 
-The baseline/configuration changes are on `feat/p04-shared-processing-config`,
-created from main `6ffb6c3`. The full worker assembly remains on the separate
-`feat/p03-full-processing-pipeline` branch until accepted and merged. At the user's
-request no tests, general lint/type checks, builds, Compose startup, native model
-requests or local validation gate were run for this change. Public metadata retrieval,
-configuration/document review and source formatting are not execution acceptance.
-No weights or footage were downloaded, and no job was enqueued or processed.
+The shared baseline from `feat/p04-shared-processing-config` is merged with the full
+worker assembly on `feat/p03-full-processing-pipeline`; Compose and `.env.example`
+select it by default. The user performs the full local validation gate and live
+recording acceptance. No full-gate or live-acceptance result is claimed here, and no
+model weights are committed to Git. A configured profile is a readiness snapshot, not
+proof that weights, services or an index are healthy.

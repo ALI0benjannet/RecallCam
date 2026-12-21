@@ -39,17 +39,17 @@ The finalize stage validates, writes the result to `videos/{video_id}/indexes/{r
 
 An invalid result makes `completed` raise, so the stage fails with the generic public message. The reasons stay in the stored result manifest. The revision stays `staged` and an earlier published revision stays visible.
 
-`configured_finalize_stage(factory, storage, settings)` reads Qdrant from the effective settings. It is **not** in `STAGES`, and `PUBLISH_REVISION` stays `None` in the consumer: enabling live publication is Mohamed Elgheith's decision once every stage is registered.
+`configured_finalize_stage(factory, storage, settings)` reads Qdrant from the effective settings. The [production runtime](Full_Processing_Pipeline.md) now registers this factory and supplies a fresh claim-bound P15 publisher. Standalone runner defaults stay inert. Real indexing/publication acceptance is pending.
 
-## Assumptions to confirm
+## Timeline and coverage policy
 
-- **Summary time zone.** Windows are re-planned in the recording's `recording_timezone`. If P12 plans in another zone (for example the camera's), the IDs differ and validation fails. To confirm with Ons.
+- **Summary time zone.** Windows are re-planned in the recording's `recording_timezone`. The configured P12 source uses this exact saved field too. The local deployment uses `Africa/Tunis`; there is no missing timezone agreement or new timezone feature.
 - **Coverage tolerance.** The first chunk may start, and the last may end, up to one `candidate_keyframe_interval_seconds` away from the recording bounds, as P06 plans them.
 
 ## Pending
 
-- **Cleanup/registration.** [P15](Index_Cleanup.md) now inventories and cleans superseded/deleting revisions. Failed staged work remains available for retries until retired or its recording is deleted. The configured finalize factory uses fenced uploads. Full live registration and source-clock agreement remain pending.
-- **Live registration** of all stages and `PUBLISH_REVISION`.
+- **Cleanup/registration.** [P15](Index_Cleanup.md) now inventories and cleans superseded/deleting revisions. Failed staged work remains available for retries until retired or its recording is deleted. The configured finalize factory uses fenced uploads. [Production registration](Full_Processing_Pipeline.md) and the shared recording-clock binding are implemented; user-run acceptance remains pending.
+- **Acceptance** of the connected stages, real artifacts/services, validation and per-claim publication.
 
 ## Status
 

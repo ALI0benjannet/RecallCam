@@ -51,8 +51,9 @@ class Stage:
     run: Callable[[JobContext, BatchWriter], IndexValidationResult | None] | None
 
 
-# Register each real handler here when its outputs are persisted and validated.
-# An absent handler leaves the job waiting, without consuming a retry.
+# Inert order template for isolated callers. The production consumer uses
+# processing_runtime.configured_stages(factory, storage, settings), never this template.
+# An absent handler leaves an unconfigured consumer waiting without consuming a retry.
 STAGES = tuple(Stage(name, None) for name in StageName)
 
 

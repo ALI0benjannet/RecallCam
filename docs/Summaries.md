@@ -26,7 +26,7 @@ A missing caption on an active chunk stops the stage. So does an unavailable LLM
 
 ## Connecting the stage
 
-`SummaryStage` is not registered in `STAGES`. It needs a `sources` function that loads stored P06, P08, P09 and P11 records, plus the camera's time zone. Deleting a recording removes its summaries (database cascade) and their manifests under `videos/{id}/`. P15 still has to remove the summaries of replaced revisions.
+The [production runtime](Full_Processing_Pipeline.md) registers `configured_summary_stage`. `StoredSummarySource` reads committed P06/P08/P09/P11 outputs, validates exact caption/static coverage and supplies `Video.recording_timezone`, also used by P14 (`Africa/Tunis` in the local deployment). Its HTTP LLM client uses captured settings and same-model router failover; writes use `FencedStorage`. Resume validates stored summary IDs and the last manifest. Deleting a recording removes its summaries and manifests; P15 cleanup removes retired revision outputs. This adapter is implemented but not yet exercised with real data or the local gate.
 
 The job must capture `summary.v0.1` as the LLM prompt version.
 

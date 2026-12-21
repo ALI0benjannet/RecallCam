@@ -1,6 +1,6 @@
-"""Stored inputs of P10 and P13, read only from committed stages of the same job.
+"""Stored inputs of P10/P12/P13/P14, read only from committed stages of the same job.
 
-Both reuse the P11 loader for the P06/P09 handoff (final chunks, selections, frames,
+These reuse the P11 loader for the P06/P09 handoff (final chunks, selections, frames,
 tracks and events), which already checks job, recording, clock and stage ownership.
 """
 
@@ -18,6 +18,8 @@ from recallcam_shared.database.captions import load_caption_outputs
 from recallcam_shared.database.models import JobStage, Video
 from recallcam_shared.database.summaries import load_summaries
 from recallcam_shared.indexes.qdrant import QdrantIndex
+from recallcam_shared.inference.llm import HttpLLMClient
+from recallcam_shared.inference.llm_router import policy_for, routes_from
 from recallcam_shared.settings import Settings
 from recallcam_worker.caption_sources import (
     CaptionSources,
@@ -30,8 +32,10 @@ from recallcam_worker.fenced_index import FencedIndex, FencedStorage
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.revision_validation import RevisionRecords
 from recallcam_worker.stages.finalize import FinalizeStage
+from recallcam_worker.stages.summaries import SummaryStage
 from recallcam_worker.stages.text_embeddings import TextIndexStage
 from recallcam_worker.stages.visual_embeddings import VisualEmbeddingStage, parse_manifest
+from recallcam_worker.summarization import SummaryInputError, SummaryInputs
 from recallcam_worker.text_indexing import ChunkSources, IndexInputError, IndexInputs
 from recallcam_worker.visual_embedding import (
     ChunkVisualEmbedding,
@@ -198,6 +202,76 @@ class StoredIndexSource:
             for chunk in handoff.chunks
         ]
         return IndexInputs(chunks, summaries)
+
+
+@dataclass
+class StoredSummarySource:
+    """P12 consumes committed final chunks, tracks/events and exact P11 coverage."""
+
+    factory: sessionmaker
+    storage: CaptionStorage
+
+    def __call__(self, context: JobContext) -> SummaryInputs:
+        handoff = _handoff(self.factory, self.storage, context, SummaryInputError)
+        committed_checkpoint(self.factory, context, StageName.CAPTIONS)
+        with self.factory() as session:
+            video = session.get(Video, context.video_id)
+            if video is None or video.upload_state != "ready":
+                raise SummaryInputError("The recording is unavailable for summaries.")
+            timezone = video.recording_timezone
+            outputs = load_caption_outputs(session, context.index_revision_id)
+        covered = {output.chunk.chunk_id: output for output in outputs}
+        if len(covered) != len(outputs) or set(covered) != {c.chunk_id for c in handoff.chunks}:
+            raise SummaryInputError("Caption coverage differs from the final chunks.")
+        for chunk, selection in zip(handoff.chunks, handoff.selections, strict=True):
+            output = covered[chunk.chunk_id]
+            if (
+                output.job_id != context.job_id
+                or output.config_revision != context.config_revision
+                or output.chunk != chunk
+                or output.selection != selection
+            ):
+                raise SummaryInputError("A caption output differs from the committed handoff.")
+        return SummaryInputs(
+            timezone=timezone,
+            chunks=handoff.chunks,
+            selections=handoff.selections,
+            captions=[
+                covered[c.chunk_id].caption for c in handoff.chunks if covered[c.chunk_id].caption
+            ],
+            events=handoff.events,
+            tracks=handoff.tracks,
+        )
+
+
+def configured_summary_stage(factory: sessionmaker, storage: CaptionStorage, settings: Settings):
+    """P12 HTTP client and writes are scoped to one admitted job's captured settings."""
+
+    def run(context: JobContext, writer: BatchWriter) -> None:
+        effective = writer.execution_settings(settings)
+        # Online routing may allow different models. Processing must retain its
+        # captured model identity across every retry and credential failover.
+        routes = [
+            r for r in routes_from(effective) if r.model_id == writer.settings.llm_model.model_id
+        ]
+        if not routes:
+            raise SummaryInputError("No HTTP LLM route serves the model captured by this job.")
+        policy = policy_for(effective)
+        policy.routes = routes
+        try:
+            with HttpLLMClient(effective, policy=policy) as client:
+                SummaryStage(
+                    StoredSummarySource(factory, storage),
+                    client,
+                    FencedStorage(storage, writer),
+                    factory,
+                )(context, writer)
+        finally:
+            close = getattr(policy.cooldowns, "close", None)
+            if close is not None:
+                close()
+
+    return run
 
 
 def configured_visual_stage(factory: sessionmaker, storage: CaptionStorage, settings: Settings):

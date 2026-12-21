@@ -4,7 +4,7 @@
 
 Start the [Compose services](Containers.md) with migration 0005. Sign in as an administrator. Choose **Process** on two different ready recordings in the library. Open **Processing queue**. In an initially empty queue, the first job has position 1 and the second has position 2. The [P02 outbox](Indexing_Queue.md) changes **Awaiting dispatch** to **Waiting** after Redis acknowledges the job. Refreshing the page or reopening the recording preserves the request.
 
-**Worker connected · indexing paused** is the expected result in this release. The consumer runs, but no real stage handlers or publication adapter are registered. Requests remain queued with zero attempts. No new footage becomes searchable.
+The [full processing runtime](Full_Processing_Pipeline.md) now connects all seven real stages and a claim-bound publisher. A complete captured profile and camera configuration allow the oldest explicitly queued job to run. Missing configuration leaves it waiting with zero attempts. This integration awaits user-run acceptance; no live indexing is claimed verified.
 
 The page polls `GET /api/jobs` every five seconds. Its `consumer` field reads a separate 30-second Redis heartbeat at `recallcam:services:indexing`. A missing heartbeat means no recent signal. A Redis read error means status is unknown. The Playback header indicator only covers media presence. Saved jobs remain visible during a Redis outage.
 
@@ -20,8 +20,8 @@ The page polls `GET /api/jobs` every five seconds. Its `consumer` field reads a 
 
 1. Implement the [stage interface](../worker/src/recallcam_worker/pipeline.py) with a job context and batch writer. Use the [P01 contracts](Processing_Contracts.md). The writer exposes effective settings, camera configuration and the most recent checkpoint. Start at batch zero or resume at the next index. Restore any continuity state from the saved manifest.
 2. Persist and verify external artifacts first. Use stable, revision-scoped IDs and idempotent writes for objects and vectors. A database rollback cannot undo an external write. Supply a manifest storage reference to `writer.save` with cumulative units, the known total or `None`, and the unit name. Its optional `persist(session)` callback writes database outputs in the checkpoint transaction. Never commit inside the callback.
-3. Register the handler in `STAGES` in the [agreed order](Team_Work_Split.md#worker-sequence-and-ownership). Return a validation result only from finalization. Register the P15 publisher in [indexing_service.py](../worker/src/recallcam_worker/indexing_service.py) once it can atomically switch a validated revision. Cover cleanup of new outputs in deletion and retention before enabling live execution.
-4. Live admission requires all seven stages and the publisher, plus a hash-checked [effective job configuration](Processing_Configuration.md): exact P07 revision, P01 model/prompt versions and captured runtime limits. Incomplete jobs can resolve settings explicitly before any attempt or progress; retries retain attempted inputs. Use `writer.execution_settings(deployment_settings)` for captured limits/model IDs with current HTTP addresses/credentials. P11 already uses this binding. Never substitute fixtures or silently change retry inputs. Settings readiness alone does not activate indexing.
+3. Register the configured handler in `processing_runtime.configured_stages` in the [agreed order](Team_Work_Split.md#worker-sequence-and-ownership). Return a validation result only from finalization. The production [consumer](../worker/src/recallcam_worker/indexing_service.py) supplies `ValidatedRevisionPublisher` as a publisher factory, binding it to each newly admitted claim for atomic publication. Cover cleanup of new outputs in deletion and retention before enabling live execution.
+4. Live admission requires all seven stages and the publisher, plus a hash-checked [effective job configuration](Processing_Configuration.md): exact P07 revision, P01 model/prompt versions and captured runtime limits. Incomplete jobs can resolve settings explicitly before any attempt or progress; retries retain attempted inputs. Use `writer.execution_settings(deployment_settings)` for captured limits/model IDs with current HTTP addresses/credentials. All configured production factories use this binding. Never substitute fixtures or silently change retry inputs. Settings readiness alone does not activate indexing.
 
 ## Verification
 
@@ -38,7 +38,7 @@ Use `FencedStorage(storage, writer)` for every production stage’s uploads. P03
 deletion. P13 additionally registers destinations and uses `FencedIndex`; see
 [cleanup and the remaining factory handoffs](Index_Cleanup.md).
 
-[ValidatedRevisionPublisher](Index_Publication.md) can be bound to a claim and supplied as the P03 transaction callback when the available P14/cleanup components, remaining factory fences and source-clock settings are integrated and accepted. It is currently exercised only with synthetic validation receipts. `PUBLISH_REVISION` remains `None`; ordinary requests cannot activate it.
+[ValidatedRevisionPublisher](Index_Publication.md) is now bound to each admitted claim by the production consumer and supplied as its transaction callback. The standalone runner retains inert defaults; it is not the configured production registry. Live execution is enabled for explicitly queued, configuration-ready jobs, but full acceptance remains unverified. P12/P14 use the same recording timezone.
 
 ## P17 measurement observer
 

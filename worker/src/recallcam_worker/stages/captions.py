@@ -1,4 +1,4 @@
-"""P11 sequential caption batches. Global registration awaits the other stages."""
+"""P11 sequential caption batches, registered by the production processing runtime."""
 
 import hashlib
 import json

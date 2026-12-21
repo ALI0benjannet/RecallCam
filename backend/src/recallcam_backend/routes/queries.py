@@ -149,10 +149,18 @@ async def _events(
                 LLMErrorCode.RATE_LIMITED,
             )
             message = {
-                LLMErrorCode.AUTHENTICATION: "The language-model provider refused the configured credentials.",
-                LLMErrorCode.REJECTED: "The language-model provider rejected the request. Check the model ID and API compatibility.",
+                LLMErrorCode.AUTHENTICATION: (
+                    "The language-model provider refused the configured credentials."
+                ),
+                LLMErrorCode.REJECTED: (
+                    "The language-model provider rejected the request. "
+                    "Check the model ID and API compatibility."
+                ),
                 LLMErrorCode.NOT_CONFIGURED: "The language-model configuration is incomplete.",
-                LLMErrorCode.INVALID_RESPONSE: "The language model returned an invalid structured response. Please try again.",
+                LLMErrorCode.INVALID_RESPONSE: (
+                    "The language model returned an invalid structured response. "
+                    "Please try again."
+                ),
             }.get(error.code, LLM_UNAVAILABLE)
             fail(AnswerFailure.LLM_UNAVAILABLE if down else AnswerFailure.LLM_ERROR, message)
         except Exception:

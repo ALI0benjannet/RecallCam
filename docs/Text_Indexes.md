@@ -75,7 +75,7 @@ The encoders load their weights once; keep one instance per process. Use the con
 
 P13 refuses to run when visual embeddings or caption outputs do not cover exactly the final chunks, a chunk has two visual embeddings, or a P10 batch is missing or reordered.
 
-`configured_visual_stage(factory, storage, settings)` and `configured_text_stage(factory, storage, settings)` build the stages with SigLIP or E5 from the job's configuration on `EMBEDDING_DEVICE`, and the configured Qdrant, like `configured_caption_stage`. They are **not** in `STAGES`: registration waits for every stage and P15 publication.
+`configured_visual_stage(factory, storage, settings)` and `configured_text_stage(factory, storage, settings)` build the stages with SigLIP or E5 from the job's configuration on `EMBEDDING_DEVICE`, and the configured Qdrant, like `configured_caption_stage`. The [production runtime](Full_Processing_Pipeline.md) now registers both factories with all other stages and claim-bound publication; full-flow acceptance remains pending.
 
 ## Stage, batches and checkpoints
 
@@ -93,7 +93,7 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 
 ## Deletion and cleanup
 
-`QdrantIndex.delete(collection, video_id=..., revision_id=...)` is now called by [P15 worker cleanup](Index_Cleanup.md) for inventoried destinations on deletion/retention and superseded revisions. The configured P13 factory registers targets and uses P03 fenced index/storage wrappers. Direct component tests stay independent. Global registration and live publication remain pending.
+`QdrantIndex.delete(collection, video_id=..., revision_id=...)` is now called by [P15 worker cleanup](Index_Cleanup.md) for inventoried destinations on deletion/retention and superseded revisions. The configured P13 factory registers targets and uses P03 fenced index/storage wrappers. Direct component tests stay independent. Production registration is connected; real indexing/publication acceptance remains pending.
 
 ## Pending
 

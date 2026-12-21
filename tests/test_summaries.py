@@ -369,6 +369,11 @@ class Storage:
     def upload(self, path, bucket, key, content_type):
         self.objects[(bucket, key)] = path.read_text(encoding="utf-8")
 
+    def download(self, bucket, key, destination, max_bytes):
+        data = self.objects[(bucket, key)].encode("utf-8")
+        assert len(data) <= max_bytes
+        destination.write_bytes(data)
+
 
 def test_stage_resumes_after_a_failure_and_deletion_removes_summaries(database):
     job_id = enqueue(database, Queue())
