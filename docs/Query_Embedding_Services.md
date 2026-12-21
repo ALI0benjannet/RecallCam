@@ -149,8 +149,8 @@ Temporal grounding is still unavailable until its separate service is implemente
 
 ## Latest-main integration verified
 
-Integrated main `99fb032` without conflicts. The first repeat gates could not complete because OrbStack stopped during startup.
+Integrated main through `78e55e5` without conflicts, including the P06 FFmpeg batch-bound fix. The first repeat gates could not complete because OrbStack stopped during startup.
 After the user restored Docker, both failed disposable projects were cleaned up and
-the required repeat gate passed: 1,328 Python tests passed, 3 skipped, 10 frontend
+the required repeat gate passed: 1,330 Python tests passed, 3 skipped, 10 frontend
 timestamp tests passed, and lint/format, contracts, migrations, builds and cleanup
 succeeded. Application volumes were not deleted or reset. Merge is authorized.
