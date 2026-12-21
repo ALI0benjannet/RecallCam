@@ -154,6 +154,35 @@ def prepare(
     return request, frames, json.dumps(context, sort_keys=True)
 
 
+ENTRY_WORDING = re.compile(r"\benter(s|ed|ing)?\b", re.I)
+EXIT_WORDING = re.compile(r"\bexit(s|ed|ing)?\b", re.I)
+
+
+def _complete_entry_exit_evidence(
+    text: str, event_ids: Sequence[str], events: Sequence[Event]
+) -> list[str]:
+    """Attach a supplied matching event when the model cited its track but omitted the event."""
+    supplied = set(event_ids)
+    cited = {str(event.event_id) for event in events if str(event.event_id) in supplied}
+    cited_tracks = {event.track_id for event in events if str(event.event_id) in cited}
+    cited_types = {event.event_type.value for event in events if str(event.event_id) in cited}
+    completed = list(event_ids)
+    for pattern, matching_types in (
+        (ENTRY_WORDING, {"ENTRY", "ZONE_ENTER"}),
+        (EXIT_WORDING, {"EXIT", "ZONE_EXIT"}),
+    ):
+        if not pattern.search(text) or cited_types & matching_types:
+            continue
+        matches = [
+            str(event.event_id)
+            for event in events
+            if event.event_type.value in matching_types and event.track_id in cited_tracks
+        ]
+        if len(matches) == 1 and matches[0] not in completed:
+            completed.append(matches[0])
+    return completed
+
+
 def validate_text(text: str, cited: set[str], events: Sequence[Event]) -> None:
     # Conservative checks supplement the prompt. They do not establish semantic faithfulness.
     if re.search(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b", text):
@@ -165,13 +194,9 @@ def validate_text(text: str, cited: set[str], events: Sequence[Event]) -> None:
     ):
         raise CaptionOutputError("Caption contains a forbidden personal attribute.")
     types = {event.event_type.value for event in events if str(event.event_id) in cited}
-    if re.search(r"\benter(s|ed|ing)?\b", text, re.I) and not types.intersection(
-        {"ENTRY", "ZONE_ENTER"}
-    ):
+    if ENTRY_WORDING.search(text) and not types.intersection({"ENTRY", "ZONE_ENTER"}):
         raise CaptionOutputError("Entry needs a cited entry event.")
-    if re.search(r"\bexit(s|ed|ing)?\b", text, re.I) and not types.intersection(
-        {"EXIT", "ZONE_EXIT"}
-    ):
+    if EXIT_WORDING.search(text) and not types.intersection({"EXIT", "ZONE_EXIT"}):
         raise CaptionOutputError("Exit needs a cited exit event.")
 
 
@@ -229,6 +254,9 @@ class Captioner:
                     "Return only the corrected JSON object for the same supplied evidence. "
                     'Use only event_id strings from the supplied "events" list in '
                     '"supporting_event_ids"; never use track_id values or numbers. '
+                    "If the caption uses entry or exit wording, cite the supplied matching "
+                    "ENTRY/ZONE_ENTER or EXIT/ZONE_EXIT event for the same track, or remove "
+                    "the entry/exit wording. "
                     'If "events" is empty or no supplied event supports the caption, '
                     'return "supporting_event_ids": [].'
                 )
@@ -272,6 +300,7 @@ class Captioner:
                 "'supporting_event_ids' must contain only unique supplied event_id strings; "
                 "track_id values and numbers are not event IDs."
             )
+        event_ids = _complete_entry_exit_evidence(text, event_ids, inputs.events)
         validate_text(text, set(event_ids), inputs.events)
         return Caption(
             **request.model_dump(

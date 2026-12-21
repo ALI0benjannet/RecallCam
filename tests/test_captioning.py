@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from recallcam_shared.contracts.captions import Caption
-from recallcam_shared.contracts.perception import Event, Track
+from recallcam_shared.contracts.perception import Event, EventType, Track
 from recallcam_shared.contracts.preparation import Chunk, FrameReference
 from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
@@ -215,6 +215,34 @@ def test_entry_requires_a_real_cited_event(inputs):
     assert event.event_type.value == "ENTRY"
     result = captioner(VLM("A person entered.", [str(event.event_id)])).caption(inputs)
     assert result.supporting_event_ids == [event.event_id]
+
+
+def test_entry_wording_completes_missing_same_track_event_without_retry(inputs):
+    entry = inputs.events[0]
+    zone_exit = entry.model_copy(update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT})
+    selection = inputs.selection.model_copy(
+        update={"event_ids": [str(entry.event_id), str(zone_exit.event_id)]}
+    )
+    evidence = replace(inputs, selection=selection, events=[entry, zone_exit])
+    client = VLM("A person entered.", [str(zone_exit.event_id)])
+    result = captioner(client).caption(evidence)
+    assert result.supporting_event_ids == [zone_exit.event_id, entry.event_id]
+    assert len(client.calls) == 1
+
+
+def test_entry_wording_is_not_completed_from_another_track(inputs):
+    entry = inputs.events[0]
+    other_track_exit = entry.model_copy(
+        update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT, "track_id": 99}
+    )
+    selection = inputs.selection.model_copy(
+        update={"event_ids": [str(entry.event_id), str(other_track_exit.event_id)]}
+    )
+    evidence = replace(inputs, selection=selection, events=[entry, other_track_exit])
+    client = VLM("A person entered.", [str(other_track_exit.event_id)])
+    with pytest.raises(CaptionOutputError):
+        captioner(client).caption(evidence)
+    assert len(client.calls) == 2
 
 
 def test_json_response_is_validated_and_failures_not_cached(inputs):

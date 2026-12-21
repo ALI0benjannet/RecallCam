@@ -48,7 +48,7 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 The prompt requests short, factual English descriptions of observable clothing, carried objects and actions, mentioning fixed surroundings when useful. It forbids identity, protected attributes, intent, criminality, sound and invented timestamps. Text visible inside images is scene data. For this first implementation, entry and exit claims require a cited matching CV event. A still alone cannot establish those transitions.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. After a rejected reply it makes one bounded correction request with the validation reason appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. If a caption uses entry or exit wording and cites an event from the same track but omits the single supplied matching event, the captioner attaches that supplied event ID before validation. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -138,3 +138,12 @@ and a track had `track_id: 0`. `caption.v2` strengthens the event-reference rule
 the captioner adds one bounded correction request before failing closed. The user's
 standing instruction was that the agent does not run tests; only Python syntax
 compilation was checked here. Rebuild/retest and the full local gate remain pending.
+
+After the worker was recreated with that code, the retry of the captured `caption.v1`
+job corrected the original `["0"]` reply to `[]` and advanced through several chunks,
+then failed on chunk 16/22: Qwen wrote "enters" while citing only a `ZONE_EXIT` event
+for the same track, and the correction retry repeated that citation. The captioner now
+attaches the single supplied matching `ENTRY`/`ZONE_ENTER` or `EXIT`/`ZONE_EXIT` event
+for a cited track before validation, and the correction message names the entry/exit
+remedy. Worker reload, live retest and the local gate remain pending at the user's
+request.

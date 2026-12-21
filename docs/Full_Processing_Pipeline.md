@@ -129,9 +129,13 @@ queue delivery or successful HTTP caption alone cannot establish this full flow.
 On 21 December the user's running job advanced through `prepare`, `perception` and
 `visual_embeddings` (22 chunks), then failed at `captions` after 11/22 chunks because
 Qwen returned track ID `"0"` as a `supporting_event_ids` value when no events were
-supplied. `caption.v2` and the bounded correction retry were added on a feature branch;
-the captured `caption.v1` job can be retried after the worker reloads. The worker has
-not been rebuilt and the full local gate remains unrun at the user's request.
+supplied. `caption.v2` and the bounded correction retry were added on a feature branch.
+After the worker reloaded, retrying the captured `caption.v1` job corrected the `["0"]`
+reply and advanced to chunk 16/22, where Qwen wrote "enters" while citing only a
+same-track `ZONE_EXIT` event; the correction retry repeated it. The captioner now
+attaches the single supplied matching same-track entry/exit event before validation
+and the correction message names that remedy. Worker reload, live retest and the full
+local gate remain pending at the user's request.
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal
 grounding service hosting, representative dataset evaluation and performance targets
