@@ -46,7 +46,7 @@ def test_missing_counters_and_scratch_remain_unknown(tmp_path, monkeypatch):
     assert all(value is None for value in resources.model_dump().values())
 
 
-def test_probes_are_read_only_bounded_redacted_and_model_discovery_opt_in(monkeypatch):
+def test_periodic_probes_never_contact_models_even_with_legacy_flags(monkeypatch):
     settings = Settings(
         _env_file=None,
         s3_access_key_id="id",
@@ -55,6 +55,14 @@ def test_probes_are_read_only_bounded_redacted_and_model_discovery_opt_in(monkey
         vlm_api_style="lmstudio-native",
         vlm_base_url="http://models.invalid",
         llm_api_style="openai-compatible",
+    )
+    monkeypatch.setattr(
+        worker,
+        "cached_model_checks",
+        lambda _: [
+            ServiceCheck(name=name, status="not_checked", message="Not checked.")
+            for name in ("vlm", "llm")
+        ],
     )
     storage = Mock()
     storage.head_bucket.side_effect = RuntimeError("secret URL and private credentials")
@@ -86,10 +94,9 @@ def test_probes_are_read_only_bounded_redacted_and_model_discovery_opt_in(monkey
     settings.llm_base_url = "http://models.invalid/v1"
     calls.clear()
     checks = worker.probe_services(settings, engine, redis, transport=transport)
-    assert [req.url.path for req in calls] == ["/readyz", "/api/v1/models", "/v1/models"]
+    assert [req.url.path for req in calls] == ["/readyz"]
     assert all(req.method == "GET" and not req.content for req in calls)
-    assert checks[-1].status == "healthy"
-    assert "unverified" in checks[-1].message
+    assert checks[-1].status == "not_checked"
 
 
 @pytest.mark.parametrize(
@@ -187,6 +194,18 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
         job_id = job.job_id
     monkeypatch.setattr(services.Redis, "from_url", Mock(side_effect=ConnectionError("secret")))
     monkeypatch.setattr(services, "read_consumer", lambda _: "unknown")
+    observed = {
+        name: {
+            "connected": None,
+            "loaded": None,
+            "phase": "unknown",
+            "warmed_at": None,
+            "checked_at": None,
+            "message": "Not checked.",
+        }
+        for name in ("vlm", "llm")
+    }
+    monkeypatch.setattr(services, "read_observation", lambda _, name: observed[name])
 
     async def exercise():
         async with httpx.AsyncClient(
@@ -204,7 +223,7 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
             status = await client.get("/api/services/status", headers=headers)
             assert status.status_code == 200
             assert status.json()["vlm"]["phase"] == "unknown"
-            assert status.json()["llm"]["connected"] is False
+            assert status.json()["llm"]["connected"] is None
             assert "secret" not in status.text
             response = await client.get(path, headers=headers)
             assert response.status_code == 200, response.text
@@ -259,11 +278,13 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
                 "read_snapshot",
                 lambda *_: {"state": "fresh", "age_seconds": 0, "snapshot": snapshot},
             )
+            observed["vlm"].update(connected=True, loaded=True, phase="ready")
+            observed["llm"].update(connected=True, phase="ready")
             public_headers = {"Authorization": "Bearer " + admin_tokens["operator"]}
             current = await client.get("/api/services/status", headers=public_headers)
             assert current.status_code == 200
             assert current.json()["vlm"]["loaded"] is True
-            assert current.json()["llm"]["phase"] == "reachable"
+            assert current.json()["llm"]["phase"] == "ready"
             assert current.headers["cache-control"] == "no-store"
             monkeypatch.setattr(
                 services,
@@ -271,6 +292,6 @@ def test_health_http_permissions_and_durable_counts_with_redis_down(database, mo
                 lambda *_: {"state": "stale", "age_seconds": 60, "snapshot": snapshot},
             )
             stale = (await client.get("/api/services/status", headers=public_headers)).json()
-            assert stale["vlm"]["phase"] == "unknown" and not stale["vlm"]["connected"]
+            assert stale["vlm"]["phase"] == "ready" and stale["vlm"]["connected"] is True
 
     asyncio.run(exercise())

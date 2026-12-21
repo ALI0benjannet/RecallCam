@@ -7,7 +7,7 @@ separate thread; the backend serves protected read requests. Configure
 `HEALTH_COLLECTION_INTERVAL_SECONDS=10` (5–30) and optionally
 `HEALTH_MODEL_PROBES_ENABLED=false` in the root environment. Model discovery is
 enabled in Compose by default and uses read-only discovery. Separate LM Studio
-VLM warm-up may send a synthetic-image request while indexing is idle. Recreate backend/worker after
+Model outcomes now come only from explicit short checks or actual requests; normal telemetry never warms models. See [manual model health](Manual_Model_Health.md). Recreate backend/worker after
 environment changes; restart the worker after source changes. The frontend adds
 Overview links and a System health menu entry for administrators. There is no new
 dependency or migration, host agent, Docker socket mount or host-resource privilege.
@@ -41,7 +41,7 @@ Root `.env` supplies explicit Compose environment values. Application containers
 
 Inside a container, `localhost` is that container. Published host ports are for host tools; internal URLs use service ports even when published ports change. Compose `extra_hosts` maps the model host with `host-gateway`; see Docker's [host-service connection guide](https://docs.docker.com/desktop/features/networking/networking-how-tos/), [daemon host-gateway documentation](https://docs.docker.com/reference/cli/dockerd/#configure-host-gateway-ip) and [service configuration](https://docs.docker.com/reference/compose-file/services/#extra_hosts).
 
-The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Playback preparation does not send model requests; the worker can separately warm the configured LM Studio VLM while idle. Endpoint flexibility does not override footage licences or privacy rules.
+The native model server must accept connections from Docker's host gateway. Enable the server's appropriate local-network access/bind setting when necessary. Keep its actual port/protocol in `VLM_BASE_URL`/`LLM_BASE_URL`; the two models need not share a service or port. Remote endpoints can use their configured reachable host instead. Playback preparation does not send model requests; the worker records actual VLM request outcomes but no longer schedules idle warm-up. Endpoint flexibility does not override footage licences or privacy rules.
 
 `front/next.config.mjs` uses [Next.js rewrites](https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites) for `/api/*` and `/health/live`, preserving the paths and bearer header. The browser client defaults to an empty base URL. A deliberate `NEXT_PUBLIC_API_BASE_URL` override can target a browser-reachable API instead, with appropriate CORS origins. `BACKEND_INTERNAL_URL` is server-only configuration. No JWT session or inference moves into the proxy.
 

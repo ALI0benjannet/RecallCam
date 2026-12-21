@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
 
 
@@ -62,6 +63,7 @@ class HttpVLMClient:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._record_health = transport is None
         self.model = settings.vlm_model_id.strip()
         if not self.model:
             raise VLMError(VLMErrorCode.NOT_CONFIGURED, "Set VLM_MODEL_ID to a served model.")
@@ -112,6 +114,30 @@ class HttpVLMClient:
         return f"data:{image.media_type};base64,{base64.b64encode(image.data).decode('ascii')}"
 
     def describe(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        images: Sequence[VLMImage],
+        timeout_seconds: float | None = None,
+    ) -> VLMReply:
+        try:
+            reply = self._describe(
+                system=system, prompt=prompt, images=images, timeout_seconds=timeout_seconds
+            )
+        except VLMError as error:
+            if self._record_health and error.code != VLMErrorCode.INVALID_INPUT:
+                observe(self._settings, "vlm", False, error_code=error.code.value)
+            raise
+        except Exception:
+            if self._record_health:
+                observe(self._settings, "vlm", False, error_code="REQUEST_FAILED")
+            raise
+        if self._record_health:
+            observe(self._settings, "vlm", True)
+        return reply
+
+    def _describe(
         self,
         *,
         system: str,

@@ -14,11 +14,21 @@ from recallcam_backend.security import authenticated_endpoint, require_permissio
 from recallcam_backend.services.processing_metrics import read_processing_history
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.database.models import Artifact, IndexingJob, JobStage, MediaJob, Video
+from recallcam_shared.model_observations import ModelName, read_observation
+from recallcam_shared.model_probes import check_model
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY
 from recallcam_shared.processing_metrics import ProcessingHistory
 from recallcam_shared.system_health import HEALTH_KEY, HealthSnapshot
 
 router = APIRouter(prefix="/services", tags=["health"])
+
+
+@router.post("/models/{name}/check")
+@require_permission(Permission.QUERIES_CREATE)
+def refresh_model(name: ModelName, request: Request, response: Response) -> dict:
+    """Explicit request-owned inference. GET status/metrics never reach a model."""
+    response.headers["Cache-Control"] = "no-store"
+    return check_model(request.app.state.settings, name)
 
 
 @router.get("/processing-metrics", response_model=ProcessingHistory)
@@ -102,6 +112,7 @@ def system_metrics(request: Request, response: Response, session: DatabaseSessio
     return {
         "served_at": now,
         "telemetry": read_snapshot(settings, now),
+        "models": {name: read_observation(settings, name) for name in ("vlm", "llm")},
         "consumer": read_consumer(settings),
         "jobs": counts,
         "active_jobs": [dict(row) for row in active],
@@ -140,20 +151,7 @@ def service_status(request: Request, response: Response) -> dict:
                 }
     except (RedisError, ValueError, AttributeError):
         worker["message"] = "Worker presence cannot be checked: heartbeat storage is unavailable."
-    telemetry = read_snapshot(request.app.state.settings, datetime.now(UTC))
-    models = {}
-    recent = telemetry["state"] == "fresh"
-    snapshot = telemetry["snapshot"]
-    checks = {item.name: item for item in snapshot.services} if snapshot and recent else {}
-    for name in ("vlm", "llm"):
-        item = checks.get(name)
-        models[name] = {
-            "connected": bool(item and item.connected),
-            "loaded": item.loaded if item else None,
-            "phase": item.phase if item else "unknown",
-            "message": item.message if item else "No recent worker model check is available.",
-            "warmed_at": item.warmed_at if item else None,
-        }
+    models = {name: read_observation(request.app.state.settings, name) for name in ("vlm", "llm")}
     response.headers["Cache-Control"] = "no-store"
     return {
         "backend": {

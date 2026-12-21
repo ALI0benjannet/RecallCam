@@ -95,7 +95,7 @@ error body. Job snapshots are unchanged and hold no router setting.
 - Not verified: Gemini's real 429 bodies on that endpoint (the parser also accepts a
   list-wrapped body), `response_format` for the planner and summaries, and a full agent run
   with tool results and checked text.
-- LM Studio readiness still checks `LLM_BASE_URL` only; it says nothing about routes.
+- Historical limitation: the former readiness check only inspected `LLM_BASE_URL`. The new [manual model-health feature](Manual_Model_Health.md) is router-aware and event-driven; its verification remains pending.
 
 ## Deployment review — 21 December 2026
 
