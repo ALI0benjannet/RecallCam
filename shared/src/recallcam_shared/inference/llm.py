@@ -25,6 +25,7 @@ from recallcam_shared.inference.llm_router import (
     policy_for,
     transient,
 )
+from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
 
 __all__ = ["LLMError", "LLMErrorCode"]  # re-exported: callers import them from here
@@ -81,6 +82,8 @@ class HttpLLMClient:
                 "The text LLM needs LLM_API_STYLE=openai-compatible and a base URL ending in /v1.",
             )
         self._policy = policy or policy_for(settings)
+        self._settings = settings
+        self._record_health = transport is None
         self.model = self._policy.routes[0].model_id
         self._timeout = settings.llm_timeout_seconds
         self._max_output_tokens = settings.llm_max_output_tokens
@@ -147,6 +150,21 @@ class HttpLLMClient:
         }
 
     def _request(self, payload: dict[str, Any], timeout: float | None) -> LLMReply:
+        try:
+            reply = self._request_once(payload, timeout)
+        except LLMError as error:
+            if self._record_health:
+                observe(self._settings, "llm", False, error_code=error.code.value)
+            raise
+        except Exception:
+            if self._record_health:
+                observe(self._settings, "llm", False, error_code="REQUEST_FAILED")
+            raise
+        if self._record_health:
+            observe(self._settings, "llm", True)
+        return reply
+
+    def _request_once(self, payload: dict[str, Any], timeout: float | None) -> LLMReply:
         budget = self._timeout if timeout is None else min(timeout, self._timeout)
         attempts = self._policy.start(budget, self._clock)
         route = attempts.first()

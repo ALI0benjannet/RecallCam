@@ -17,6 +17,7 @@ from redis.retry import Retry
 from sqlalchemy import create_engine, text
 
 from recallcam_shared.database.connection import database_url
+from recallcam_shared.model_observations import cached_model_checks
 from recallcam_shared.settings import Settings
 from recallcam_shared.system_health import (
     HEALTH_KEY,
@@ -26,7 +27,6 @@ from recallcam_shared.system_health import (
     ServiceCheck,
 )
 from recallcam_worker.metrics import worker_rss_bytes
-from recallcam_worker.model_readiness import ModelReadiness
 
 
 def counter(path: Path) -> int | None:
@@ -133,8 +133,8 @@ def probe_services(
             ),
             check("storage", storage, "Private bucket accessible; no objects read or written."),
         ]
-        monitor = model_monitor or ModelReadiness(settings, transport=transport)
-        checks.extend(monitor.checks(redis))
+        # Passive cache reads only. Page polling and worker ticks never infer or warm models.
+        checks.extend(cached_model_checks(settings))
     return checks
 
 
@@ -149,7 +149,6 @@ def run_system_health(settings: Settings, stopped) -> None:
         pool_timeout=2,
     )
     sampler = ResourceSampler()
-    model_monitor = ModelReadiness(settings, allow_warmup=True)
     try:
         with Redis.from_url(
             settings.redis_url.get_secret_value(),
@@ -162,7 +161,7 @@ def run_system_health(settings: Settings, stopped) -> None:
                 try:
                     timestamp = datetime.now(UTC)
                     resources = sampler.sample(settings.data_dir)
-                    services = probe_services(settings, engine, client, model_monitor=model_monitor)
+                    services = probe_services(settings, engine, client)
                     snapshot = HealthSnapshot(
                         collected_at=timestamp, resources=resources, services=services
                     )

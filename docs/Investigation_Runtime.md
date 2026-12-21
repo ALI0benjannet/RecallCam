@@ -87,8 +87,8 @@ There is no new background job, scheduler or daemon in the backend.
 `GET /api/queries/status` reports configuration readiness, not index population or a
 successful provider probe. An unavailable workflow/configuration gives HTTP 503 on POST.
 No-index questions do not return 501. Provider authentication/rejection/invalid-JSON
-errors are sanitized before the UI sees them. Existing header model health still probes
-the native `LLM_BASE_URL`; it is not a probe of Gemini router routes.
+errors are sanitized before the UI sees them. [Manual model health](Manual_Model_Health.md) now observes real router requests and
+explicit tiny checks; it no longer probes a separate native LLM endpoint automatically.
 
 ## Configuration
 

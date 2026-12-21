@@ -192,3 +192,12 @@ collapsible public Activity log per response. Reuse forest/sage tokens, existing
 and top-right notifications. Keep readable prose, RTL/citations and independent-message
 semantics. Never display private model reasoning as activity. This refinement awaits the
 user’s rendered review.
+
+## Model indicators: last observed response
+
+[Manual model health](docs/Manual_Model_Health.md) replaces automated model probing.
+Use neutral Not checked before an observation, then green/red with last observed time
+and source. Keep model results independent of worker-snapshot age. Per-model check
+buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
+page polling only read cached state. Preserve the palette, accessible status words and
+top-right notifications. This feature is pending the user's manual review.

@@ -18,6 +18,15 @@ import { Badge } from "@/components/ui/badge";
 import { ProcessingHistory } from "@/components/processing-history";
 import { bytes, useSystemHealth, waiting } from "@/lib/system-health";
 
+type ServiceRow = {
+  name: string;
+  status: string;
+  message: string;
+  phase?: string | null;
+  checked_at?: string | null;
+  source?: string | null;
+};
+
 function Meter({
   title,
   value,
@@ -58,11 +67,39 @@ const labels: Record<string, string> = {
   llm: "LLM server",
 };
 export default function SystemHealthPage() {
-  const { data, error, checking, refresh, allowed } = useSystemHealth();
+  const { data, error, checking, refresh, allowed, modelChecking, checkModels } = useSystemHealth();
   if (!allowed) return null;
+  const modelRows = data?.models
+    ? Object.entries(data.models).map(([name, value]) => ({
+        name,
+        status: value.status ?? "not_checked",
+        message: value.message,
+        phase: value.phase,
+        checked_at: value.checked_at,
+        source: value.source,
+      }))
+    : [];
   const snapshot = data?.telemetry.snapshot;
   const r = snapshot?.resources;
   const fresh = data?.telemetry.state === "fresh";
+  const serviceRows: ServiceRow[] = data
+    ? [
+        {
+          name: "backend",
+          status: "healthy",
+          message: "This authenticated API request succeeded.",
+        },
+        {
+          name: "worker",
+          status: fresh ? "healthy" : "not_checked",
+          message: `Indexing consumer: ${data.consumer.replaceAll("_", " ")}. Connection does not imply indexing readiness.`,
+        },
+        ...(snapshot?.services ?? []).filter(
+          (item) => !data.models || (item.name !== "llm" && item.name !== "vlm"),
+        ),
+        ...modelRows,
+      ]
+    : [];
   const memoryPercent =
     r?.container_memory_bytes != null && r.container_memory_limit_bytes
       ? (r.container_memory_bytes / r.container_memory_limit_bytes) * 100
@@ -75,12 +112,22 @@ export default function SystemHealthPage() {
     <>
       <PageHeading
         title="System health"
-        description="A live view of your services, resources and work in progress."
+        description="Resource metrics, job activity and last observed model responses."
         action={
-          <Button variant="outline" onClick={refresh} disabled={checking}>
-            <RefreshCw className="size-4" aria-hidden="true" />
-            {checking ? "Refreshing…" : "Refresh"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={refresh} disabled={checking}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              {checking ? "Refreshing…" : "Refresh metrics"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void checkModels(["llm", "vlm"])}
+              disabled={modelChecking.length > 0}
+            >
+              <RefreshCw className="size-4" aria-hidden />
+              {modelChecking.length ? "Checking models…" : "Check models"}
+            </Button>
+          </div>
         }
       />
       {error ? (
@@ -154,25 +201,18 @@ export default function SystemHealthPage() {
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">Service connections</h2>
-                  <p className="panel-description">Worker service checks and model readiness</p>
+                  <p className="panel-description">
+                    Infrastructure checks and last observed model responses
+                  </p>
                 </div>
                 <Activity className="size-4 text-primary" aria-hidden="true" />
               </div>
               <div className="divide-y">
-                {[
-                  {
-                    name: "backend",
-                    status: "healthy",
-                    message: "This authenticated API request succeeded.",
-                  },
-                  {
-                    name: "worker",
-                    status: fresh ? "healthy" : "not_checked",
-                    message: `Indexing consumer: ${data.consumer.replaceAll("_", " ")}. Connection does not imply indexing readiness.`,
-                  },
-                  ...(snapshot?.services ?? []),
-                ].map((service) => {
-                  const valid = service.name === "backend" || fresh;
+                {serviceRows.map((service) => {
+                  const modelName =
+                    service.name === "llm" || service.name === "vlm" ? service.name : null;
+                  const valid =
+                    service.name === "backend" || (modelName !== null && !!data.models) || fresh;
                   const status = valid ? service.status : "not_checked";
                   const phase =
                     "phase" in service && typeof service.phase === "string" ? service.phase : null;
@@ -196,7 +236,28 @@ export default function SystemHealthPage() {
                         <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                           {service.message}
                         </p>
+                        {"checked_at" in service && (
+                          <p className="mt-2 text-[10px] leading-5 text-muted-foreground">
+                            {service.checked_at
+                              ? `Observed ${new Date(service.checked_at).toLocaleString()} · ${service.source === "manual" ? "manual check" : "model request"}`
+                              : "Not checked yet"}
+                          </p>
+                        )}
                       </div>
+                      {modelName && (
+                        <Button
+                          size="icon-lg"
+                          variant="ghost"
+                          aria-label={`Check ${modelName.toUpperCase()} now`}
+                          disabled={modelChecking.length > 0}
+                          onClick={() => void checkModels([modelName])}
+                        >
+                          <RefreshCw
+                            className={`size-4 ${modelChecking.includes(modelName) ? "animate-spin motion-reduce:animate-none" : ""}`}
+                            aria-hidden
+                          />
+                        </Button>
+                      )}
                       <span className="text-[10px] capitalize text-muted-foreground">
                         {!valid
                           ? "Stale / unknown"
