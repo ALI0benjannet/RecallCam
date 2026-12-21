@@ -63,7 +63,7 @@ The whole recording is one continuous stream, so overlapping P06 chunks cannot d
 
 ## Attributes and association
 
-- **Colours.** Person: upper body (25–75 % width, 18–48 % height of the box) and lower body (28–72 %, 55–85 %). Vehicles and bags: the central 60 % of the box. Pixels are sampled on a 16 × 16 grid and named in HSV. A region needs 35 % agreement; a track needs at least three samples and 50 % agreement. Otherwise the colour stays unset, as P01 requires. Samples are taken every fifth frame of a track when the box is at least 40 px tall in the delivered frame.
+- **Colours.** Person: upper body (25–75 % width, 18–48 % height of the box) and lower body (28–72 %, 55–85 %). Vehicles and bags: the central 60 % of the box. Pixels are sampled on a 16 × 16 grid and named in HSV; a low-saturation blue band (hue 195–250°, saturation 0.08–0.30, value 0.20–0.70) names faded denim blue instead of grey. A region needs 35 % agreement; a track needs at least three samples and 50 % agreement. Otherwise the colour stays unset, as P01 requires. Samples are taken every fifth frame of a track when the box is at least 40 px tall in the delivered frame.
 - **Carried objects.** On each frame, a bag is counted with the person whose box, widened by 15 % on each side, contains at least half of the bag. A person carries a bag that spent at least half of its frames, and at least three frames, with them. The `CarriedObject` carries the bag's track ID, class, colour and that share as confidence.
 
 ## Outputs and checkpoints
@@ -111,6 +111,6 @@ On resume, the stage reloads `state` from the last committed manifest and replay
 
 **Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
 
-**Colour accuracy (21 Dec 2026).** On CITIC-MTMC, upper colours were 100 % correct (38/38, coverage 81 %); lower colours 47 % (15/32): blue jeans were never named blue, and on *HallWide* black trousers read grey. See [Perception evaluation](Perception_Evaluation.md#colour-accuracy-p17).
+**Colour accuracy (21 Dec 2026).** On CITIC-MTMC, upper colours were 100 % correct (38/38, coverage 81 %); lower colours 47 % (15/32): blue jeans were never named blue, and on *HallWide* black trousers read grey. A faded-denim rule (low-saturation blue) raised lower accuracy to 73 % (19/26) and cut wrong lower names from 17 to 7, with lower coverage 68 % → 55 %. See [Perception evaluation](Perception_Evaluation.md#colour-accuracy-p17).
 
 Not yet verified: detection precision against box annotations, colour accuracy beyond black, grey and blue and at night, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.

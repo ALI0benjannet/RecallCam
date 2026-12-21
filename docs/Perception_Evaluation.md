@@ -94,7 +94,19 @@ Findings:
 - **Upper colours are reliable** on this footage, also for the dark T-shirt.
 - **Lower colours are not.** Blue jeans were never named blue. On *HallWide*, under bright overhead light with a reflective floor, black trousers and jeans both read grey. A "blue trousers" or "black trousers" question would miss these people.
 - **Unset is the safer failure.** Where the camera is further and the light softer (*PC*, *PF*), the jeans mostly stayed unset instead of being named wrongly.
-- **Next step.** Tune the HSV naming for low-saturation dark blues and for dark colours under strong light (denim is usually saturation 0.15–0.35 at low value), then re-run this score. Any change must keep `tests/test_colours.py` and be checked on other footage, not tuned to these two people only.
+
+**Faded denim rule (21 Dec 2026).** Lower-body pixels of the jeans had a clear blue hue (205–223°) at saturation 0.05–0.25, which the achromatic rule named grey or black; black trousers and the charcoal T-shirt stayed under 0.08. `name_colour` now names blue a pixel with hue 195–250°, saturation 0.08–0.30 and value 0.20–0.70. Same nine runs:
+
+| Region | Before | After |
+| --- | --- | --- |
+| Upper | 100 % (38/38), coverage 81 % | 100 % (36/36), coverage 77 % |
+| **Lower** | 47 % (15/32), coverage 68 % | **73 % (19/26)**, coverage 55 % |
+| Lower names that were wrong | 17 | **7** |
+| Jeans named blue | 0 | 4 (black 3, grey 0, the rest unset) |
+
+The rule trades coverage for correctness: votes split between blue and grey now leave more colours unset instead of naming them wrongly. One HallWide upper colour (the T-shirt, capture 1) became unset. Black trousers under the bright HallWide light still read grey 4 times: the lower region also samples the floor between the legs, and overexposed black is light grey in HSV. That needs a different remedy (a leg-only mask or exposure-relative naming), not a threshold.
+
+**Overfitting risk.** The band was chosen from two people on one site. Near-neutral greys (saturation below 0.08) keep their names in `tests/test_colours.py`, but a cool camera white balance could still turn a grey garment blue. Re-check on P05 camera-days with other clothing and lighting before relying on blue/grey distinctions.
 
 ## Limits
 
