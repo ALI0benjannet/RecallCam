@@ -9,7 +9,7 @@ The application currently implements login, fixed-role permissions, administrato
 ```text
 front/       Next.js, TypeScript, Tailwind/shadcn UI, frontend Dockerfile
 backend/     FastAPI application and query/RAG modules
-worker/      Playback conversion, retention sweep, sequential AI runner and stage TODOs
+worker/      Playback conversion, retention sweep, sequential AI processing and index publication
 shared/      Shared Python settings, contracts and database adapters
 configs/     Versioned processing policy and prompt location
 migrations/  Alembic application database migrations
@@ -159,3 +159,10 @@ Administrators can inspect [durable processing-attempt history](docs/Processing_
 [P15 index cleanup](docs/Index_Cleanup.md) adds worker-owned retirement/deletion of
 registered search entries and revision artifacts (migration 0014). Indexed deletion
 can return 202 while cleanup finishes; unindexed deletion keeps its 204 response.
+
+
+[Full processing wiring](docs/Full_Processing_Pipeline.md) now connects the seven
+real worker stages and claim-bound publication. Configure real model artifacts and
+the ignored local processing profile before using Process; incomplete jobs remain
+queued. This source integration awaits user-run acceptance and the local validation
+gate. It introduces no automatic indexing on upload.

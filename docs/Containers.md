@@ -21,7 +21,7 @@ packages P08's official headless Ultralytics runtime alongside the P10 CPU embed
 runtime. [CV runtime verification](#cv-runtime-verification) passed the full local
 gate on 19 December 2026. Packaging does not register a stage or activate indexing.
 
-The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and waits for the missing handlers. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the unimplemented AI stage order. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
+The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and now assembles all seven real handlers and a claim-bound publisher; jobs wait for complete captured configuration. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the sequential indexing order without loading models. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
 ## Configuration and network addresses
 
@@ -235,8 +235,18 @@ The isolated validation runner overrides the two model flags to false.
 
 ## Processing profile
 
-`PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; supplying a profile does not enable the unbound stage registry.
+`PROCESSING_CONFIG_PATH` is optional and read by the backend when registering or explicitly resolving an unstarted job. Use a container path under `/app/configs`, backed by the existing `configs/` mount. The [profile guide](Processing_Configuration.md) explains provenance and immutable retries. The local profile is excluded from Git/image contexts. A blank path leaves jobs configuration-pending; the production stage registry is now connected. Supplying a complete real profile can make explicitly queued jobs runnable; see [manual acceptance](Full_Processing_Pipeline.md).
 
 ## Index cleanup maintenance
 
 Migration 0014 adds [P15 index destination/cleanup records](Index_Cleanup.md). The media worker scans eligible work at `INDEX_CLEANUP_INTERVAL_SECONDS=10`, independently of opt-in recording expiry. This enables no AI indexing. Indexed manual deletion can return 202 while the worker finishes physical cleanup. Recreate backend/worker after environment changes.
+
+
+## Connected processing runtime
+
+The [full runtime](Full_Processing_Pipeline.md) now uses the existing worker image's
+CV/embedding packages, stage factories and HTTP VLM/LLM adapters. No new service,
+image dependency, environment key or migration is introduced. Recreate worker and
+backend after setting the local processing-profile path; rebuild the worker if its
+installed image predates CV/embedding runtime packaging. This integration was not
+started or tested through Compose at the user's request.

@@ -1,6 +1,6 @@
 # Perception: detection, tracking and attributes (P08)
 
-Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). [`configured_perception_stage`](#configured-stage) builds it from a job's captured settings; it is not registered in `STAGES` until every stage and P15 publication exist. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
+Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). [`configured_perception_stage`](#configured-stage) builds it from a job's captured settings; it is now registered in the [production runtime](Full_Processing_Pipeline.md), with full-flow acceptance pending. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
 
 P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
 

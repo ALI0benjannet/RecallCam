@@ -147,8 +147,8 @@ def run_media_worker(settings: Settings) -> None:
                 name=f"recallcam-media-{identity}",
             )
             logging.warning(
-                "Worker active: playback, retention and indexing dispatch. "
-                "Indexing waits for registered stages and a publishable revision."
+                "Worker active: playback, retention and sequential video indexing. "
+                "Explicitly queued videos run when their captured configuration is ready."
             )
             worker.work(logging_level="WARNING")
     finally:

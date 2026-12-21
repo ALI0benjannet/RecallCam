@@ -1,6 +1,6 @@
 """P12 stage: one checkpointed batch per summary, through the HTTP LLM service.
 
-Not registered in `STAGES` yet: `sources` needs the stored outputs of P06, P08, P09 and P11.
+Production registration and stored inputs live in `processing_runtime` / `index_sources`.
 """
 
 import tempfile
@@ -12,10 +12,11 @@ from sqlalchemy.orm import sessionmaker
 
 from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.enums import SummaryLevel
-from recallcam_shared.contracts.jobs import JobContext
+from recallcam_shared.contracts.jobs import JobContext, StageName
 from recallcam_shared.contracts.summaries import Summary
 from recallcam_shared.database.summaries import load_summaries, save_summary
 from recallcam_shared.storage.s3 import S3Storage
+from recallcam_worker.caption_sources import read_document
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.summarization import (
     LEVELS,
@@ -50,8 +51,24 @@ class SummaryStage:
         done = writer.checkpoint.batch_index + 1 if writer.checkpoint else 0
         with self.factory() as session:
             written = {s.summary_id: s for s in load_summaries(session, context.index_revision_id)}
-        if not {w.summary_id for w in windows[:done]} <= written.keys():
+        if done > len(windows) or {w.summary_id for w in windows[:done]} != written.keys():
             raise SummaryInputError("Saved summaries do not match the checkpoint.")
+        if writer.checkpoint:
+            cp = writer.checkpoint
+            expected = self._reference(context, done - 1)
+            if (
+                (cp.job_id, cp.index_revision_id, cp.config_revision, cp.stage)
+                != (
+                    context.job_id,
+                    context.index_revision_id,
+                    context.config_revision,
+                    StageName.SUMMARIES,
+                )
+                or cp.output_manifest != expected
+                or read_document(self.storage, expected)
+                != written[windows[done - 1].summary_id].model_dump(mode="json")
+            ):
+                raise SummaryInputError("Saved summary manifest differs from the checkpoint.")
 
         for index in range(done, len(windows)):
             summary = summarizer.summarize(windows[index], written)
@@ -65,9 +82,8 @@ class SummaryStage:
             )
             written[summary.summary_id] = summary
 
-    def _manifest(self, context: JobContext, index: int, summary: Summary) -> StorageReference:
-        # Under videos/{id}/, so recording deletion already removes it.
-        reference = StorageReference(
+    def _reference(self, context: JobContext, index: int) -> StorageReference:
+        return StorageReference(
             bucket=context.source.bucket,
             key=(
                 f"videos/{context.video_id}/indexes/{context.index_revision_id}"
@@ -75,6 +91,9 @@ class SummaryStage:
             ),
             content_type="application/json",
         )
+
+    def _manifest(self, context: JobContext, index: int, summary: Summary) -> StorageReference:
+        reference = self._reference(context, index)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "summary.json"
             path.write_text(summary.model_dump_json(), encoding="utf-8")

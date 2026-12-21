@@ -1,4 +1,4 @@
-"""Run media maintenance, or inspect the unimplemented indexing stages."""
+"""Run media maintenance and sequential indexing, or inspect the stage order."""
 
 import argparse
 import json
@@ -20,7 +20,7 @@ from recallcam_worker.pipeline import STAGES
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="RecallCam worker scaffold")
+    parser = argparse.ArgumentParser(description="RecallCam background worker")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--show-pipeline", action="store_true", help="Print stage execution order")
     mode.add_argument(
@@ -55,7 +55,7 @@ def main() -> None:
         signal.signal(signal.SIGINT, stop)
         logging.warning(
             "Worker STANDBY: playback queue consumption is disabled in this mode. "
-            "No jobs are claimed. AI indexing is not implemented."
+            "No jobs are claimed in standby mode."
         )
         settings = Settings()
         payload = json.dumps({"mode": "standby", "instance": str(uuid4())})
@@ -85,7 +85,7 @@ def main() -> None:
     parser.exit(
         2,
         "Choose --media for playback preparation and retention, --standby for presence only, "
-        "or --show-pipeline to inspect the unimplemented AI stage skeleton.\n",
+        "or --show-pipeline to inspect the sequential indexing order.\n",
     )
 
 

@@ -2,8 +2,8 @@
 derive structured events from the trajectories and the job's camera configuration.
 
 `configured_perception_stage` builds it from a job's captured settings: the profile's pinned
-`cv_model` weights and the runtime `cv_device`. It is not registered in `STAGES` yet: live
-admission needs every stage and P15 publication. Each batch writes one object-storage manifest with
+`cv_model` weights and the runtime `cv_device`. The production consumer registers it
+through `processing_runtime.configured_stages`. Each batch writes one object-storage manifest with
 its P01 `Detection` records, `TrackObservation` trajectories, the `Track` records and
 `Event` records that ended in the batch and the state used to resume. The same batch's
 tracks and events are written to PostgreSQL in the checkpoint transaction.

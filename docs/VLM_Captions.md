@@ -8,9 +8,9 @@ The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consu
 committed P06 preparation and P09 perception manifests through
 [`ManifestCaptionSource`](../worker/src/recallcam_worker/caption_sources.py). P09's final
 chunks and selections are available. Stage outputs include generated captions and
-explicit static skips. **Global registration remains pending** complete effective job
-snapshots, the remaining stages, P14 validation (Gheith Mahmoud) and P15 publication
-(Mohamed Elgheith). No queued recording becomes searchable from this change.
+explicit static skips. The [production runtime](Full_Processing_Pipeline.md) now registers this factory with
+the remaining real stages and claim-bound P15 publication. Full-flow acceptance is
+pending; no real recording was indexed for this integration.
 
 ## LM Studio configuration
 
@@ -63,8 +63,7 @@ Cross-chunk similarity reuse is still rejected.
 ## Stored-manifest stage
 
 `configured_caption_stage(factory, storage, settings)` constructs one HTTP client per
-video, reuses it sequentially and closes it on every exit. It is ready to bind to P03
-when full-pipeline admission becomes available; it is not inserted into `STAGES` yet.
+video, reuses it sequentially and closes it on every exit. It is now bound to P03 by the production registry; isolated runner defaults remain inert.
 
 The factory uses `writer.execution_settings(settings)` to combine the job's
 [captured model and HTTP limits](Processing_Configuration.md) with current

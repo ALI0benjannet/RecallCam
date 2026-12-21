@@ -15,7 +15,7 @@ configuration requirements remain unchanged.
 2. Replace every `REPLACE_…` value with an agreed actual model/artifact version,
    selection policy and embedding space. Confirm both embedding dimensions with
    their encoder owners; the example dimensions are illustrative. Served VLM and
-   LLM IDs must match `VLM_MODEL_ID` and `LLM_MODEL_ID`. Current prompts are
+   LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
    `caption.v1` and `summary.v0.1`; never invent versions or use fixture models
    to make a production job appear ready.
 3. Set `PROCESSING_CONFIG_PATH=/app/configs/processing.local.json` in the root
@@ -68,14 +68,10 @@ attempted inputs requires a new job/revision under the existing active-job polic
 Use `writer.settings` for P01 models/sampling/chunking and `writer.camera` for
 geometry. Use `writer.execution_settings(deployment_settings)` for captured
 processing limits, devices and model IDs combined with current HTTP addresses and
-credentials. Never reread a mutable profile inside a stage. The configured P11
-HTTP stage uses this binding; remaining factories must use it when registered.
+credentials. Never reread a mutable profile inside a stage. Every factory in the production runtime uses this binding.
 Online query limits and query-time R10 inspection stay request/deployment policies.
 
-**Activation remains pending.** The seven-stage registry and publisher are still
-unbound. P13 indexes and P14 validation from Gheith Mahmoud are required for Mohamed
-Elgheith's P15 live publication. This change runs no real indexing job and publishes
-no searchable recording.
+**Production wiring is implemented.** The [full runtime](Full_Processing_Pipeline.md) registers all seven factories and binds P15 publication to each claim. Real profile/artifact provisioning and user-run acceptance remain pending. This change runs no real indexing job and publishes no searchable recording.
 
 ## Verification
 

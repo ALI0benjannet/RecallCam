@@ -3,7 +3,7 @@
 `DurableCheckpoints.completed` publishes only a valid result for this video and revision,
 after every other stage succeeded. An invalid result therefore fails the stage; its
 reasons stay in the stored validation manifest, never in the job's public error.
-Not registered in `STAGES` until every stage and the P15 publisher are connected.
+Registered by the production runtime with the P15 publisher bound to the active claim.
 """
 
 import tempfile

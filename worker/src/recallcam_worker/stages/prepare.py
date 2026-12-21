@@ -1,8 +1,8 @@
 """P06 stage: probe the original, then checkpoint candidate frames in bounded batches.
 
 `configured_prepare_stage` builds it for a job: the captured runtime settings, the recording
-looked up in PostgreSQL and every upload fenced by the P03 video lock. It is not registered
-in `STAGES` yet: live admission needs every stage and P15 publication.
+looked up in PostgreSQL and every upload fenced by the P03 video lock. The production
+consumer registers it through `processing_runtime.configured_stages`.
 Chunk and frame records are written to per-batch object-storage manifests; PostgreSQL
 tables for them are a pending proposal (see docs/Video_Preparation.md).
 """
