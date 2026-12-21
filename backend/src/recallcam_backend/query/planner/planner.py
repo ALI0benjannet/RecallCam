@@ -153,9 +153,6 @@ class QueryPlanner:
         language = detect_language(question)
         if find_sensitive(question):
             return self._sensitive(question, language)
-        if not context.cameras:
-            return self._reject(question, language, QueryErrorCode.NO_AUTHORIZED_SCOPE)
-
         feedback = ""
         for _ in range(self.max_attempts):
             raw = self.llm.complete_json(

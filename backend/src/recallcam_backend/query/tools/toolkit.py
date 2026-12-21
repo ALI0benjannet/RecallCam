@@ -46,6 +46,7 @@ from recallcam_shared.contracts.enums import EventType, SummaryLevel
 from recallcam_shared.contracts.evidence import ClipReference
 from recallcam_shared.contracts.query import (
     Aggregation,
+    QueryErrorCode,
     QueryPlan,
     QueryTimeRange,
     QuestionType,
@@ -132,12 +133,21 @@ class _BoundTool:
         try:
             return self.handler(arguments, evidence, timeout)
         except AccessDenied as error:
+            if error.code == QueryErrorCode.INDEX_UNAVAILABLE:
+                return ToolResult(
+                    {
+                        "availability": "no_index",
+                        "message": "No published indexed recordings cover the requested cameras. "
+                        "No footage search or event count was possible. This is not a zero count "
+                        "and does not mean that nothing happened.",
+                    }
+                )
             raise ToolError(str(error)) from error
 
 
 @dataclass
 class Toolkit:
-    """Create one per question. Tools without their dependency are not offered to the model."""
+    """One scoped toolkit per question; every schema is available, even with no archive."""
 
     query_id: UUID
     plan: QueryPlan
@@ -192,7 +202,7 @@ class Toolkit:
                 self._inspect_clip,
             ),
         ]
-        return [_BoundTool(*spec) for dependency, *spec in offered if dependency is not None]
+        return [_BoundTool(*spec) for _, *spec in offered]
 
     def seed(self, results: RankedResults) -> dict[UUID, str]:
         """Register first-pass R05 results so they can be refined, and return their captions."""
@@ -274,6 +284,9 @@ class Toolkit:
         return ToolResult(content, self._evidence(results), count=results.count)
 
     def _get_summary(self, arguments: GetSummaryArguments, *_: object) -> ToolResult:
+        if self.summaries is None:
+            self._scope(self.plan)
+            raise ToolError("The summary reader is not configured.")
         items = self._summary_items(arguments.level, self._narrow(arguments))
         if not items:
             # Missing summaries say nothing about the footage.
@@ -288,7 +301,10 @@ class Toolkit:
     def _ground_moment(
         self, arguments: GroundMomentArguments, evidence: Mapping[str, Citation], _: float
     ) -> ToolResult:
+        self._scope(self.plan)
         clip = self._known(arguments.evidence_id, evidence)
+        if self.grounder is None:
+            raise ToolError("The temporal grounding service is not configured.")
         candidate = self._candidates.get(evidence_key(clip))
         if candidate is None:
             raise ToolError("Only clips from search_chunks or query_events can be refined.")
@@ -319,7 +335,10 @@ class Toolkit:
     def _inspect_clip(
         self, arguments: InspectClipArguments, evidence: Mapping[str, Citation], timeout: float
     ) -> ToolResult:
+        self._scope(self.plan)
         clip = self._known(arguments.evidence_id, evidence)
+        if self.inspector is None:
+            raise ToolError("The clip inspection service is not configured.")
         if clip.t_end - clip.t_start > MAX_INSPECTION_SECONDS:
             raise ToolError("This clip is too long to inspect. Search for a shorter one.")
         _check_text(arguments.question)

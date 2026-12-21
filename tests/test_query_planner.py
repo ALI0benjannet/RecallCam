@@ -296,10 +296,12 @@ def test_sensitive_llm_output_rejected():
     assert result.code == QueryErrorCode.SENSITIVE_ATTRIBUTE
 
 
-def test_no_authorized_cameras():
+def test_empty_camera_archive_can_still_be_planned():
     context = PlanningContext(now=NOW, default_timezone=TUNIS)
-    result = QueryPlanner(ScriptedLLM()).plan(QUESTION, context)
-    assert result.code == QueryErrorCode.NO_AUTHORIZED_SCOPE
+    llm = ScriptedLLM(draft(camera_ids=[]))
+    result = QueryPlanner(llm).plan(QUESTION, context)
+    assert isinstance(result, QueryPlan) and result.camera_ids == []
+    assert llm.calls
 
 
 def test_camera_timezone_used_for_resolution():

@@ -300,6 +300,9 @@ class RedisCooldowns:
 
     PREFIX = "recallcam:llm:cooldown:"
 
+    def close(self) -> None:
+        self._redis.close()
+
     def __init__(self, redis: Any, clock: Callable[[], float] = time.time) -> None:
         self._redis = redis
         self._clock = clock

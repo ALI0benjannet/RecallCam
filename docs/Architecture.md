@@ -14,6 +14,15 @@ OpenAI Agents SDK for Python inside the online FastAPI workflow, with applicatio
 stream events for checked answer segments and tool activity in Next.js. Migration is
 pending; inference remains configured HTTP and periodic work remains in the worker.
 
+## Normal online question runtime
+
+[Investigation runtime](Investigation_Runtime.md) is composed at API startup. LLM
+configuration, rather than published-index presence, controls whether questions can be
+submitted. Tools still enforce published revision scope and authorization. An empty
+archive is explained by the model/tool workflow without inventing counts or events.
+This is normal application behavior; new composition is untested pending user verification.
+No pipeline stage or publication is enabled by this change.
+
 ## 1. Components and boundaries
 
 ```text

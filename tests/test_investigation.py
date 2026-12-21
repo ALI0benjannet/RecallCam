@@ -119,7 +119,6 @@ def test_selected_period_applies_when_the_question_has_no_time():
     [
         (day(10, 12), {"time_expression": "after 15:00"}, QueryErrorCode.UNRESOLVED_TIME),
         ({"camera_ids": [CAM, uuid4()]}, {}, QueryErrorCode.UNKNOWN_CAMERA),
-        ({"camera_ids": [OTHER_CAM]}, {}, QueryErrorCode.INDEX_UNAVAILABLE),
     ],
 )
 def test_impossible_limits_are_explained(limits, draft, code):
@@ -129,9 +128,21 @@ def test_impossible_limits_are_explained(limits, draft, code):
 
 
 def test_unpublished_index_is_not_an_absence():
-    result, _ = ask(investigator(catalogue=lambda: catalogue(None)), "Quand est-il entré ?")
-    assert result.code == QueryErrorCode.INDEX_UNAVAILABLE and result.retryable
-    assert "ne signifie pas" in result.message
+    llm = ScriptedLLM(("search_chunks", {"text": "person entering"}), "NOT_FOUND")
+    result, steps = ask(
+        investigator(llm=llm, catalogue=lambda: catalogue(None)), "Quand est-il entré ?"
+    )
+    assert isinstance(result, Answer) and result.status == AnswerStatus.NOT_FOUND
+    assert result.count is None and not result.citations
+    assert "ne signifie pas" in result.text
+    assert Step.WRITING in steps and result.tool_calls
+
+
+def test_camera_without_index_still_reaches_the_model_and_tools():
+    llm = ScriptedLLM(("search_chunks", {"text": "person entering"}), "NOT_FOUND")
+    result, _ = ask(investigator(llm=llm), camera_ids=[OTHER_CAM])
+    assert isinstance(result, Answer) and result.status == AnswerStatus.NOT_FOUND
+    assert result.count is None and result.tool_calls
 
 
 def test_sensitive_question_never_reaches_a_model():
@@ -233,9 +244,9 @@ def test_rejection_is_streamed():
 
 
 def test_api_says_when_questions_are_unavailable():
-    assert call(None, body={"question": QUESTION}).status_code == 501
+    assert call(None, body={"question": QUESTION}).status_code == 503
     status = call(None, "GET", "/api/queries/status").json()
-    assert status["available"] is False and "index" in status["message"]
+    assert status["available"] is False and "initialized" in status["message"]
     assert call(investigator(), "GET", "/api/queries/status").json()["available"] is True
 
 

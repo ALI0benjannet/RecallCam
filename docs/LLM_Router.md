@@ -131,3 +131,12 @@ with the actual quota-project identifier paired with its key; leave unused pairs
 The full local gate passed on 21 December 2026: 1,263 tests passed, three skipped,
 plus container integration, schema checks and frontend typecheck/production build.
 The two additional probes above remain findings outside the existing passing suite.
+
+## Normal application connection
+
+[Investigation runtime](Investigation_Runtime.md) now composes the planner, answering
+agent and scoped tools with this router. It does not require a published index to accept
+a question. This new integration is untested at the user’s request; no Gemini request or
+full local gate has been run for it. The two deployment-review findings above remain
+open for Ons. User-approved local routing can be enabled for the requested manual test;
+this does not imply those findings have been fixed.

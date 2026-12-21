@@ -69,8 +69,28 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_max_output_tokens: int = Field(default=2048, ge=64, le=32768)
-    # R08 router (off by default): up to MAX_LLM_ROUTES authorized credentials, each tied to
-    # the quota project it bills. See docs/LLM_Router.md.
+    # Online query adapters do not load encoder/model weights in the API process.
+    query_timezone: str = "UTC"
+    query_service_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    query_text_embedding_base_url: AnyHttpUrl | None = None
+    query_text_embedding_api_key: SecretStr = SecretStr("")
+    query_text_embedding_model_id: str = ""
+    query_text_embedding_space: str = ""
+    query_text_embedding_dimensions: int = Field(default=768, ge=1)
+    query_text_embedding_prefix: str = "query: "
+    query_caption_collection: str = ""
+    query_summary_collection: str = ""
+    query_visual_embedding_base_url: AnyHttpUrl | None = None
+    query_visual_embedding_api_key: SecretStr = SecretStr("")
+    query_visual_embedding_model_id: str = ""
+    query_visual_embedding_space: str = ""
+    query_visual_embedding_dimensions: int = Field(default=768, ge=1)
+    query_visual_collection: str = ""
+    query_grounding_base_url: AnyHttpUrl | None = None
+    query_grounding_api_key: SecretStr = SecretStr("")
+
+    # R08 router (off by default): authorized credentials grouped by quota project.
+    # See docs/LLM_Router.md.
     llm_router_enabled: bool = False
     llm_external_provider_approved: bool = False  # team approval to send query data out
     llm_router_max_switches: int = Field(default=2, ge=0, le=MAX_LLM_ROUTES - 1)
@@ -107,7 +127,11 @@ class Settings(BaseSettings):
     index_cleanup_interval_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator(
-        *(f"llm_route_{n}_base_url" for n in range(1, MAX_LLM_ROUTES + 1)), mode="before"
+        "query_text_embedding_base_url",
+        "query_visual_embedding_base_url",
+        "query_grounding_base_url",
+        *(f"llm_route_{n}_base_url" for n in range(1, MAX_LLM_ROUTES + 1)),
+        mode="before",
     )
     @classmethod
     def empty_route_url(cls, value: object) -> object:

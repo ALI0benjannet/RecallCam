@@ -1,8 +1,8 @@
 """R12 online question workflow: plan -> retrieve -> read -> checked answer, with progress.
 
-It connects R02, R04, R05, R08, R09 and R11. Everything it needs from the index is injected.
-`app.state.investigator` stays None until the live catalogue and indexes exist, so the API
-reports the workflow as unavailable instead of answering from nothing.
+It connects R02, R04, R05, R08, R09 and R11. The runtime injects real persistence and
+configured HTTP services. An empty archive still reaches the answering agent; tools
+explain unavailable indexed data and never turn missing coverage into a zero count.
 """
 
 import threading
@@ -16,9 +16,15 @@ from zoneinfo import ZoneInfo
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from recallcam_backend.query.agent import AnswerAgent, Cancelled, EventSink
-from recallcam_backend.query.authorization import AccessDenied, Caller, Catalogue, build_scope
+from recallcam_backend.query.authorization import (
+    AccessDenied,
+    Caller,
+    Catalogue,
+    build_scope,
+    check_caller,
+)
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
-from recallcam_backend.query.ranking import Ranker, RankingUnavailable
+from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
 from recallcam_backend.query.tools import (
     CaptionStore,
     ClipInspector,
@@ -102,6 +108,7 @@ class Investigator:
     summaries: SummaryStore | None = None
     grounder: Grounder | None = None
     inspector: ClipInspector | None = None
+    inspector_factory: Callable[[Caller, QueryPlan], ClipInspector] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     def run(
@@ -118,6 +125,7 @@ class Investigator:
         `events` receives tool cards and checked answer text. Setting `cancel` stops the
         work: `agent.Cancelled` is raised before any further tool or model call.
         """
+        check_caller(caller)
         progress(Step.PLANNING)
         known = self.cameras()
         # The planner only sees the chosen cameras, so it cannot pick another one.
@@ -158,17 +166,25 @@ class Investigator:
             captions=self.captions,
             summaries=self.summaries,
             grounder=self.grounder,
-            inspector=self.inspector,
+            inspector=(
+                self.inspector_factory(caller, plan) if self.inspector_factory else self.inspector
+            ),
         )
         try:
             catalogue = self.catalogue()
             scope = build_scope(caller, plan, catalogue)
-            ranked = self.ranker.rank(query_id, plan, scope, catalogue).results
-            captions, overview = toolkit.seed(ranked), toolkit.overview()
+            report = self.ranker.rank(query_id, plan, scope, catalogue)
+            if all(retriever in report.skipped for retriever in route(plan)):
+                ranked, captions, overview = None, {}, None
+            else:
+                ranked = report.results
+                captions, overview = toolkit.seed(ranked), toolkit.overview()
         except AccessDenied as error:
-            return _reject(plan, error.code, _REASONS.get(error.code, _NOT_INDEXED))
+            if error.code != QueryErrorCode.INDEX_UNAVAILABLE:
+                return _reject(plan, error.code, _REASONS.get(error.code, _NOT_INDEXED))
+            ranked, captions, overview = None, {}, None
         except RankingUnavailable:
-            return _reject(plan, QueryErrorCode.INDEX_UNAVAILABLE, _NOT_INDEXED)
+            ranked, captions, overview = None, {}, None
 
         return self.agent.answer(
             query_id,

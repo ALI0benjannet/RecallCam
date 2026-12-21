@@ -7,6 +7,9 @@ enforced again here on every path.
 
 from dataclasses import dataclass, field
 
+import httpx
+from sqlalchemy.exc import SQLAlchemyError
+
 from recallcam_backend.query.retrieval.models import PayloadFilter, RetrievalHit, SearchScope
 from recallcam_backend.query.retrieval.ports import (
     EventQuery,
@@ -144,7 +147,11 @@ class HybridSearch:
             elif text is None:
                 results.skipped[retriever] = "no search text"
             else:
-                results.hits[retriever] = component.search(text, scope, self.limit)
+                try:
+                    results.hits[retriever] = component.search(text, scope, self.limit)
+                except (RuntimeError, ValueError, httpx.HTTPError):
+                    # Missing/failed encoders or collections cannot masquerade as no matches.
+                    results.skipped[retriever] = "retriever unavailable or incompatible"
 
         event_query = EventQuery(tuple(plan.event_types), tuple(plan.subjects))
         if self.events is None:
@@ -152,7 +159,13 @@ class HybridSearch:
         elif not (event_query.event_types or event_query.subjects):
             results.skipped[Retriever.SQL_EVENTS] = "no event types or subjects"
         else:
-            results.hits[Retriever.SQL_EVENTS] = self.events.search(event_query, scope, self.limit)
-            if plan.aggregation == Aggregation.COUNT:
-                results.count = self.events.count(event_query, scope)
+            try:
+                results.hits[Retriever.SQL_EVENTS] = self.events.search(
+                    event_query, scope, self.limit
+                )
+                if plan.aggregation == Aggregation.COUNT:
+                    results.count = self.events.count(event_query, scope)
+            except SQLAlchemyError:
+                results.hits.pop(Retriever.SQL_EVENTS, None)
+                results.skipped[Retriever.SQL_EVENTS] = "event store unavailable"
         return results
