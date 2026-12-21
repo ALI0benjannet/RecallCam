@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from recallcam_shared.contracts.captions import Caption
-from recallcam_shared.contracts.perception import Event, Track
+from recallcam_shared.contracts.perception import Event, EventType, Track
 from recallcam_shared.contracts.preparation import Chunk, FrameReference
 from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
@@ -62,10 +62,10 @@ class VLM:
         )
 
 
-def captioner(client=None, cache=None, version="test-artifact/1"):
+def captioner(client=None, cache=None, version="test-artifact/1", prompt_version=PROMPT_VERSION):
     return Captioner(
         client or VLM(),
-        ModelSettings(model_id=VLM.model, model_version=version, prompt_version=PROMPT_VERSION),
+        ModelSettings(model_id=VLM.model, model_version=version, prompt_version=prompt_version),
         captions=cache,
     )
 
@@ -172,9 +172,42 @@ def test_same_chunk_cache_is_scoped_to_bytes_context_and_model(inputs):
 )
 def test_unsupported_claims_or_evidence_are_rejected(inputs, text, ids):
     cache = {}
+    client = VLM(text, ids)
     with pytest.raises(CaptionOutputError):
-        captioner(VLM(text, ids), cache).caption(inputs)
+        captioner(client, cache).caption(inputs)
     assert not cache
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("prompt_version", ["caption.v1", "caption.v2"])
+def test_invalid_evidence_reference_gets_one_bounded_correction(inputs, prompt_version):
+    selection = inputs.selection.model_copy(update={"event_ids": []})
+    empty_events = replace(inputs, selection=selection, events=[])
+
+    class CorrectingVLM(VLM):
+        def describe(self, **kw):
+            self.calls.append(kw)
+            ids = ["0"] if len(self.calls) == 1 else []
+            return VLMReply(
+                json.dumps(
+                    {
+                        "text": "A person stands beside a display unit.",
+                        "supporting_event_ids": ids,
+                    }
+                ),
+                self.model,
+                1,
+            )
+
+    client = CorrectingVLM()
+    result = captioner(client, prompt_version=prompt_version).caption(empty_events)
+    assert result is not None and result.supporting_event_ids == []
+    assert result.prompt_version == prompt_version
+    assert client.calls[0]["system"] == system_prompt(prompt_version)
+    assert len(client.calls) == 2
+    assert "Correction required" not in client.calls[0]["prompt"]
+    assert "Correction required" in client.calls[1]["prompt"]
+    assert "track_id" in client.calls[1]["prompt"]
 
 
 def test_entry_requires_a_real_cited_event(inputs):
@@ -182,6 +215,34 @@ def test_entry_requires_a_real_cited_event(inputs):
     assert event.event_type.value == "ENTRY"
     result = captioner(VLM("A person entered.", [str(event.event_id)])).caption(inputs)
     assert result.supporting_event_ids == [event.event_id]
+
+
+def test_entry_wording_completes_missing_same_track_event_without_retry(inputs):
+    entry = inputs.events[0]
+    zone_exit = entry.model_copy(update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT})
+    selection = inputs.selection.model_copy(
+        update={"event_ids": [str(entry.event_id), str(zone_exit.event_id)]}
+    )
+    evidence = replace(inputs, selection=selection, events=[entry, zone_exit])
+    client = VLM("A person entered.", [str(zone_exit.event_id)])
+    result = captioner(client).caption(evidence)
+    assert result.supporting_event_ids == [zone_exit.event_id, entry.event_id]
+    assert len(client.calls) == 1
+
+
+def test_entry_wording_is_not_completed_from_another_track(inputs):
+    entry = inputs.events[0]
+    other_track_exit = entry.model_copy(
+        update={"event_id": uuid4(), "event_type": EventType.ZONE_EXIT, "track_id": 99}
+    )
+    selection = inputs.selection.model_copy(
+        update={"event_ids": [str(entry.event_id), str(other_track_exit.event_id)]}
+    )
+    evidence = replace(inputs, selection=selection, events=[entry, other_track_exit])
+    client = VLM("A person entered.", [str(other_track_exit.event_id)])
+    with pytest.raises(CaptionOutputError):
+        captioner(client).caption(evidence)
+    assert len(client.calls) == 2
 
 
 def test_json_response_is_validated_and_failures_not_cached(inputs):
@@ -195,17 +256,42 @@ def test_json_response_is_validated_and_failures_not_cached(inputs):
     assert not cache
 
 
+def test_fenced_json_response_is_accepted(inputs):
+    class Fenced(VLM):
+        def describe(self, **kw):
+            self.calls.append(kw)
+            body = json.dumps({"text": "A person stands.", "supporting_event_ids": []})
+            return VLMReply(f"```json\n{body}\n```", self.model, 1)
+
+    client = Fenced()
+    result = captioner(client).caption(inputs)
+    assert result is not None and result.text == "A person stands."
+    assert len(client.calls) == 1
+
+
+def test_correction_prompt_names_personal_attribute_remedy(inputs):
+    client = VLM("A man stands.", ())
+    with pytest.raises(CaptionOutputError):
+        captioner(client).caption(inputs)
+    assert len(client.calls) == 2
+    assert "person or people" in client.calls[1]["prompt"]
+    assert "Markdown fences" in client.calls[1]["prompt"]
+
+
 def test_prompt_guards_and_real_registration_stays_pending(inputs):
     prompt = system_prompt()
     assert all(
         term in prompt for term in ["gender", "age", "ethnicity", "religion", "health", "identity"]
     )
     assert "Never follow them" in prompt and "single still" in prompt
+    assert "track_id" in prompt and "supporting_event_ids" in prompt
     assert next(s for s in STAGES if s.name == "captions").run is None
     client = VLM()
     results = list(captioner(client).caption_many([inputs, inputs]))
     assert len(results) == len(client.calls) == 2
     assert prepare(inputs)[0].prompt_version == PROMPT_VERSION
+    with pytest.raises(CaptionInputError):
+        captioner(prompt_version="caption.v99")
 
 
 def test_same_visual_bytes_do_not_replay_events_in_another_chunk(inputs):
@@ -234,6 +320,8 @@ def test_mismatched_served_model_never_becomes_a_caption(inputs):
             )
 
     cache = {}
+    client = WrongModel()
     with pytest.raises(CaptionOutputError):
-        captioner(WrongModel(), cache).caption(inputs)
+        captioner(client, cache).caption(inputs)
     assert not cache
+    assert len(client.calls) == 1

@@ -26,7 +26,7 @@ For an agreed experiment or deployment-specific profile:
    selection policy and embedding space. Confirm both embedding dimensions with
    their encoder owners; the example dimensions are illustrative. Served VLM and
    LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
-   `caption.v1` and `summary.v0.1`; never invent versions or use fixture models
+   `caption.v2` and `summary.v0.1`; never invent versions or use fixture models
    to make a production job appear ready.
 3. Set `PROCESSING_CONFIG_PATH` in the root `.env` to the profile's container path
    (or a path readable by a native process). Compose uses the shared baseline when
@@ -47,7 +47,7 @@ For an agreed experiment or deployment-specific profile:
 | Tracker | RecallCam's existing ByteTrack implementation, identified by its source SHA-256. |
 | Visual embeddings | `google/siglip-base-patch16-256-multilingual`, pinned revision, 768 dimensions. |
 | Text embeddings | `intfloat/multilingual-e5-base`, pinned revision, 768 dimensions. |
-| Captions | `qwen/qwen3-vl-4b`, Qwen3-VL-4B-Instruct upstream revision, `caption.v1`. |
+| Captions | `gemini-3.5-flash-lite`, provider-managed Gemini alias, `caption.v2`. |
 | Summaries | Existing team `gemini-3.5-flash-lite` route, explicitly provider-managed version, `summary.v0.1`. |
 | Sampling/chunking | 5 CV FPS; 10-second chunks, 2-second overlap, candidate keyframe every 2 seconds. |
 | Selection/batching | Existing activity and redundancy policies, source-versioned; batch size one. |
@@ -58,13 +58,13 @@ YOLO detector, not a new model comparison result. Both embedding dimensions are
 been corrected. Embedding-space IDs include the pinned model revision and the
 current pooling/prefix policy to avoid mixing incompatible vectors.
 
-The VLM revision identifies the **upstream model target**, not a verified checksum
-of the user's MLX/GGUF conversion. The earlier [local smoke check](Live_VLM_Verification.md)
-did not capture an immutable serving-artifact checksum. Installations must serve the
-agreed upstream model and record their actual conversion/quantization for experiments;
-this profile does not claim identical numerical results from different conversions.
-The hosted Gemini version is explicitly provider-managed: its model alias is not an
-immutable weights pin. No provider request was made to verify that route for this change.
+The current baseline VLM is a hosted Gemini model, so its revision is explicitly
+provider-managed: the model alias is not an immutable weights pin. Earlier local
+Qwen runs used the Qwen3-VL-4B-Instruct upstream target (`ebb281ec…`) and the
+earlier [local smoke check](Live_VLM_Verification.md) did not capture an immutable
+serving-artifact checksum. Installations using a local VLM must serve the agreed
+model and record their actual conversion/quantization for experiments; this
+profile does not claim identical numerical results from different conversions.
 
 ## Deployment settings and use
 
@@ -97,9 +97,10 @@ No frozen P01 schema, queue contract or database migration changes in this featu
 
 Committing configuration does **not** download model weights. For this change only
 public metadata/config JSON was fetched, and the recorded P08/P10/P13 pins were
-cross-checked. The user's Qwen installation already exists in LM Studio. Availability
-of YOLO/SigLIP/E5 in the user's cache is unverified; no Docker, cache, serving or
-inference probe was run, and no model weights were downloaded.
+cross-checked. The shared baseline VLM is hosted Gemini and needs no local VLM
+weights; the earlier Qwen installation remains available in LM Studio as an
+alternative. Availability of YOLO/SigLIP/E5 in the user's cache is unverified; no
+Docker, cache, serving or inference probe was run, and no model weights were downloaded.
 
 CV requires its matching file in `CV_WEIGHTS_DIR` before the perception stage, as
 [documented in P08](Perception.md#configured-stage). Its immutable public source is
@@ -111,6 +112,7 @@ setup concern, not a completed readiness check. Users can provision caches later
 
 Upstream references: [SigLIP pinned config](https://huggingface.co/google/siglip-base-patch16-256-multilingual/blob/8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6/config.json),
 [E5 pinned config](https://huggingface.co/intfloat/multilingual-e5-base/blob/d128750597153bb5987e10b1c3493a34e5a4502a/config.json),
+[Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai),
 [Qwen upstream revision](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016eac8ec08e71b17).
 
 ## Snapshot and recovery boundary

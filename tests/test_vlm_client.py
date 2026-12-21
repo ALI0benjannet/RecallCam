@@ -90,6 +90,27 @@ def test_openai_compatible_wire_format():
     assert body["messages"][1]["content"][1]["type"] == "image_url"
 
 
+def test_gemini_openai_compatible_base_url():
+    response = httpx.Response(
+        200, json={"choices": [{"message": {"content": "answer"}, "finish_reason": "stop"}]}
+    )
+    model, requests = client(
+        response,
+        vlm_api_style="openai-compatible",
+        vlm_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        vlm_model_id="gemini-3.5-flash-lite",
+        vlm_api_key="private-key",
+    )
+    with model:
+        assert describe(model).text == "answer"
+    assert (
+        str(requests[0].url)
+        == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    )
+    assert json.loads(requests[0].content)["model"] == "gemini-3.5-flash-lite"
+    assert requests[0].headers["authorization"] == "Bearer private-key"
+
+
 def test_per_call_budget_is_capped_and_does_not_mutate_client_defaults():
     model, requests = client(native(), native(), vlm_timeout_seconds=20)
     with model:

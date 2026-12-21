@@ -2,7 +2,7 @@
 
 ## Current handoff
 
-The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v1.md) is `caption.v1`.
+The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v2.md) is `caption.v2`; `caption.v1` is retained for comparison and for retrying jobs that captured it.
 
 The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
 committed P06 preparation and P09 perception manifests through
@@ -12,25 +12,49 @@ explicit static skips. The [production runtime](Full_Processing_Pipeline.md) now
 the remaining real stages and claim-bound P15 publication. Full-flow acceptance is
 pending; no real recording was indexed for this integration.
 
-## LM Studio configuration
+## VLM service configuration
 
-The current served model ID is `qwen/qwen3-vl-4b`, as selected by Mohamed Elgheith. Use the exact identifier exposed by the server if an installation names the artifact differently. The model remains in the native LM Studio service.
+The current shared processing baseline (`recallcam-baseline/2`) uses
+`gemini-3.5-flash-lite` through Gemini's OpenAI-compatible endpoint, with the
+provider-managed version and `caption.v2`. The free tier is used for this
+experiment; current free-project observations report 15 RPM and roughly 500
+requests per day for this model, with limits applied per project and changeable
+in AI Studio. Free-tier content is used to improve Google's products, so this
+deployment sends selected surveillance frames and CV context to Google. The team
+recorded approval for this experiment by enabling `LLM_EXTERNAL_PROVIDER_APPROVED`;
+that existing flag is enforced by the LLM router, not by `HttpVLMClient`.
 
 ```dotenv
-VLM_API_STYLE=lmstudio-native
-VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen/qwen3-vl-4b
+VLM_API_STYLE=openai-compatible
+VLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+VLM_MODEL_ID=gemini-3.5-flash-lite
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 VLM_MAX_RETRIES=2
-VLM_MAX_OUTPUT_TOKENS=512
+VLM_MAX_OUTPUT_TOKENS=2048
 VLM_MAX_FRAMES=8
 VLM_MAX_IMAGE_BYTES=2097152
 ```
 
-Compose passes these settings to the Python services. For a Python process on the same host as LM Studio, use `http://127.0.0.1:1234`. For an OpenAI-compatible deployment, set `VLM_API_STYLE=openai-compatible` and a base ending in `/v1`. No URL is hardcoded in the application. Changing the endpoint does not authorize sending restricted footage to another provider.
+`VLM_MAX_OUTPUT_TOKENS` is higher than the old Qwen value because Gemini thinking
+tokens count toward the output budget. The local LM Studio alternative remains
+supported: use the exact served identifier (previously `qwen/qwen3-vl-4b`), set
+`VLM_API_STYLE=lmstudio-native`, and point `VLM_BASE_URL` at the server root such
+as `http://host.docker.internal:1234` (or `http://127.0.0.1:1234` outside Docker).
+The native client posts to `/api/v1/chat` with base64 JPEG/PNG image inputs,
+`store=false`, an empty integrations list and no previous response ID. It creates a
+fresh request for each chunk. The alternative client uses OpenAI-compatible image
+messages at `/chat/completions`. These formats follow
+[LM Studio native chat](https://lmstudio.ai/docs/developer/rest/chat),
+[Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions)
+and [Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai).
 
-The native client posts to `/api/v1/chat` with base64 JPEG/PNG image inputs, `store=false`, an empty integrations list and no previous response ID. It creates a fresh request for each chunk. The alternative client uses OpenAI-compatible image messages at `/chat/completions`. These formats follow [LM Studio native chat](https://lmstudio.ai/docs/developer/rest/chat) and [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+Compose passes these settings to the Python services. For an OpenAI-compatible
+deployment, set a base ending in `/v1` or Gemini's `/v1beta/openai`; the client
+appends `/chat/completions`. No URL is hardcoded in the application. Changing the
+endpoint does not authorize sending restricted footage to another provider. Jobs
+capture their model ID in the immutable processing snapshot, so changing
+`VLM_MODEL_ID` requires a new Process job rather than Retry of an old job.
 
 Limits are deployment defaults, separate from Ali's selection policy. Oversized images or selections fail explicitly. The adapter does not silently resize, sample or remove selected frames. The timeout budget spans retries and backoff, and each HTTP operation receives the remaining timeout. As with synchronous HTTP clients, socket timeouts do not provide hard process cancellation. Successful replies arriving after the deadline are rejected.
 
@@ -38,7 +62,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v1"`. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v2"`. Captured `caption.v1` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -48,7 +72,7 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 The prompt requests short, factual English descriptions of observable clothing, carried objects and actions, mentioning fixed surroundings when useful. It forbids identity, protected attributes, intent, criminality, sound and invented timestamps. Text visible inside images is scene data. For this first implementation, entry and exit claims require a cited matching CV event. A still alone cannot establish those transitions.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. If a caption uses entry or exit wording and cites an event from the same track but omits the single supplied matching event, the captioner attaches that supplied event ID before validation. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -130,3 +154,36 @@ opt-in skip**, all 37 frozen contracts, migration 0012 without drift, Ruff/Black
 service/storage checks, frontend typecheck/build and disposable cleanup. The recording
 clock regression was included in this complete rerun. Requests use a mocked HTTP
 transport; no real model quality or performance result is claimed.
+
+21 December 2026, `feat/p11-caption-evidence-references`: the user's live job reached
+`captions` after `visual_embeddings` succeeded, then failed on chunk 12/22 because
+Qwen returned `"supporting_event_ids": ["0"]` while the supplied events list was empty
+and a track had `track_id: 0`. `caption.v2` strengthens the event-reference rules and
+the captioner adds one bounded correction request before failing closed. The user's
+standing instruction was that the agent does not run tests; only Python syntax
+compilation was checked here. Rebuild/retest and the full local gate remain pending.
+
+After the worker was recreated with that code, the retry of the captured `caption.v1`
+job corrected the original `["0"]` reply to `[]` and advanced through several chunks,
+then failed on chunk 16/22: Qwen wrote "enters" while citing only a `ZONE_EXIT` event
+for the same track, and the correction retry repeated that citation. The captioner now
+attaches the single supplied matching `ENTRY`/`ZONE_ENTER` or `EXIT`/`ZONE_EXIT` event
+for a cited track before validation, and the correction message names the entry/exit
+remedy.
+
+On 21 December 2026 the deployment was switched to hosted `gemini-3.5-flash-lite`
+through Gemini's OpenAI-compatible endpoint, with `VLM_MAX_OUTPUT_TOKENS=2048` and the
+shared baseline moved to `recallcam-baseline/2` with a provider-managed VLM version.
+The VLM adapter now accepts the `/v1beta/openai` base and a mocked test covers it; the
+user handles live testing, so that test, live Gemini captions, worker recreation and
+the full local gate remain pending. Existing failed jobs pin Qwen and need a fresh
+Process job to use Gemini.
+
+A fresh Gemini job (`c4888b15…`) then failed at captions chunk 0 with 0 committed
+records after two HTTP 200 replies were rejected by caption validation. The previous
+build logged only `CaptionOutputError`, so the exact validation reason is not recorded;
+chunk 0 supplies four frames, two person tracks and one same-track `ZONE_EXIT` event.
+The captioner now accepts Markdown-fenced JSON, adds explicit personal-attribute,
+timestamp and fencing remedies to the correction prompt, and logs safe rejection
+reasons. Worker reload, retry and the full local gate remain pending at the user's
+request.

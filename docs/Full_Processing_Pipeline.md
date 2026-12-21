@@ -66,7 +66,7 @@ model pins, embedding spaces and policy; deployment artifacts must still be avai
 1. Use the tracked shared baseline, or copy
    [processing.example.json](../configs/processing.example.json) to a descriptive
    tracked or ignored local profile and replace all example values for an agreed
-   experiment. Keep `caption.v1` and `summary.v0.1`.
+   experiment. Keep `caption.v2` and `summary.v0.1`.
 2. Place the real detector file in the worker's `CV_WEIGHTS_DIR` and pin its SHA-256
    in `cv_model.model_version` (`sha256:<64 hex>`). The file name alone is not a pin.
    In Compose the default directory is `/home/app/.cache/recallcam/cv` in the model
@@ -125,6 +125,29 @@ saved tracks/events, caption/static coverage, summaries and actual Qdrant entrie
 confirm success makes it searchable through the existing catalogue; exercise a
 service failure and retry, worker interruption, replacement and deletion. A heartbeat,
 queue delivery or successful HTTP caption alone cannot establish this full flow.
+
+On 21 December the user's running job advanced through `prepare`, `perception` and
+`visual_embeddings` (22 chunks), then failed at `captions` after 11/22 chunks because
+Qwen returned track ID `"0"` as a `supporting_event_ids` value when no events were
+supplied. `caption.v2` and the bounded correction retry were added on a feature branch.
+After the worker reloaded, retrying the captured `caption.v1` job corrected the `["0"]`
+reply and advanced to chunk 16/22, where Qwen wrote "enters" while citing only a
+same-track `ZONE_EXIT` event; the correction retry repeated it. The captioner now
+attaches the single supplied matching same-track entry/exit event before validation
+and the correction message names that remedy. On 21 December the deployment was
+switched to the larger hosted `gemini-3.5-flash-lite` VLM through Gemini's
+OpenAI-compatible endpoint, the VLM adapter was extended to accept the
+`/v1beta/openai` base, and the shared baseline moved to `recallcam-baseline/2`
+(provider-managed VLM version). Existing jobs still pin Qwen and need a fresh
+Process job to use Gemini. A fresh Gemini job (`c4888b15…`) completed prepare,
+perception and visual embeddings, then failed at captions chunk 0 with 0 committed
+records after two HTTP 200 replies were rejected by caption validation; the previous
+build logged only `CaptionOutputError`, so the exact validation reason is unknown.
+Chunk 0 supplies four frames, two person tracks and one same-track `ZONE_EXIT` event.
+The captioner now accepts Markdown-fenced JSON, adds explicit personal-attribute,
+timestamp and fencing remedies to the correction prompt, and logs safe rejection
+reasons. The worker was restarted; retry and the full local gate remain pending at
+the user's request.
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal
 grounding service hosting, representative dataset evaluation and performance targets
