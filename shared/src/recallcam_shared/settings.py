@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
     health_model_probes_enabled: bool = False
+    model_health_probe_timeout_seconds: float = Field(default=30, ge=1, le=120)
     vlm_startup_warmup_enabled: bool = False
     vlm_warmup_timeout_seconds: float = Field(default=180, ge=1, le=600)
     vlm_warmup_retry_seconds: int = Field(default=30, ge=10, le=600)

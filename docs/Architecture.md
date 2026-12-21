@@ -14,6 +14,14 @@ OpenAI Agents SDK for Python inside the online FastAPI workflow, with applicatio
 stream events for checked answer segments and tool activity in Next.js. Migration is
 pending; inference remains configured HTTP and periodic work remains in the worker.
 
+## Model health observation policy
+
+[Manual model health](Manual_Model_Health.md) limits model probes to explicit refresh.
+Actual inference successes/failures update a shared last-observed record. Periodic
+worker metrics and page polling read it without contacting providers; opening the app
+never generates a model request. This policy supersedes automatic startup/idle warm-up.
+New behavior awaits manual review; it does not alter backend/worker job ownership.
+
 ## Normal online question runtime
 
 [Investigation runtime](Investigation_Runtime.md) is composed at API startup. LLM

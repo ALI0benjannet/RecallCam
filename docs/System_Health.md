@@ -37,7 +37,7 @@ Collection waits `HEALTH_COLLECTION_INTERVAL_SECONDS` (default 10, range 5–30)
 each pass. Probe time adds to that interval. Freshness uses the sample's start time:
 after three configured intervals it is stale, and expiry/missing/malformed snapshots
 or Redis failures are unavailable. Stale values retain their collection time and warning;
-service indicators cease to claim current health. Standby mode does not collect.
+core-service indicators cease to claim current health. Model outcomes are separate, last-observed records and are not expired by worker-snapshot age. Standby mode does not collect.
 
 Probes use separate bounded connections and do not hold indexing claims. PostgreSQL
 uses `SELECT 1`, Redis uses PING, Qdrant uses `/readyz`, and S3 uses HEAD on the private
@@ -46,64 +46,18 @@ database connect and statement limits are two seconds or less. Failures are reda
 and cannot change processing outcomes. Deployment verification additionally checks
 fresh telemetry and all four core probes against its disposable services.
 
-## LM Studio reachability and residency
+## Manual model response health
 
-The Compose/example configuration enables `HEALTH_MODEL_PROBES_ENABLED=true` and
-`VLM_STARTUP_WARMUP_ENABLED=true`, following Mohamed Elgheith's 20 December request.
-The underlying Settings defaults stay disabled for isolated/programmatic use. The
-worker starts checking as soon as its telemetry loop starts; opening a page is not
-required. The default collection cadence is ten seconds, accounting for probe time.
-The header polls every ten seconds; the full page polls every five. These are snapshots,
-not a guarantee that a service will remain available until the next request.
+[Manual model health](Manual_Model_Health.md) supersedes the previous LM Studio model-list
+checks and automatic warm-up. The normal collector never sends a model request, even if
+legacy auto-probe flags are present. It reads last observed model outcomes. The LLM probe
+uses the configured router, so it checks the same role as Investigate rather than a
+separate native model server.
 
-VLM discovery uses LM Studio's [GET `/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list).
-A successful bounded response means the server is reachable. Matching the configured
-model key or instance ID identifies its `loaded_instances`: an empty list means the
-model is available but unloaded; a non-empty list means LM Studio reports it resident.
-Missing models, invalid/oversized responses, denied access and unreachable endpoints
-are explicit states. Response speed is not used to infer loaded state.
-
-LLM discovery remains **GET only**, using the native models endpoint or OpenAI-compatible
-`/v1/models`. No LLM load or generation request is made, including when the LLM model
-ID is empty. A reachable server with no chosen LLM is labelled accordingly; actual
-question answering still needs `LLM_MODEL_ID`.
-
-When enabled for native LM Studio, a separate worker daemon sends one small stateless
-`/api/v1/chat` request through the existing HTTP VLM adapter. This uses **JIT loading**;
-there are no load, unload, download or model-administration calls. The image is a
-stdlib-generated plain grey 64×64 PNG, with an instruction to reply OK, at most 64
-output tokens and no retries inside that request. No footage, captions, questions,
-history or user information is sent. Existing configured credentials apply; history
-is disabled and integrations are empty.
-
-Warm-up takes P03's PostgreSQL admission advisory lock and checks that no indexing
-job is running. It holds that lock while warming, so new indexing admission waits,
-and releases it on every exit. A busy pipeline defers warm-up; GET probes continue.
-This uses a dedicated database connection and daemon, so ordinary health collection
-and application responses continue while the server loads the model. Warm-up timeout
-and retry delay are configured by `VLM_WARMUP_TIMEOUT_SECONDS=180` and
-`VLM_WARMUP_RETRY_SECONDS=30`. Only one warm-up per collector can be in flight;
-the shared idle slot and successful-instance marker avoid duplicate worker requests.
-
-A secret-free Redis marker remembers the last successful synthetic warm-up for the
-reported loaded instance set for up to one day. An observed unload invalidates it;
-a changed instance set needs another idle warm-up. Markers store no prompts, images,
-output text or URLs. A post-warm discovery must confirm residency before success is
-recorded. Warm-up is not repeated on every poll and does not change LM Studio's idle eviction
-settings. An observed unload schedules another idle warm-up. Neither discovery nor
-warm-up guarantees inference accuracy or future latency.
-A restart/reload entirely between polls may reuse the same reported instance IDs;
-the warm timestamp is a historical check, while residency comes from the latest GET.
-
-The authenticated header and System Health show server reachability, VLM loaded state,
-loading/warming, deferred warm-up and failures separately. Green means reachable/loaded
-as labelled; amber means unloaded/warming/deferred; red means unavailable or failed.
-Stale telemetry clears model certainty. URLs, credentials and raw provider errors are
-not exposed. Other configured API styles receive reachability checks only; this startup
-warm-up/residency adapter is specifically for native LM Studio.
-
-The full local validation runner explicitly disables both model flags in its disposable
-stack. Functional tests mock HTTP and create no native model requests.
+Only explicit check buttons or actual inference update model outcomes. A tiny stateless
+prompt checks response availability; green/red persists with its timestamp until another
+observation. Resource/core-infrastructure freshness remains unchanged. The new behavior
+is implemented on its feature branch and awaits the user's manual verification.
 
 ## What the measurements mean
 

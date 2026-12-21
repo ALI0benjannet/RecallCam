@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -11,17 +11,20 @@ import {
   CircleHelpIcon,
   RefreshCw,
 } from "lucide-react";
-import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import { api, errorMessage } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
+import { keepObservation, useModelChecks } from "@/lib/model-health";
 import type { ServiceStatus as ServiceStatusData } from "@/lib/types";
 export function ServiceStatus() {
   const { user } = useAuth();
   const [status, setStatus] = useState<ServiceStatusData | null>(null);
   const [checking, setChecking] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const manual = useRef(false);
+  const { checking: modelChecking, checkModels } = useModelChecks((name, result) => {
+    setStatus((previous) =>
+      previous ? { ...previous, [name]: keepObservation(previous[name], result) } : previous,
+    );
+  });
   const [open, setOpen] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -38,35 +41,28 @@ export function ServiceStatus() {
       try {
         const result = await api.services(controller.signal);
         if (!active) return;
-        setStatus(result);
+        setStatus((previous) => ({
+          ...result,
+          vlm: keepObservation(previous?.vlm, result.vlm),
+          llm: keepObservation(previous?.llm, result.llm),
+        }));
         setCheckedAt(new Date().toISOString());
-        if (manual.current) {
-          if (
-            result.backend.connected &&
-            result.worker.connected &&
-            result.vlm.loaded &&
-            ["ready", "loaded"].includes(result.vlm.phase ?? "") &&
-            result.llm.connected
-          )
-            toast.success("Services refreshed. VLM loaded; LLM server reachable.");
-          else toast.warning("Status refreshed. Some services need attention.");
-        }
-      } catch (err) {
+      } catch {
         if (!active) return;
-        setStatus({
+        setStatus((previous) => ({
           backend: {
             connected: false,
             message: "Backend status unavailable. Check the API connection.",
           },
-          vlm: {
-            connected: false,
+          vlm: previous?.vlm ?? {
+            connected: null,
             loaded: null,
             phase: "unknown",
             warmed_at: null,
             message: "Model status unavailable while the backend is offline.",
           },
-          llm: {
-            connected: false,
+          llm: previous?.llm ?? {
+            connected: null,
             loaded: null,
             phase: "unknown",
             warmed_at: null,
@@ -77,14 +73,12 @@ export function ServiceStatus() {
             mode: "unknown",
             message: "Worker status cannot be confirmed while the backend is unavailable.",
           },
-        });
-        if (manual.current) toast.error(errorMessage(err));
+        }));
       } finally {
         window.clearTimeout(timeout);
         inFlight = false;
         if (active) {
           setChecking(false);
-          manual.current = false;
         }
       }
     }
@@ -94,13 +88,15 @@ export function ServiceStatus() {
       if (!document.hidden) void check();
     };
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("recallcam:model-observed", refresh);
     return () => {
       active = false;
       controller?.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("recallcam:model-observed", refresh);
     };
-  }, [user, revision]);
+  }, [user]);
   const items = (["backend", "worker", "vlm", "llm"] as const).map((name) => {
     const service = status?.[name];
     const model = name === "vlm" || name === "llm" ? status?.[name] : null;
@@ -115,20 +111,29 @@ export function ServiceStatus() {
       service?.connected &&
       !pending &&
       (name !== "vlm" || (model?.loaded === true && model.phase !== "failed"));
-    const state = !service ? "unknown" : pending ? "pending" : healthy ? "healthy" : "offline";
+    const state =
+      !service || model?.phase === "unknown"
+        ? "unknown"
+        : pending
+          ? "pending"
+          : healthy
+            ? "healthy"
+            : "offline";
     const label =
       name === "backend" ? "Backend" : name === "worker" ? "Worker" : name.toUpperCase();
     const detail = !service
       ? "Checking"
-      : !service.connected
-        ? "Unavailable"
-        : model
-          ? (model.phase?.replaceAll("_", " ") ?? "Reachable")
-          : name === "worker"
-            ? status?.worker.mode === "media"
-              ? "Playback"
-              : "Standby"
-            : "Connected";
+      : model?.phase === "unknown"
+        ? "Not checked"
+        : !service.connected
+          ? "Unavailable"
+          : model
+            ? (model.phase?.replaceAll("_", " ") ?? "Reachable")
+            : name === "worker"
+              ? status?.worker.mode === "media"
+                ? "Playback"
+                : "Standby"
+              : "Connected";
     const color =
       state === "healthy"
         ? "text-primary"
@@ -146,12 +151,13 @@ export function ServiceStatus() {
       state,
       color,
       Icon,
+      observedAt: model?.checked_at,
+      source: model?.source,
       message: service?.message ?? "Checking connection…",
     };
   });
   function refresh() {
-    manual.current = true;
-    setRevision((value) => value + 1);
+    void checkModels(["llm", "vlm"]);
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -210,11 +216,11 @@ export function ServiceStatus() {
             Service connections
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Server reachability and model availability
+            Last observed model responses. Checks run only when requested.
           </p>
         </div>
         <ul className="divide-y px-5">
-          {items.map(({ name, label, Icon, color, detail, message }) => (
+          {items.map(({ name, label, Icon, color, detail, message, observedAt, source }) => (
             <li key={name} className="flex items-start gap-3 py-3.5">
               <Icon className={cn("mt-0.5 size-4 shrink-0", color)} aria-hidden="true" />
               <div className="min-w-0 flex-1">
@@ -225,28 +231,58 @@ export function ServiceStatus() {
                 <p className="mt-1.5 break-words text-[11px] leading-5 text-muted-foreground">
                   {message}
                 </p>
+                {(name === "llm" || name === "vlm") && (
+                  <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+                    {observedAt
+                      ? `Observed ${new Date(observedAt).toLocaleString()} · ${source === "manual" ? "manual check" : "model request"}`
+                      : "No response observed yet"}
+                  </p>
+                )}
               </div>
+              {(name === "llm" || name === "vlm") &&
+                user?.permissions.includes("queries:create") && (
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={`Check ${label} now`}
+                    title={`Send a tiny ${label} test`}
+                    disabled={modelChecking.length > 0}
+                    onClick={() => void checkModels([name])}
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "size-3.5",
+                        modelChecking.includes(name) && "animate-spin motion-reduce:animate-none",
+                      )}
+                      aria-hidden
+                    />
+                  </Button>
+                )}
             </li>
           ))}
         </ul>
         <div className="border-t bg-muted/30 px-5 py-3">
           <p className="mb-3 text-[10px] text-muted-foreground">
             {checking
-              ? "Checking connections…"
+              ? "Updating status display…"
               : checkedAt
-                ? `Last checked ${new Date(checkedAt).toLocaleTimeString()}`
+                ? `Status fetched ${new Date(checkedAt).toLocaleTimeString()}`
                 : "Waiting for a status check"}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               variant="outline"
               size="sm"
-              disabled={checking}
+              disabled={
+                checking ||
+                modelChecking.length > 0 ||
+                !user?.permissions.includes("queries:create")
+              }
               onClick={refresh}
-              aria-label="Refresh service connections"
+              aria-label="Refresh model connections"
             >
               <RefreshCw className="size-3.5" aria-hidden="true" />
-              Refresh
+              {modelChecking.length ? "Checking models…" : "Refresh models"}
             </Button>
             {user?.permissions.includes("models:manage") && (
               <Link

@@ -183,3 +183,12 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 ## Shared shell refinement (UI01)
 
 [The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinements. Preserve its central route metadata, collapsible desktop icon rail, sidebar scroll/footer separation, Radix account menu, confirmed sign-out dialog and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
+
+## Model indicators: last observed response
+
+[Manual model health](docs/Manual_Model_Health.md) replaces automated model probing.
+Use neutral Not checked before an observation, then green/red with last observed time
+and source. Keep model results independent of worker-snapshot age. Per-model check
+buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
+page polling only read cached state. Preserve the palette, accessible status words and
+top-right notifications. This feature is pending the user's manual review.

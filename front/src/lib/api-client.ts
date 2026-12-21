@@ -14,6 +14,7 @@ import type {
   Playback,
   PlaybackPreparation,
   ServiceStatus,
+  ModelServiceStatus,
   RetentionPolicy,
   RetentionPreview,
 } from "./types";
@@ -121,6 +122,8 @@ export const api = {
     confirm_deletion: boolean;
   }) => request<RetentionPolicy>("/api/retention", { method: "PUT", body: JSON.stringify(body) }),
   services: (signal?: AbortSignal) => request<ServiceStatus>("/api/services/status", { signal }),
+  checkModel: (name: "llm" | "vlm", signal?: AbortSignal) =>
+    request<ModelServiceStatus>(`/api/services/models/${name}/check`, { method: "POST", signal }),
   uploadPolicy: () => request<UploadPolicy>("/api/videos/upload-policy"),
   videos: (params: URLSearchParams) => request<Page<Video>>(`/api/videos?${params}`),
   video: (id: string) => request<Video>(`/api/videos/${id}`),
