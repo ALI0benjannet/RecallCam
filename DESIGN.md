@@ -168,7 +168,7 @@ tool activity cards (running/completed/failed/cancelled) and concise working ind
 Use shared forest/sage tokens, semantic statuses and accessible labels/reduced motion.
 Show completion, interruption and correction/reset distinctly; preserve clickable
 citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
-off the UI. This target is pending implementation, extending the existing chat.
+off the UI. Checked text/tool streaming and the refined conversation layout are implemented. Keep verification scoped to [Team testing](docs/Team_Testing.md).
 
 
 ## Model service indicators
@@ -183,3 +183,25 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 ## Shared shell refinement (UI01)
 
 [The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinements. Preserve its central route metadata, collapsible desktop icon rail, sidebar scroll/footer separation, Radix account menu, confirmed sign-out dialog and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
+
+## Investigation conversation layout
+
+Follow [R12 interface refinement](docs/Investigation_Interface.md): a wider conversation
+with a question-only composer, context controls above the right evidence panel, and a
+collapsible public Activity log per response. Reuse forest/sage tokens, existing controls
+and top-right notifications. Keep readable prose, RTL/citations and independent-message
+semantics. Never display private model reasoning as activity. This refinement awaits the
+user’s rendered review.
+
+## Model indicators: last observed response
+
+[Manual model health](docs/Manual_Model_Health.md) replaces automated model probing.
+Use neutral Not checked before an observation, then green/red with last observed time
+and source. Keep model results independent of worker-snapshot age. Per-model check
+buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
+page polling only read cached state. Preserve the palette, accessible status words and
+top-right notifications. This refinement is integrated into the consolidated team-testing release; rendered acceptance remains pending.
+
+Clickable clocks in checked answers use underlined forest text buttons, with keyboard
+focus and a shared source-choice dropdown when ambiguous. Reuse private player seeks
+and preserve numeric citations. Unsupported clock/source associations stay plain text.

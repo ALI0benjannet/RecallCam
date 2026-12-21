@@ -1,6 +1,6 @@
 # RecallCam team work split
 
-Version 1.3 | 18 December 2026 | Team coordination
+Version 1.4 | 21 December 2026 | Team coordination
 
 This is the team's working allocation of the remaining processing and retrieval work. It supplements the cahier des charges. Owners carry their features from contracts and persistence through integration, user interface where applicable, evaluation and documentation. Mohamed Elgheith coordinates architecture and integration.
 
@@ -30,7 +30,7 @@ Check every feature request, including a new task in the same chat. Match it to 
 
 **Before coding, lead with any blocked step.** For each missing input, name the assigned teammate and upstream task ID, explain why the input is needed, cite the evidence and say what will unblock the step. If availability is uncertain, say what remains unverified. Then identify any independent work that can start.
 
-**Example for Ons.** Live summaries (P12) are blocked. They need timestamped captions from Mohamed Elgheith (P11) and events from Ali (P09) to link each summary to its source chunks. In this checkout, `captions.py` and `perception.py` still raise `NotImplementedError`. Integration can resume when both stages produce records for the same recording. Ons can draft the summary prompt now.
+**Illustrative example, not current status.** If live summaries (P12) are blocked, explain that they need timestamped captions from Mohamed Elgheith (P11) and events from Ali (P09) to link each summary to its source chunks. Check the current tracker and committed stage outputs before claiming a handoff is missing. Integration can resume when both stages produce records for the same recording. Ons can draft the summary prompt now.
 
 <!-- pdf-page-break -->
 
@@ -61,7 +61,7 @@ The processing models run one stage at a time across the current video. CV start
 | ID | Owner | Work and handoff |
 | --- | --- | --- |
 | P10 | Gheith Mahmoud | Generate visual embeddings of retained keyframes and pool by chunk. Version models/settings and maintain a compatible text-query encoder. Own the specified embedding comparison/adaptation work. |
-| P11 | Mohamed Elgheith | Integrate Qwen3-VL-4B-Instruct through a normalized HTTP adapter. Own factual, versioned prompts, multi-frame inputs, batching, timeouts, caching and failures. Preserve supporting timestamps and avoid invented actions. |
+| P11 | Mohamed Elgheith | Integrate a configured vision-capable OpenAI-compatible service through a normalized HTTP adapter; endpoint, model identity/version and credentials live in `.env`. Own factual, versioned prompts, multi-frame inputs, batching, timeouts, caching and failures. Preserve supporting timestamps and avoid invented actions. |
 | P12 | Ons | Generate summaries through the HTTP LLM from captions and events, linked to source chunks. Begin with specified 10-minute/hour levels; extend to day-level summaries for long-range reasoning. Version prompts and provenance. |
 | P13 | Gheith Mahmoud | Embed captions/summaries and write visual, caption and summary collections to Qdrant plus the lexical/BM25 index. Preserve filters and provenance. Supply compatible query encoders and retrieval-facing index interfaces. |
 | P14 | Gheith Mahmoud | Validate complete metadata, vectors, lexical entries, evidence references and required summaries for an index revision. Return a validation result that P15 uses for atomic publication. |
@@ -98,7 +98,7 @@ Retrieval covers a question through a grounded answer with evidence. The interac
 | R05 | Boutheina | Fuse results, expand queries, rerank and select candidate windows. Route counting to event queries and range summaries to summary retrieval. Own later cross-camera appearance/time queries with Ali's track outputs, subject to the specification's privacy rules. |
 | R06 | Gheith Mahmoud | Implement baseline temporal grounding using query/frame embedding similarity, smoothing and thresholds. Return scored start/end moments in absolute and relative time using the original timeline. |
 | R07 | Boutheina | Implement and evaluate the trained grounding model on QVHighlights/Charades-STA, adapt to UCA and compare with the baseline. Match the R06 application contract. |
-| R08 | Ons | Migrate the existing answer loop to the OpenAI Agents SDK for Python (`openai-agents`), retaining configured HTTP inference, normalized answers, bounded tool calls and R11 checks. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); migration is pending. Ons also owns the [LLM router](LLM_Router.md) shared by the agent, the R02 planner client and P12 summaries; the planning and search logic stay with their owners. |
+| R08 | Ons | Migrate the existing answer loop to the OpenAI Agents SDK for Python (`openai-agents`), retaining configured HTTP inference, normalized answers, bounded tool calls and R11 checks. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); the SDK runtime is implemented and remaining acceptance is tracked separately. Ons also owns the [LLM router](LLM_Router.md) shared by the agent, the R02 planner client and P12 summaries; the planning and search logic stay with their owners. |
 | R09 | Ons | Adapt typed search, event, summary, grounding and inspection tools to R08 SDK orchestration; emit sanitized lifecycle events for chat cards. Preserve original intent, access, budgets and evidence provenance. |
 
 Online LLM planning and tool calls can be developed with fixtures while the real index is being built. Report fixture integration separately from retrieval accuracy and model performance.
@@ -113,7 +113,7 @@ Online LLM planning and tool calls can be developed with fixtures while the real
 | --- | --- | --- |
 | R10 | Mohamed Elgheith | Expose query-time VLM verification through the shared adapter from P11. Inspect authorized candidate evidence on demand and return structured observations supporting R09. Query-time verification runs through the backend. |
 | R11 | Ons | Generate English/French/Arabic answers, check citations and SQL-derived counts, calibrate confidence and implement abstention. Build coarse-to-fine long-range reasoning using P12 summaries and evidence tools. |
-| R12 | Ons | Extend the existing chat with progressively streamed checked text, tool activity cards and working indicators; preserve player jumps, evidence, timeline, RTL, reset/correction and cancellation. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); richer streaming is pending. |
+| R12 | Ons | Extend the existing chat with progressively streamed checked text, tool activity cards and working indicators; preserve player jumps, evidence, timeline, RTL, reset/correction and cancellation. Follow [Agent runtime and streaming](Agent_Runtime_and_Streaming.md); streaming is implemented; rendered/quality acceptance remains scoped in the tracker. |
 | R13 | Ons | Implement durable query/history/tool/evidence records, user feedback, evidence export and query-purpose/returned-clip audit. Enforce existing roles and evidence-access rules in backend endpoints. |
 | R14 | Mohamed Elgheith | Implement later standing-query rule management/status UI and worker-only scheduling/evaluation over new indexed outputs. Integrate the specified alerts and role policy. |
 | R15 | Ons | Coordinate SurvQA question/label format, validation/test split, manual verification and evaluation tooling. All five members write and cross-check questions and evidence intervals. Maintain dataset/licence records. |
@@ -170,3 +170,11 @@ The Markdown file is the editable team reference. The companion PDF is a dated e
 ### Project references
 
 [Cahier des charges](RecallCam_Cahier_des_Charges.md), Sections 3, 7-12 and 14, defines scope and acceptance. [Architecture](Architecture.md), [Sequential pipeline](Sequential_Pipeline.md) and [PostgreSQL application design](PostgreSQL_App_Design.md) define boundaries, order and persistence. [Development](Development.md) records current status; [UI system](../DESIGN.md) controls frontend consistency. [Agent instructions](../AGENTS.md) define identity and readiness checks.
+
+## Team testing update
+
+Responsibilities and P16-last priority are unchanged. The [team-testing baseline](Team_Testing.md)
+records one real published recording, user-reported chat success, the restored chat
+layout and manual model health. HTTP model selection is environment-driven. Use the
+tracker for remaining evaluation/deployment work rather than the initial scaffold
+examples above. The team PDF is regenerated from this Markdown source.

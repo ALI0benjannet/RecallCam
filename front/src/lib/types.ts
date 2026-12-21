@@ -120,11 +120,17 @@ export const uploadStateLabels: Record<UploadState, string> = {
 };
 
 export type ModelServiceStatus = {
-  connected: boolean;
+  connected: boolean | null;
   loaded: boolean | null;
   phase: string | null;
   message: string;
   warmed_at: string | null;
+  checked_at?: string | null;
+  source?: "manual" | "request" | null;
+  status?: "healthy" | "unhealthy" | "not_checked";
+  configuration_id?: string;
+  check_in_progress?: boolean;
+  error_code?: string | null;
 };
 export type ServiceStatus = {
   backend: { connected: boolean; message: string };

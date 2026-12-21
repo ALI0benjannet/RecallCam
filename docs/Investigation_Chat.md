@@ -110,3 +110,9 @@ unverified; see the runtime guide’s manual procedure before merging.
 - No real model, index, surveillance footage or object storage was used.
 - One camera or all cameras can be chosen. The API accepts a list.
 - Each question is independent and needs a reason. The page is cleared when it is left; past questions are in the [question history](Query_History.md).
+
+## Conversation layout refinement
+
+See [the interface guide](Investigation_Interface.md). Search context is separate from
+the message composer; a collapsible Activity section shows public request/tool events.
+This frontend refinement is pending manual review and does not add conversation memory.

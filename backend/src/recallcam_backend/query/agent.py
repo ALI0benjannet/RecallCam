@@ -57,7 +57,7 @@ from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "answer_agent.v0.3"
+PROMPT_VERSION = "answer_agent.v0.4"
 PRODUCER_VERSION = "r08-sdk-agent/0.3"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"

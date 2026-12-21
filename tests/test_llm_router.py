@@ -30,7 +30,6 @@ from recallcam_backend.query.answer_model import (
 from recallcam_shared.contracts.answer import AnswerFailure, AnswerStatus
 from recallcam_shared.inference.llm import ChatMessage, HttpLLMClient, LLMError, LLMErrorCode
 from recallcam_shared.inference.llm_router import (
-    GEMINI_OPENAI_BASE_URL,
     FailureKind,
     MemoryCooldowns,
     RedisCooldowns,
@@ -154,9 +153,11 @@ def test_other_statuses(status, kind):
 
 
 def test_daily_quotas_reset_at_midnight_pacific_time():
-    winter = next_quota_day(datetime(2026, 12, 20, 9, 0, tzinfo=UTC))  # 01:00 in California
+    winter = next_quota_day(
+        datetime(2026, 12, 20, 9, 0, tzinfo=UTC), "America/Los_Angeles"
+    )  # 01:00 in California
     assert winter == datetime(2026, 12, 21, 8, 0, tzinfo=UTC)
-    summer = next_quota_day(datetime(2026, 7, 1, 20, 0, tzinfo=UTC))
+    summer = next_quota_day(datetime(2026, 7, 1, 20, 0, tzinfo=UTC), "America/Los_Angeles")
     assert summer == datetime(2026, 7, 2, 7, 0, tzinfo=UTC)
 
 
@@ -175,6 +176,8 @@ def test_router_off_keeps_the_single_local_server():
 def gemini(**changes):
     values = dict(
         llm_router_enabled=True,
+        llm_base_url=URL,
+        llm_quota_timezone="America/Los_Angeles",
         llm_external_provider_approved=True,
         llm_model_id="gemini-x",
         llm_route_1_project="team-a",
@@ -192,7 +195,7 @@ def test_router_reads_up_to_five_routes_with_their_projects():
         ("route-1", "team-a", "gemini-x"),
         ("route-3", "team-b", "gemini-y"),
     ]
-    assert routes[0].base_url == GEMINI_OPENAI_BASE_URL
+    assert routes[0].base_url == URL
     assert KEYS["route-1"] not in repr(routes)  # keys never appear in logs or traces
 
 
@@ -282,7 +285,9 @@ def test_spent_daily_quotas_are_never_retried_and_the_call_stops():
         ask(llm)
     assert caught.value.code == LLMErrorCode.RATE_LIMITED
     assert seen == ["route-1", "route-2"] and clock.slept == []
-    reset = next_quota_day(datetime.fromtimestamp(clock.now, UTC)).timestamp()
+    reset = next_quota_day(
+        datetime.fromtimestamp(clock.now, UTC), shared.quota_timezone
+    ).timestamp()
     assert shared.cooldowns.until("a") == reset
     seen.clear()
     with pytest.raises(LLMError):  # nothing eligible: no request is even sent

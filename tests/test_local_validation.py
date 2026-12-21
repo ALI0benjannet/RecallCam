@@ -19,6 +19,8 @@ def test_personal_configuration_cannot_redirect_test_services(monkeypatch):
     assert "@postgres:5432/recallcam_check" in env["DATABASE_URL"]
     assert env["S3_ENDPOINT_URL"] == "http://object-storage:9000"
     assert env["VLM_API_KEY"] == ""
+    assert env["PROCESSING_CONFIG_PATH"] == ""
+    assert env["VLM_MODEL_ID"] == env["LLM_MODEL_ID"] == ""
     assert "COMPOSE_FILE" not in env
     assert env["DOCKER_CONTEXT"] == "desktop-linux"
     assert env["APP_IMAGE"].startswith(env["COMPOSE_PROJECT_NAME"])

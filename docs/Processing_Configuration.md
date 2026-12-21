@@ -19,14 +19,13 @@ nor alternate secret-free profiles are excluded by Git or Docker ignore rules.
 For an agreed experiment or deployment-specific profile:
 
 1. Copy [processing.example.json](../configs/processing.example.json) to a
-   descriptive tracked filename, or to an ignored local filename such as
-   `configs/processing.local.json`. The local file is excluded from Git and Docker
-   image contexts.
+   descriptive tracked filename, for an alternate secret-free profile. All team profiles can be tracked; credentials
+   and deployment paths remain in `.env`.
 2. Replace every `REPLACE_…` value with an agreed actual model/artifact version,
    selection policy and embedding space. Confirm both embedding dimensions with
    their encoder owners; the example dimensions are illustrative. Served VLM and
    LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
-   `caption.v1` and `summary.v0.1`; never invent versions or use fixture models
+   `caption.v2` and `summary.v0.1`; never invent versions or use fixture models
    to make a production job appear ready.
 3. Set `PROCESSING_CONFIG_PATH` in the root `.env` to the profile's container path
    (or a path readable by a native process). Compose uses the shared baseline when
@@ -47,8 +46,8 @@ For an agreed experiment or deployment-specific profile:
 | Tracker | RecallCam's existing ByteTrack implementation, identified by its source SHA-256. |
 | Visual embeddings | `google/siglip-base-patch16-256-multilingual`, pinned revision, 768 dimensions. |
 | Text embeddings | `intfloat/multilingual-e5-base`, pinned revision, 768 dimensions. |
-| Captions | `qwen/qwen3-vl-4b`, Qwen3-VL-4B-Instruct upstream revision, `caption.v1`. |
-| Summaries | Existing team `gemini-3.5-flash-lite` route, explicitly provider-managed version, `summary.v0.1`. |
+| Captions | `env:VLM_MODEL_ID` / `env:VLM_MODEL_VERSION`, `caption.v2`. |
+| Summaries | `env:LLM_MODEL_ID` / `env:LLM_MODEL_VERSION`, `summary.v0.1`. |
 | Sampling/chunking | 5 CV FPS; 10-second chunks, 2-second overlap, candidate keyframe every 2 seconds. |
 | Selection/batching | Existing activity and redundancy policies, source-versioned; batch size one. |
 
@@ -58,21 +57,25 @@ YOLO detector, not a new model comparison result. Both embedding dimensions are
 been corrected. Embedding-space IDs include the pinned model revision and the
 current pooling/prefix policy to avoid mixing incompatible vectors.
 
-The VLM revision identifies the **upstream model target**, not a verified checksum
-of the user's MLX/GGUF conversion. The earlier [local smoke check](Live_VLM_Verification.md)
-did not capture an immutable serving-artifact checksum. Installations must serve the
-agreed upstream model and record their actual conversion/quantization for experiments;
-this profile does not claim identical numerical results from different conversions.
-The hosted Gemini version is explicitly provider-managed: its model alias is not an
-immutable weights pin. No provider request was made to verify that route for this change.
+The shared profile holds environment references for HTTP model IDs/versions.
+`capture_configuration` resolves them from the selected deployment before hashing;
+only concrete values reach the immutable P01 job snapshot. Missing values leave new
+jobs configuration-pending. Prompt policy, CV/encoder artifacts and dimensions stay
+shared. No frozen contract/schema changes are required, and old literal-model profiles
+and already saved snapshots remain valid.
+
+Versions must honestly describe the configured artifact. A managed alias can be
+labelled provider-managed; that is not an immutable weights pin. No code path assumes
+one provider or quantization, and different deployments are not promised identical
+numerical output. Historical deployment choices are in the troubleshooting history.
 
 ## Deployment settings and use
 
 1. Keep credentials, service URLs, device choices, model-cache/weights directories
    and the profile's filesystem path in private `.env`. These vary by deployment.
    Model choices and algorithm policy live in the committed profile. The configured
-   served IDs must agree with `VLM_MODEL_ID` and `LLM_MODEL_ID`; `.env.example` now
-   supplies the shared Gemini ID, while endpoints and credentials remain private.
+   served IDs must agree with `VLM_MODEL_ID` and `LLM_MODEL_ID`; `.env.example` supplies example values. Model IDs and versions are deployment inputs,
+   captured in every job; a route override must serve that captured processing model.
 2. Use `PROCESSING_CONFIG_PATH=/app/configs/processing.baseline.json` in Compose.
    Native development can use `configs/processing.baseline.json`. Compose uses the
    shared default when the variable is absent; an explicitly blank value still
@@ -97,9 +100,11 @@ No frozen P01 schema, queue contract or database migration changes in this featu
 
 Committing configuration does **not** download model weights. For this change only
 public metadata/config JSON was fetched, and the recorded P08/P10/P13 pins were
-cross-checked. The user's Qwen installation already exists in LM Studio. Availability
-of YOLO/SigLIP/E5 in the user's cache is unverified; no Docker, cache, serving or
-inference probe was run, and no model weights were downloaded.
+cross-checked. HTTP VLM/LLM weights are owned by their external service. CV and
+encoder caches are deployment data, excluded from Git. The cleanup downloaded no
+weights. The existing working recording completed all stages; teammate machines
+must provision their own caches or let the existing encoder adapters populate them
+when explicitly processing footage.
 
 CV requires its matching file in `CV_WEIGHTS_DIR` before the perception stage, as
 [documented in P08](Perception.md#configured-stage). Its immutable public source is
@@ -111,6 +116,7 @@ setup concern, not a completed readiness check. Users can provision caches later
 
 Upstream references: [SigLIP pinned config](https://huggingface.co/google/siglip-base-patch16-256-multilingual/blob/8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6/config.json),
 [E5 pinned config](https://huggingface.co/intfloat/multilingual-e5-base/blob/d128750597153bb5987e10b1c3493a34e5a4502a/config.json),
+[Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai),
 [Qwen upstream revision](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016eac8ec08e71b17).
 
 ## Snapshot and recovery boundary
@@ -150,7 +156,7 @@ processing limits, devices and model IDs combined with current HTTP addresses an
 credentials. Never reread a mutable profile inside a stage. Every factory in the production runtime uses this binding.
 Online query limits and query-time R10 inspection stay request/deployment policies.
 
-**Production wiring is implemented.** The [full runtime](Full_Processing_Pipeline.md) registers all seven factories and binds P15 publication to each claim. Real profile/artifact provisioning and user-run acceptance remain pending. This change runs no real indexing job and publishes no searchable recording.
+**Production wiring is implemented.** The [full runtime](Full_Processing_Pipeline.md) registers all seven factories and binds P15 publication to each claim. A real recording is now validated and published; see [Team testing](Team_Testing.md). Broader quality, recovery and cross-platform acceptance remain pending.
 
 ## Verification
 

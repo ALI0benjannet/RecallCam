@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "producer_version": "recallcam-profile/1.0.0",
-  "config_revision": "recallcam-baseline/1",
+  "config_revision": "recallcam-baseline/3",
   "cv_fps": 5,
   "chunk_duration_seconds": 10,
   "chunk_overlap_seconds": 2,
@@ -30,13 +30,13 @@
     "dimensions": 768
   },
   "vlm_model": {
-    "model_id": "qwen/qwen3-vl-4b",
-    "model_version": "upstream:ebb281ec70b05090aa6165b016eac8ec08e71b17",
-    "prompt_version": "caption.v1"
+    "model_id": "env:VLM_MODEL_ID",
+    "model_version": "env:VLM_MODEL_VERSION",
+    "prompt_version": "caption.v2"
   },
   "llm_model": {
-    "model_id": "gemini-3.5-flash-lite",
-    "model_version": "provider-managed:gemini-3.5-flash-lite",
+    "model_id": "env:LLM_MODEL_ID",
+    "model_version": "env:LLM_MODEL_VERSION",
     "prompt_version": "summary.v0.1"
   },
   "batch_size": 1

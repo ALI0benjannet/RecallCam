@@ -135,7 +135,7 @@ The later [explicit playback preparation](docs/Playback_Preparation.md) adds mig
 
 [Recording retention](docs/Recording_Retention.md) adds migration 0004, a read-only expiry preview and worker-only automatic deletion. The policy is off by default. Apply with `docker compose run --rm migrate`, then recreate with `docker compose up -d --force-recreate backend worker`. AI indexing remains unavailable.
 
-[P11 standalone captioning](docs/VLM_Captions.md) now provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. It defaults to `qwen/qwen3-vl-4b`; live stage registration awaits the frame and perception handoffs.
+[P11 standalone captioning](docs/VLM_Captions.md) provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. The shared baseline uses `gemini-3.5-flash-lite` through Gemini's OpenAI-compatible endpoint; LM Studio (`qwen/qwen3-vl-4b`) remains supported as an alternative. Full-flow live acceptance remains pending.
 
 [P15 publication foundation](docs/Index_Publication.md) adds migration 0008 and a PostgreSQL catalogue for retrieval. Process creates staged metadata. Live publication remains disabled pending P14 validation of actual indexes.
 
@@ -166,3 +166,13 @@ real worker stages and claim-bound publication. Configure real model artifacts a
 the ignored local processing profile before using Process; incomplete jobs remain
 queued. This source integration awaits user-run acceptance and the local validation
 gate. It introduces no automatic indexing on upload.
+
+
+## Team testing baseline
+
+See [Team testing](docs/Team_Testing.md) for the successful real recording, restored
+conversation interface, manual model checks and acceptance limits. Configure the HTTP
+VLM/LLM in `.env` using `.env.example`: endpoint, protocol, model ID, model version and
+private key. The implementation requires a vision-capable OpenAI-compatible service,
+not a particular model/provider. The shared processing profile captures these resolved
+values for each job. Existing successful indexes and captured jobs remain unchanged.

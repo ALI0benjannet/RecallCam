@@ -253,6 +253,23 @@ def test_valid_plan():
     assert llm.calls[0]["available_cameras"] == [{"id": str(CAM), "name": "Entrance"}]
 
 
+@pytest.mark.parametrize("word", ["today", "aujourd'hui", "اليوم"])
+def test_explicit_today_survives_a_model_omission_and_uses_camera_timezone(word):
+    context = PlanningContext(
+        now=datetime(2026, 12, 16, 23, 30, tzinfo=ZoneInfo("UTC")),
+        default_timezone="UTC",
+        cameras={CAM: CameraInfo(name="Entrance", timezone=TUNIS)},
+    )
+    llm = ScriptedLLM(
+        draft(question_type="Q6", aggregation="exists", camera_ids=[], time_expression=None)
+    )
+    plan = QueryPlanner(llm).plan(f"Was anyone visible {word}?", context)
+    assert isinstance(plan, QueryPlan)
+    assert plan.time_range.timezone == TUNIS
+    assert plan.time_range.t_start_abs == local(17, 0)
+    assert plan.time_range.t_end_abs == local(18, 0)
+
+
 def test_retries_with_feedback_then_succeeds():
     llm = ScriptedLLM("not json", draft())
     assert isinstance(QueryPlanner(llm).plan(QUESTION, CONTEXT), QueryPlan)

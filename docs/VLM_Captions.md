@@ -2,35 +2,32 @@
 
 ## Current handoff
 
-The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v1.md) is `caption.v1`.
+The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v2.md) is `caption.v2`; `caption.v1` is retained for comparison and for retrying jobs that captured it.
 
 The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
 committed P06 preparation and P09 perception manifests through
 [`ManifestCaptionSource`](../worker/src/recallcam_worker/caption_sources.py). P09's final
 chunks and selections are available. Stage outputs include generated captions and
 explicit static skips. The [production runtime](Full_Processing_Pipeline.md) now registers this factory with
-the remaining real stages and claim-bound P15 publication. Full-flow acceptance is
-pending; no real recording was indexed for this integration.
+the remaining real stages and claim-bound P15 publication. One real published recording is documented in [Team testing](Team_Testing.md).
 
-## LM Studio configuration
+## VLM service configuration
 
-The current served model ID is `qwen/qwen3-vl-4b`, as selected by Mohamed Elgheith. Use the exact identifier exposed by the server if an installation names the artifact differently. The model remains in the native LM Studio service.
+The implementation accepts a vision-capable OpenAI-compatible HTTP service. Model
+identity, version, endpoint, protocol, credentials and HTTP limits come from `.env`;
+there is no provider URL, model name or base-path whitelist in the implementation.
+The client appends `/chat/completions` to `VLM_BASE_URL`, so supply a base, not the
+complete chat endpoint. The public `.env.example` shows the team's example deployment
+and contains no real keys. The optional legacy native protocol remains explicitly
+configurable for existing captured jobs; it does not select a particular model.
 
-```dotenv
-VLM_API_STYLE=lmstudio-native
-VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen/qwen3-vl-4b
-VLM_API_KEY=
-VLM_TIMEOUT_SECONDS=180
-VLM_MAX_RETRIES=2
-VLM_MAX_OUTPUT_TOKENS=512
-VLM_MAX_FRAMES=8
-VLM_MAX_IMAGE_BYTES=2097152
-```
+`VLM_MODEL_ID` and `VLM_MODEL_VERSION` are resolved into the processing profile before
+the job snapshot is hashed. `caption.v2` remains the shared prompt policy. Changing an
+endpoint does not authorize restricted data export; the selected provider must be
+approved for the footage. HTTP inference remains outside backend/worker processes.
 
-Compose passes these settings to the Python services. For a Python process on the same host as LM Studio, use `http://127.0.0.1:1234`. For an OpenAI-compatible deployment, set `VLM_API_STYLE=openai-compatible` and a base ending in `/v1`. No URL is hardcoded in the application. Changing the endpoint does not authorize sending restricted footage to another provider.
-
-The native client posts to `/api/v1/chat` with base64 JPEG/PNG image inputs, `store=false`, an empty integrations list and no previous response ID. It creates a fresh request for each chunk. The alternative client uses OpenAI-compatible image messages at `/chat/completions`. These formats follow [LM Studio native chat](https://lmstudio.ai/docs/developer/rest/chat) and [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+Existing attempted jobs retain model/prompt provenance; Retry never silently changes
+their model. A new model/version requires a new Process job and index revision.
 
 Limits are deployment defaults, separate from Ali's selection policy. Oversized images or selections fail explicitly. The adapter does not silently resize, sample or remove selected frames. The timeout budget spans retries and backoff, and each HTTP operation receives the remaining timeout. As with synchronous HTTP clients, socket timeouts do not provide hard process cancellation. Successful replies arriving after the deadline are rejected.
 
@@ -38,7 +35,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v1"`. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v2"`. Captured `caption.v1` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -48,7 +45,7 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 The prompt requests short, factual English descriptions of observable clothing, carried objects and actions, mentioning fixed surroundings when useful. It forbids identity, protected attributes, intent, criminality, sound and invented timestamps. Text visible inside images is scene data. For this first implementation, entry and exit claims require a cited matching CV event. A still alone cannot establish those transitions.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. The captioner never attaches a missing citation merely because another supplied event shares a track. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -130,3 +127,10 @@ opt-in skip**, all 37 frozen contracts, migration 0012 without drift, Ruff/Black
 service/storage checks, frontend typecheck/build and disposable cleanup. The recording
 clock regression was included in this complete rerun. Requests use a mocked HTTP
 transport; no real model quality or performance result is claimed.
+
+The later successful real recording is documented with its database validation and
+publication receipt in [Team testing](Team_Testing.md). Earlier output failures and
+provider migration are preserved in [troubleshooting history](Processing_Troubleshooting_History.md).
+The consolidated release retains strict citation validation, fenced-JSON parsing,
+one correction opportunity and safe errors. The local validation result is recorded
+in the team-testing guide; rendered UI/new-provider quality remain separate checks.

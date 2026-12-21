@@ -30,7 +30,7 @@ import { samplePlayback } from "@/lib/sample-investigation";
 import type { Playback } from "@/lib/types";
 
 /** `request` changes at each click, so choosing the same clip again replays it. */
-export type ClipSelection = { turnId: string; clipId: string; request: number };
+export type ClipSelection = { turnId: string; clipId: string; request: number; time?: number };
 
 function ClipCard({
   clip,
@@ -115,6 +115,7 @@ type Loaded = { videoId: string; revision: number; playback: Playback };
 
 function ClipPlayer({
   clip,
+  time,
   request,
   recording,
   sample,
@@ -122,6 +123,7 @@ function ClipPlayer({
   deleted,
 }: {
   clip: EvidenceClip | null;
+  time?: number;
   request: number;
   recording?: Recording;
   sample: boolean;
@@ -138,11 +140,15 @@ function ClipPlayer({
 
   useEffect(() => {
     if (!clip) return;
+    const startAt =
+      typeof time === "number" && Number.isFinite(time) && time >= clip.t_start && time < clip.t_end
+        ? time
+        : clip.t_start;
     const current = ++latest.current;
     container.current?.scrollIntoView({ block: "nearest" });
     // After an error the private link is renewed instead of reused.
     if (loaded?.videoId === clip.video_id && !error) {
-      player.current?.seekTo(clip.t_start, { play: true });
+      player.current?.seekTo(startAt, { play: true });
       return;
     }
     setError("");
@@ -151,7 +157,7 @@ function ClipPlayer({
       .then((playback) => {
         if (current !== latest.current) return;
         initial.current = {
-          time: clip.t_start,
+          time: startAt,
           paused: false,
           volume: before?.volume ?? 1,
           muted: before?.muted ?? false,
@@ -166,7 +172,7 @@ function ClipPlayer({
         notifyError(reason);
       });
     // Only a click or a retry moves the player; its own loading state must not restart it.
-  }, [clip, request, retry, sample]);
+  }, [clip, time, request, retry, sample]);
 
   // A late link must not open a player after the page is left.
   useEffect(
@@ -320,6 +326,7 @@ export function EvidencePanel({
       <ClipPlayer
         key={sample ? "sample" : "live"}
         clip={clip}
+        time={selection?.time}
         request={selection?.request ?? 0}
         recording={clip ? recordings[clip.video_id] : undefined}
         sample={sample}

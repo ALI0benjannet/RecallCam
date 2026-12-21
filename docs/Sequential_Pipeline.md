@@ -124,7 +124,7 @@ Complete this stage for the video before starting VLM captioning. Save outputs b
 
 For each active chunk, send the selected frame or frames and a versioned factual captioning prompt to the configured VLM service. The worker makes HTTP requests; it does not load VLM weights or run VLM inference in its own process.
 
-The current VLM choice is Qwen3-VL-4B-Instruct. The tested MLX 4-bit artifact is one deployment option, not an operating-system requirement. The endpoint, served model identifier, protocol, and credentials are configuration.
+The VLM is a configured vision-capable OpenAI-compatible HTTP service. Endpoint, model ID/version, API style and credentials live in `.env`; no model is selected by the implementation. The shared profile owns prompt and processing policy; resolved model provenance is captured per job.
 
 Caption people, visible clothing and carried objects, actions, interactions, relevant colours, and observable counts as required by M3. Omit repetitive background description unless it helps explain or locate the activity. Preserve the specification's sensitive-attribute restrictions. Structured CV counts remain the authority for counting queries.
 
@@ -185,10 +185,10 @@ The backend remains available for application requests while the worker processe
 | Chunk captions, embeddings, BM25, and summaries            | M3 requirements; retained by this stage schedule.                                                               |
 | Stage order and stage-wide model reuse                     | Implementation choices recorded here.                                                                           |
 | VLM and LLM inference over HTTP                            | Implementation choice recorded in the architecture.                                                             |
-| Model selection, evaluation, and advanced work             | Continue to follow the specification; current Qwen choice is documented and benchmarked.                        |
+| Model selection, evaluation, and advanced work             | Continue to follow the specification; HTTP model selection is environment-driven; historical smoke checks are not full benchmarks.                        |
 | Resolution, selection thresholds, and VLM frames per chunk | Not fixed here; configure and evaluate them.                                                                    |
 | Indexing performance                                       | Preserve the specification's targets and reference-machine context; no Mac- or Windows-specific timing promise. |
 
 ## P11 implementation boundary
 
-The [captioning component](VLM_Captions.md) accepts supplied final chunks, selections, frames and CV context. It sends one HTTP request at a time, validates caption provenance and can cache exact retries. Live registration and persistence remain pending the actual P06 and P08/P09 outputs. Activity/redundancy selection stays with P09.
+The [captioning component](VLM_Captions.md) accepts supplied final chunks, selections, frames and CV context. It sends one HTTP request at a time, validates caption provenance and can cache exact retries. The configured worker now reads committed P06/P09 inputs and persists outputs; one successful published recording is recorded in [Team testing](Team_Testing.md). Activity/redundancy selection stays with P09.

@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { notifyError } from "@/components/feedback";
 import { request, errorMessage } from "@/lib/api-client";
+import type { ModelServiceStatus } from "@/lib/types";
+import { keepObservation, useModelChecks } from "@/lib/model-health";
 
 export type Resources = {
   container_cpu_percent: number | null;
@@ -16,6 +18,7 @@ export type Resources = {
 };
 export type Health = {
   served_at: string;
+  models?: Record<"vlm" | "llm", ModelServiceStatus>;
   telemetry: {
     state: "fresh" | "stale" | "unavailable";
     age_seconds: number | null;
@@ -52,6 +55,16 @@ export function useSystemHealth() {
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [revision, setRevision] = useState(0);
+  const modelChecks = useModelChecks((name, result) => {
+    setData((previous) =>
+      previous?.models
+        ? {
+            ...previous,
+            models: { ...previous.models, [name]: keepObservation(previous.models[name], result) },
+          }
+        : previous,
+    );
+  });
   const manual = useRef(false);
   const reported = useRef(false);
   useEffect(() => {
@@ -78,7 +91,17 @@ export function useSystemHealth() {
           signal: controller.signal,
         });
         if (!active) return;
-        setData(result);
+        setData((previous) =>
+          result.models
+            ? {
+                ...result,
+                models: {
+                  llm: keepObservation(previous?.models?.llm, result.models.llm),
+                  vlm: keepObservation(previous?.models?.vlm, result.models.vlm),
+                },
+              }
+            : result,
+        );
         setError("");
         reported.current = false;
         if (manual.current) toast.success("System snapshot refreshed.");
@@ -111,7 +134,15 @@ export function useSystemHealth() {
     manual.current = true;
     setRevision((v) => v + 1);
   }, []);
-  return { data: allowed ? data : null, error, checking, refresh, allowed };
+  return {
+    data: allowed ? data : null,
+    error,
+    checking,
+    refresh,
+    allowed,
+    modelChecking: modelChecks.checking,
+    checkModels: modelChecks.checkModels,
+  };
 }
 
 export function bytes(value: number | null | undefined) {

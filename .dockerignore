@@ -1,4 +1,6 @@
 .git
+.agents/
+.impeccable/
 .env
 .env.*
 **/.env

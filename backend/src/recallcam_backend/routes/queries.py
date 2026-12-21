@@ -150,10 +150,10 @@ async def _events(
             )
             message = {
                 LLMErrorCode.AUTHENTICATION: (
-                    "The language-model provider refused the configured credentials."
+                    "The language model provider refused the configured credentials."
                 ),
                 LLMErrorCode.REJECTED: (
-                    "The language-model provider rejected the request. "
+                    "The language model provider rejected the request. "
                     "Check the model ID and API compatibility."
                 ),
                 LLMErrorCode.NOT_CONFIGURED: "The language-model configuration is incomplete.",

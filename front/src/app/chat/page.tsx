@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { FlaskConical } from "lucide-react";
+import { ArrowDown, FlaskConical, MessageSquareText, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
-import { LoadError, LoadingRows, notifyError, PageHeading } from "@/components/feedback";
+import { LoadError, LoadingRows, notifyError } from "@/components/feedback";
 import { ConversationTurn } from "@/components/investigation/conversation-turn";
 import { EvidencePanel, type ClipSelection } from "@/components/investigation/evidence-panel";
+import { SearchContextPanel } from "@/components/investigation/search-context";
+import { emptySearchContext, type SearchContext } from "@/lib/investigation-context";
 import { QuestionForm } from "@/components/investigation/question-form";
 import { useReviews } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
@@ -37,6 +39,11 @@ export default function InvestigatePage() {
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
   const [cameras, setCameras] = useState<Camera[]>([]);
+  const [context, setContext] = useState<SearchContext>(() => ({ ...emptySearchContext }));
+  const [contextOpen, setContextOpen] = useState(true);
+  const [following, setFollowing] = useState(true);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
   const [question, setQuestion] = useState("");
   const [liveTurns, setLiveTurns] = useState<Turn[]>([]);
   const [sample, setSample] = useState(false);
@@ -66,7 +73,35 @@ export default function InvestigatePage() {
     };
   }, [userId, revision]);
 
+  useEffect(() => {
+    running.current?.abort();
+    running.current = null;
+    setBusy(false);
+    setLiveTurns([]);
+    setQuestion("");
+    setContext({ ...emptySearchContext });
+    setSample(false);
+    setActiveTurn(null);
+    setSelection(null);
+    pinned.current = true;
+    setFollowing(true);
+  }, [userId]);
   useEffect(() => () => running.current?.abort(), []);
+  useEffect(() => setContextOpen(window.matchMedia("(min-width: 1280px)").matches), []);
+  useEffect(() => {
+    if (scrollArea.current && sample) scrollArea.current.scrollTop = 0;
+    else if (pinned.current && scrollArea.current)
+      scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
+  }, [liveTurns, sample]);
+  function jumpToLatest() {
+    pinned.current = true;
+    setFollowing(true);
+    if (scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
+  }
+  function focusContext(field: string) {
+    setContextOpen(true);
+    requestAnimationFrame(() => document.getElementById(field)?.focus());
+  }
 
   async function send(text: string, purpose: string, limits: Limits) {
     if (running.current) return;
@@ -78,23 +113,42 @@ export default function InvestigatePage() {
         turns.map((turn) => (turn.id === id ? { ...turn, ...next(turn) } : turn)),
       );
     const update = (values: Partial<Turn>) => change(() => values);
+    pinned.current = true;
+    setFollowing(true);
     setBusy(true);
     setQuestion("");
     setLiveTurns((turns) => [
       ...turns,
-      { id, question: text, step: null, outcome: null, tools: [], draft: null },
+      {
+        id,
+        question: text,
+        step: null,
+        outcome: null,
+        tools: [],
+        activity: [],
+        draft: null,
+        context: { ...context },
+      },
     ]);
     let outcome: Outcome;
     try {
       outcome = await ask(text, purpose, limits, {
         signal: controller.signal,
         onStep: (step, language) =>
-          change((turn) => ({ step, language: language ?? turn.language ?? null })),
+          change((turn) => ({
+            step,
+            language: language ?? turn.language ?? null,
+            activity: [
+              ...(turn.activity ?? []),
+              { id: crypto.randomUUID(), kind: "progress", step },
+            ],
+          })),
         onTool: (card) =>
           change((turn) => {
             const tools = turn.tools ?? [];
             const known = tools.some((item) => item.call_id === card.call_id);
             return {
+              activity: [...(turn.activity ?? []), { id: crypto.randomUUID(), kind: "tool", card }],
               tools: known
                 ? tools.map((item) => (item.call_id === card.call_id ? card : item))
                 : [...tools, card],
@@ -106,7 +160,11 @@ export default function InvestigatePage() {
             const text = draft?.version === version ? draft.text + delta : delta;
             return { draft: { version, text } };
           }),
-        onReset: (version) => change(() => ({ draft: { version, text: "" } })),
+        onReset: (version) =>
+          change((turn) => ({
+            draft: { version, text: "" },
+            activity: [...(turn.activity ?? []), { id: crypto.randomUUID(), kind: "reset" }],
+          })),
       });
       if (outcome.type === "error") notifyError(new Error(outcome.message));
     } catch (error) {
@@ -116,6 +174,7 @@ export default function InvestigatePage() {
         notifyError(error);
       }
     }
+    if (running.current !== controller) return;
     running.current = null;
     setBusy(false);
     update({ outcome });
@@ -130,9 +189,9 @@ export default function InvestigatePage() {
     setSelection(null);
     setActiveTurn(on ? sampleTurns[0].id : null);
   }
-  function selectClip(turnId: string, clipId: string) {
+  function selectClip(turnId: string, clipId: string, time?: number) {
     setActiveTurn(turnId);
-    setSelection((previous) => ({ turnId, clipId, request: (previous?.request ?? 0) + 1 }));
+    setSelection((previous) => ({ turnId, clipId, time, request: (previous?.request ?? 0) + 1 }));
   }
 
   const turns = sample ? sampleTurns : liveTurns;
@@ -140,23 +199,29 @@ export default function InvestigatePage() {
   const result = active?.outcome?.type === "answer" ? active.outcome : null;
   return (
     <>
-      <PageHeading
-        title="Investigate"
-        description="Ask about the recordings, then play the moments that support the answer."
-        action={
-          !sample && !busy && liveTurns.length > 0 ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setLiveTurns([]);
-                showSample(false);
-              }}
-            >
-              New investigation
-            </Button>
-          ) : undefined
-        }
-      />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-[-0.035em]">Investigate</h1>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            Ask about your recordings. Follow the evidence.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || (!sample && !liveTurns.length)}
+          onClick={() => {
+            setLiveTurns([]);
+            setQuestion("");
+            showSample(false);
+            pinned.current = true;
+            setFollowing(true);
+          }}
+        >
+          <Plus className="size-4" aria-hidden />
+          New investigation
+        </Button>
+      </div>
       {sample && (
         <div
           role="status"
@@ -172,24 +237,59 @@ export default function InvestigatePage() {
           </Button>
         </div>
       )}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(400px,480px)]">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+          <SearchContextPanel
+            cameras={cameras}
+            value={context}
+            onChange={setContext}
+            disabled={sample || busy || !status?.available}
+            expanded={contextOpen}
+            onExpand={setContextOpen}
+          />
+        </div>
         <section
           aria-label="Conversation"
-          className="panel flex min-w-0 flex-col xl:h-[calc(100dvh-15rem)] xl:min-h-[600px]"
+          className="panel relative flex h-[calc(100dvh-12rem)] min-h-[34rem] min-w-0 flex-col overflow-hidden xl:col-start-1 xl:row-start-1 xl:row-span-2"
         >
-          <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5 sm:px-6">
+            <span className="text-xs font-semibold">Conversation</span>
+            <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+              {busy && (
+                <span className="status-dot animate-pulse text-primary motion-reduce:animate-none" />
+              )}
+              {busy ? "Responding" : "RecallCam assistant"}
+            </span>
+          </div>
+          <div
+            ref={scrollArea}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              const next = el.scrollHeight - el.clientHeight - el.scrollTop < 96;
+              pinned.current = next;
+              setFollowing(next);
+            }}
+          >
             {turns.map((turn) => (
               <ConversationTurn
                 key={turn.id}
                 turn={turn}
                 active={turn.id === activeTurn}
                 selectedClip={selection?.turnId === turn.id ? selection.clipId : null}
-                onClip={(clipId) => selectClip(turn.id, clipId)}
+                onClip={(clipId, time) => selectClip(turn.id, clipId, time)}
                 onShowEvidence={() => {
                   setActiveTurn(turn.id);
                   setSelection(null);
                 }}
-                onRetry={sample ? undefined : () => setQuestion(turn.question)}
+                onRetry={
+                  sample || busy
+                    ? undefined
+                    : () => {
+                        setQuestion(turn.question);
+                        if (turn.context) setContext({ ...turn.context });
+                      }
+                }
                 review={
                   !sample && turn.outcome?.type === "answer"
                     ? reviewOf(turn.outcome.answer.query_id)
@@ -203,52 +303,93 @@ export default function InvestigatePage() {
               ) : !status ? (
                 <LoadingRows label="Loading the investigation page" />
               ) : (
-                <div className="empty-state h-full">
-                  <h2 className="text-lg font-semibold tracking-[-0.02em]">
+                <div className="flex h-full min-h-64 flex-col items-center justify-center px-6 py-10 text-center">
+                  <MessageSquareText
+                    className="mb-5 size-8 text-primary"
+                    strokeWidth={1.4}
+                    aria-hidden
+                  />
+                  <h2 className="text-xl font-semibold tracking-[-0.025em]">
                     {status.available
-                      ? "Ask your first question"
-                      : "Questions are not available yet"}
+                      ? "What would you like to find?"
+                      : "Connect your language model"}
                   </h2>
-                  <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+                  <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
                     {status.available
-                      ? "Describe what you are looking for: clothing, an object, an action or a time."
+                      ? "Set your search context, then ask about a person, an object, an action or a moment."
                       : status.message}
                   </p>
-                  <div className="mt-5 flex flex-wrap justify-center gap-3">
-                    <Button variant="outline" onClick={() => showSample(true)}>
+                  {status.available && (
+                    <div className="mt-6 flex max-w-md flex-wrap justify-center gap-2">
+                      {["Find someone wearing a red jacket", "Summarize activity this morning"].map(
+                        (text) => (
+                          <button
+                            type="button"
+                            key={text}
+                            onClick={() => setQuestion(text)}
+                            className="rounded-full border px-3 py-2 text-xs transition-colors hover:bg-muted"
+                          >
+                            {text}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  )}
+                  <div className="mt-6 flex items-center gap-4">
+                    <button
+                      type="button"
+                      className="subtle-link text-xs"
+                      onClick={() => showSample(true)}
+                    >
                       View a sample investigation
-                    </Button>
+                    </button>
                     {!status.available && (
-                      <Button asChild variant="ghost">
-                        <Link href="/library">Open the library</Link>
-                      </Button>
+                      <Link href="/library" className="subtle-link text-xs">
+                        Open library
+                      </Link>
                     )}
                   </div>
                 </div>
               ))}
           </div>
-          {/* Hidden, not removed: the chosen camera and period survive a look at the sample. */}
+          {!following && turns.length > 0 && (
+            <div className="relative z-10 flex h-0 justify-center">
+              <Button
+                variant="outline"
+                size="sm"
+                className="absolute bottom-2 rounded-full bg-card"
+                onClick={jumpToLatest}
+              >
+                <ArrowDown className="size-3.5" aria-hidden />
+                Latest response
+              </Button>
+            </div>
+          )}
           <div hidden={sample} className="shrink-0">
             <QuestionForm
               cameras={cameras}
-              disabled={sample || !status?.available}
+              context={context}
+              disabled={!status?.available}
               busy={busy}
               question={question}
               onQuestion={setQuestion}
               onAsk={(text, purpose, limits) => void send(text, purpose, limits)}
               onStop={() => running.current?.abort()}
+              onContextIssue={focusContext}
             />
           </div>
         </section>
-        <EvidencePanel
-          turnId={activeTurn}
-          answer={result?.answer ?? null}
-          recordings={result?.recordings ?? {}}
-          selection={selection}
-          sample={sample}
-          review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
-          onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
-        />
+        <div className="min-w-0 xl:col-start-2 xl:row-start-2">
+          <EvidencePanel
+            turnId={activeTurn}
+            answer={result?.answer ?? null}
+            recordings={result?.recordings ?? {}}
+            selection={selection}
+            sample={sample}
+            review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
+            onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+          />
+        </div>
       </div>
     </>
   );

@@ -19,6 +19,7 @@ from pydantic import Field, ValidationError
 
 from recallcam_backend.query.planner.sensitive import REJECTION_MESSAGES, find_sensitive
 from recallcam_backend.query.planner.time_resolution import (
+    TODAY,
     TimeContext,
     normalize,
     resolve_time_expression,
@@ -188,9 +189,14 @@ class QueryPlanner:
         if previous is not None:
             draft = _inherit(draft, previous, context)
 
+        # Preserve an explicit day even when the structure-only model omits it.
+        # Dates still come from the request clock and camera timezone, never the model.
+        if draft.time_expression is None and re.search(TODAY, normalize(question)):
+            draft = draft.model_copy(update={"time_expression": question})
+
         time_range = previous.time_range if previous and previous.time_range else context.period
         if draft.time_expression:
-            zones = {context.cameras[c].timezone for c in draft.camera_ids}
+            zones = {context.cameras[c].timezone for c in (draft.camera_ids or context.cameras)}
             zone = zones.pop() if len(zones) == 1 else context.default_timezone
             reference = None
             if previous is not None and previous.time_range is not None:
