@@ -31,7 +31,7 @@ python -m recallcam_shared.camera_days --manifest configs/footage/citic-dev/mani
 
 A build checks each source against the SHA-256 in the manifest. Built videos stay under `data/camera_days/`, which git ignores.
 
-**Why a separate manifest (for Gheith Mahmoud).** `scan` names a source by its file stem, and the three CITIC captures reuse the same five names (`capture1/HallWide.mp4`, `capture2/HallWide.mp4`, …). Here sources are named `capture<N>-<Camera>`. The specs sit outside `configs/footage/camera_days/`, so `check` and the footage target are unaffected. `scan` now refuses such duplicates, and `scan --name-from path` gives exactly these IDs, so CITIC can join the main manifest if the team wants.
+**Why a separate manifest (for Gheith Mahmoud).** `scan` names a source by its file stem, and the three CITIC captures reuse the same five names (`capture1/HallWide.mp4`, `capture2/HallWide.mp4`, …). Here sources are named `capture<N>-<Camera>`. The specs sit outside `configs/footage/camera_days/`, so `check` and the footage target are unaffected. `scan` now refuses such duplicates, and `scan --name-from path` gives exactly these IDs, so CITIC can join the main manifest if the team wants. Checked on 21 Dec 2026 on the real files: same 15 IDs, paths and SHA-256. Two fields differ and should be kept from this manifest if CITIC moves: `scan` records the container duration (+80 ms on the three *PC* files, because of their audio) instead of frame count ÷ 25, and it leaves `annotations` empty.
 
 ## SurvQA pilot questions
 
