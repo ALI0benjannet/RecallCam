@@ -29,6 +29,7 @@ from .scoring import (
     score_selection,
     sightings,
 )
+from .timing import TimedDetector, performance
 
 
 def _line(text: str) -> tuple[float, float, float, float]:
@@ -84,14 +85,18 @@ def citic(args: argparse.Namespace) -> dict:
     start = datetime.fromisoformat(args.start)
     output = Path(args.output)
 
+    detector = TimedDetector(
+        YoloDetector(Path(args.weights), device=args.device, image_size=args.image_size)
+    )
     began = time.perf_counter()
     manifests = run_perception(
         video,
         camera,
-        YoloDetector(Path(args.weights), device=args.device),
+        detector,
         output / "work",
         config=config,
         start=start,
+        scale_width=args.scale_width,
     )
     seconds = time.perf_counter() - began
 
@@ -137,6 +142,18 @@ def citic(args: argparse.Namespace) -> dict:
         "events": score_events(expected, events, tolerance=args.tolerance),
         "selection": score_selection(chunks, selections, truth),
     }
+    report["performance"] = performance(
+        frames=frames,
+        cv_fps=args.cv_fps,
+        wall_seconds=seconds,
+        detector=detector,
+        settings={
+            "device": args.device,
+            "image_size": args.image_size,
+            "scale_width": args.scale_width,
+            "source_size": [model.width, model.height],
+        },
+    )
     report["colours"] = score_colours(
         [t for t in tracks if t.track_id in people],
         report["observations"]["track_people"],
@@ -173,6 +190,15 @@ def _print(report: dict) -> None:
         f"chunks, static share without annotated people {static} of {empty}, "
         f"VLM frames {s['vlm_frames']}/{s['candidate_frames']}"
     )
+    if "performance" in report:
+        p = report["performance"]
+        print(
+            f"  speed: {p['real_time_factor']}x real time ({p['frames_per_second']} fps), "
+            f"detector {p['detector_ms_per_frame']} ms/frame ({p['detector_share']:.0%}), "
+            f"other {p['other_ms_per_frame']} ms/frame, peak RSS {p['peak_memory_mib']} MiB, "
+            f"image_size {p['image_size']}, "
+            f"scale_width {p['scale_width']}"
+        )
     if "colours" in report:  # reports written before the colour score have none
         c = report["colours"]
         for region in REGIONS:
@@ -213,6 +239,7 @@ def summarize(args: argparse.Namespace) -> dict:
         _print(r)
     t = sums["truth_events"]
     colours = _colour_totals([r["colours"] for r in reports if "colours" in r])
+    speed = _speed_totals([r["performance"] for r in reports if "performance" in r])
     summary = {
         **total,
         "seconds": round(total["seconds"], 1),
@@ -229,9 +256,34 @@ def summarize(args: argparse.Namespace) -> dict:
         "vlm_frames": sums["vlm"],
         "candidate_frames": sums["candidates"],
         **({"colours": colours} if colours else {}),
+        **({"performance": speed} if speed else {}),
     }
     print(json.dumps(summary, indent=2))
     return summary
+
+
+def _speed_totals(runs: list[dict]) -> dict:
+    if not runs:
+        return {}
+    video = sum(r["video_seconds"] for r in runs)
+    wall = sum(r["wall_seconds"] for r in runs)
+    detector = sum(r["detector_seconds"] for r in runs)
+    frames = sum(r["frames"] for r in runs)
+    peaks = [r["peak_memory_mib"] for r in runs]
+    return {
+        "runs": len(runs),
+        "frames": frames,
+        "video_seconds": round(video, 1),
+        "wall_seconds": round(wall, 1),
+        "real_time_factor": round(video / wall, 2) if wall else None,
+        "frames_per_second": round(frames / wall, 2) if wall else None,
+        "detector_share": round(detector / wall, 3) if wall else None,
+        "real_time_factor_range": [
+            min(r["real_time_factor"] for r in runs),
+            max(r["real_time_factor"] for r in runs),
+        ],
+        "peak_process_mib": max(peaks),
+    }
 
 
 def _colour_totals(scores: list[dict]) -> dict:
@@ -278,6 +330,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--weights", required=True)
     run.add_argument("--device", default="cpu")
+    run.add_argument("--image-size", type=int, default=640, help="YOLO inference size.")
+    run.add_argument(
+        "--scale-width", type=int, help="Deliver CV frames at this width (default: original)."
+    )
     run.add_argument("--cv-fps", type=float, default=5.0)
     run.add_argument("--tolerance", type=float, default=2.0, help="Event time tolerance (s).")
     run.add_argument("--start", default="2021-10-06T20:00:00+00:00")

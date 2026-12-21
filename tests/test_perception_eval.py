@@ -18,7 +18,12 @@ from recallcam_shared.contracts.enums import EventType
 from recallcam_shared.contracts.perception import BoundingBox, Track
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.contracts.track_observations import TrackObservation
-from recallcam_worker.perception_eval.__main__ import camera_configuration, main, summarize
+from recallcam_worker.perception_eval.__main__ import (
+    _speed_totals,
+    camera_configuration,
+    main,
+    summarize,
+)
 from recallcam_worker.perception_eval.citic import (
     CAPTURE_OUTFITS,
     CameraModel,
@@ -37,6 +42,7 @@ from recallcam_worker.perception_eval.scoring import (
     score_selection,
     sightings,
 )
+from recallcam_worker.perception_eval.timing import TimedDetector, performance
 
 NODE = {
     "name": "Overhead",
@@ -356,3 +362,43 @@ def test_runner_runs_the_real_stage_on_a_local_file(tmp_path):
     assert len(tracks) == 1 and [e.event_type for e in events] == [EventType.ENTRY]
     # Production chunking: 10 s every 8 s, so the 8 s clip is one chunk of 8 s.
     assert [(c.t_start, c.t_end, c.boundary_status) for c in chunks_] == [(0, 8, "final")]
+
+
+@needs_ffmpeg
+def test_timed_run_splits_detector_time_and_reads_peak_memory(tmp_path):
+    (tmp_path / "capture1").mkdir()
+    clip = make_clip(tmp_path / "capture1" / "clip.mp4")
+    detector = TimedDetector(RedFigureDetector())
+    manifests = run_perception(
+        clip,
+        CAMERA_CONFIGURATION,
+        detector,
+        tmp_path / "work",
+        config=evaluation_config(cv_model="red-figure"),
+        start=START,
+        frames_per_batch=12,
+        scale_width=64,  # delivered smaller; boxes stay normalized to the original
+    )
+    frames = sum(m["frames"] for m in manifests)
+    assert detector.frames == frames == 40 and detector.calls >= 4
+    report = performance(
+        frames=frames, cv_fps=5, wall_seconds=4.0, detector=detector, settings={"scale_width": 64}
+    )
+    assert report["scale_width"] == 64 and report["video_seconds"] == 8.0
+    assert report["real_time_factor"] == 2.0 and report["frames_per_second"] == 10.0
+    assert 0 <= report["detector_share"] <= 1
+    assert report["peak_memory_mib"] > 10
+
+
+def test_summarize_adds_up_speed(tmp_path):
+    def run(video, wall, detector, rss):
+        return {"frames": int(video * 5), "video_seconds": video, "wall_seconds": wall,
+                "detector_seconds": detector, "real_time_factor": round(video / wall, 2),
+                "peak_memory_mib": rss}  # fmt: skip
+
+    assert _speed_totals([run(100, 50, 25, 900), run(60, 20, 5, 950)]) == {
+        "runs": 2, "frames": 800, "video_seconds": 160, "wall_seconds": 70,
+        "real_time_factor": 2.29, "frames_per_second": 11.43, "detector_share": 0.429,
+        "real_time_factor_range": [2.0, 3.0], "peak_process_mib": 950,
+    }  # fmt: skip
+    assert _speed_totals([]) == {}

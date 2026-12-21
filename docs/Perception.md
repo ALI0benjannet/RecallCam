@@ -113,4 +113,6 @@ On resume, the stage reloads `state` from the last committed manifest and replay
 
 **Colour accuracy (21 Dec 2026).** On CITIC-MTMC, upper colours were 100 % correct (38/38, coverage 81 %); lower colours 47 % (15/32): blue jeans were never named blue, and on *HallWide* black trousers read grey. A faded-denim rule (low-saturation blue) raised lower accuracy to 73 % (19/26) and cut wrong lower names from 17 to 7, with lower coverage 68 % → 55 %. See [Perception evaluation](Perception_Evaluation.md#colour-accuracy-p17).
 
+**Speed and memory (21 Dec 2026).** On CPU, perception ran at 0.6–2× real time (3–10 frames/s) with 0.7–0.8 GiB peak memory (1.1 GiB with YOLO at 960). Outside the detector, decoding, tracking, colours and P09 cost 38–110 ms per frame, so a GPU detector alone will not reach the ≥ 10× ingestion target. See [Perception evaluation](Perception_Evaluation.md#speed-and-memory-p17).
+
 Not yet verified: detection precision against box annotations, colour accuracy beyond black, grey and blue and at night, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.
