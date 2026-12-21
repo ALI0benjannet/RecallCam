@@ -30,7 +30,7 @@
     "dimensions": 768
   },
   "vlm_model": {
-    "model_id": "qwen/qwen3-vl-4b",
+    "model_id": "gemini-3.5-flash-lite",
     "model_version": "REPLACE_SERVED_VLM_ARTIFACT_VERSION",
     "prompt_version": "caption.v2"
   },

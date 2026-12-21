@@ -134,7 +134,12 @@ After the worker reloaded, retrying the captured `caption.v1` job corrected the 
 reply and advanced to chunk 16/22, where Qwen wrote "enters" while citing only a
 same-track `ZONE_EXIT` event; the correction retry repeated it. The captioner now
 attaches the single supplied matching same-track entry/exit event before validation
-and the correction message names that remedy. Worker reload, live retest and the full
+and the correction message names that remedy. On 21 December the deployment was
+switched to the larger hosted `gemini-3.5-flash-lite` VLM through Gemini's
+OpenAI-compatible endpoint, the VLM adapter was extended to accept the
+`/v1beta/openai` base, and the shared baseline moved to `recallcam-baseline/2`
+(provider-managed VLM version). Existing jobs still pin Qwen and need a fresh
+Process job to use Gemini. Live Gemini captions, worker reload, retest and the full
 local gate remain pending at the user's request.
 
 The existing local validation gate remains pending. Retrieval accuracy, temporal

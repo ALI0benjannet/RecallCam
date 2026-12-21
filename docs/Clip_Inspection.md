@@ -71,9 +71,9 @@ decision or an empty successful search. There is no cache or repeated-frame benc
 ## Time and configuration
 
 The caller owns and closes a reusable `HttpVLMClient`. Existing `VLM_*` configuration
-controls protocol, URL, model, key, image limits, output tokens and retries. The current
-model ID remains `qwen/qwen3-vl-4b`. Frame staging and resolution are configurable
-through the [private loader settings](Private_Frame_Loading.md#bounded-decoding).
+controls protocol, URL, model, key, image limits, output tokens and retries. The model
+ID is deployment-configured; the shared baseline uses `gemini-3.5-flash-lite`. Frame
+staging and resolution are configurable through the [private loader settings](Private_Frame_Loading.md#bounded-decoding).
 
 Frame loading receives the remaining budget. R10 subtracts time spent loading and
 validating frames before calling the VLM. The adapter accepts optional per-call

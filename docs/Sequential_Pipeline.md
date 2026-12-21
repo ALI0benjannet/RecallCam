@@ -124,7 +124,7 @@ Complete this stage for the video before starting VLM captioning. Save outputs b
 
 For each active chunk, send the selected frame or frames and a versioned factual captioning prompt to the configured VLM service. The worker makes HTTP requests; it does not load VLM weights or run VLM inference in its own process.
 
-The current VLM choice is Qwen3-VL-4B-Instruct. The tested MLX 4-bit artifact is one deployment option, not an operating-system requirement. The endpoint, served model identifier, protocol, and credentials are configuration.
+The shared baseline VLM choice is `gemini-3.5-flash-lite`, called through Gemini's OpenAI-compatible HTTP endpoint with a provider-managed version. Qwen3-VL-4B-Instruct remains a supported local alternative; the tested MLX 4-bit artifact is one deployment option, not an operating-system requirement. The endpoint, served model identifier, protocol, and credentials are configuration.
 
 Caption people, visible clothing and carried objects, actions, interactions, relevant colours, and observable counts as required by M3. Omit repetitive background description unless it helps explain or locate the activity. Preserve the specification's sensitive-attribute restrictions. Structured CV counts remain the authority for counting queries.
 

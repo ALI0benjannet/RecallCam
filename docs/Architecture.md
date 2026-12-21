@@ -172,7 +172,7 @@ HTTP adapters translate these operations into a configured server's protocol. Th
 
 Changing only a URL is sufficient when two services expose the same supported protocol. A different provider protocol requires a matching adapter; it must not spread provider-specific branches through API handlers or pipeline stages.
 
-The current VLM choice is **Qwen3-VL-4B-Instruct**. `lmstudio-community/Qwen3-VL-4B-Instruct-MLX-4bit` is the artifact already tested on one development machine. A different platform or service may expose the same model family under another runtime, artifact, or served identifier. Record the actual model and quantization in provenance; do not assume all variants produce identical results.
+The shared baseline VLM is **`gemini-3.5-flash-lite`**, called through Gemini's OpenAI-compatible HTTP endpoint with a provider-managed version. **Qwen3-VL-4B-Instruct** remains a supported local alternative; `lmstudio-community/Qwen3-VL-4B-Instruct-MLX-4bit` is the artifact already tested on one development machine. A different platform or service may expose the same model family under another runtime, artifact, or served identifier. Record the actual model and quantization in provenance; do not assume all variants produce identical results.
 
 The text LLM is independently configurable. CV, tracking, and embedding choices continue to follow their specification modules and evaluation. This document does not require them to use HTTP or choose their exact deployment location.
 
@@ -194,9 +194,9 @@ S3_ENDPOINT_URL=http://object-storage:9000
 DATA_DIR=/app/data
 
 # Separate HTTP model services.
-VLM_API_STYLE=lmstudio-native
-VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen/qwen3-vl-4b
+VLM_API_STYLE=openai-compatible
+VLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+VLM_MODEL_ID=gemini-3.5-flash-lite
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 
@@ -240,7 +240,7 @@ Compose packages all application and infrastructure services, while LLM/VLM serv
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
 
-[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. Global registration remains pending effective settings, the remaining stages and validated publication. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.
+[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. The shared baseline uses hosted `gemini-3.5-flash-lite` with `caption.v2`; LM Studio (`qwen/qwen3-vl-4b`) remains configurable. Full live acceptance remains pending.
 
 ### Effective job inputs
 

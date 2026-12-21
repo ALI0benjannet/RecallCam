@@ -12,25 +12,49 @@ explicit static skips. The [production runtime](Full_Processing_Pipeline.md) now
 the remaining real stages and claim-bound P15 publication. Full-flow acceptance is
 pending; no real recording was indexed for this integration.
 
-## LM Studio configuration
+## VLM service configuration
 
-The current served model ID is `qwen/qwen3-vl-4b`, as selected by Mohamed Elgheith. Use the exact identifier exposed by the server if an installation names the artifact differently. The model remains in the native LM Studio service.
+The current shared processing baseline (`recallcam-baseline/2`) uses
+`gemini-3.5-flash-lite` through Gemini's OpenAI-compatible endpoint, with the
+provider-managed version and `caption.v2`. The free tier is used for this
+experiment; current free-project observations report 15 RPM and roughly 500
+requests per day for this model, with limits applied per project and changeable
+in AI Studio. Free-tier content is used to improve Google's products, so this
+deployment sends selected surveillance frames and CV context to Google. The team
+recorded approval for this experiment by enabling `LLM_EXTERNAL_PROVIDER_APPROVED`;
+that existing flag is enforced by the LLM router, not by `HttpVLMClient`.
 
 ```dotenv
-VLM_API_STYLE=lmstudio-native
-VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen/qwen3-vl-4b
+VLM_API_STYLE=openai-compatible
+VLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+VLM_MODEL_ID=gemini-3.5-flash-lite
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 VLM_MAX_RETRIES=2
-VLM_MAX_OUTPUT_TOKENS=512
+VLM_MAX_OUTPUT_TOKENS=2048
 VLM_MAX_FRAMES=8
 VLM_MAX_IMAGE_BYTES=2097152
 ```
 
-Compose passes these settings to the Python services. For a Python process on the same host as LM Studio, use `http://127.0.0.1:1234`. For an OpenAI-compatible deployment, set `VLM_API_STYLE=openai-compatible` and a base ending in `/v1`. No URL is hardcoded in the application. Changing the endpoint does not authorize sending restricted footage to another provider.
+`VLM_MAX_OUTPUT_TOKENS` is higher than the old Qwen value because Gemini thinking
+tokens count toward the output budget. The local LM Studio alternative remains
+supported: use the exact served identifier (previously `qwen/qwen3-vl-4b`), set
+`VLM_API_STYLE=lmstudio-native`, and point `VLM_BASE_URL` at the server root such
+as `http://host.docker.internal:1234` (or `http://127.0.0.1:1234` outside Docker).
+The native client posts to `/api/v1/chat` with base64 JPEG/PNG image inputs,
+`store=false`, an empty integrations list and no previous response ID. It creates a
+fresh request for each chunk. The alternative client uses OpenAI-compatible image
+messages at `/chat/completions`. These formats follow
+[LM Studio native chat](https://lmstudio.ai/docs/developer/rest/chat),
+[Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions)
+and [Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai).
 
-The native client posts to `/api/v1/chat` with base64 JPEG/PNG image inputs, `store=false`, an empty integrations list and no previous response ID. It creates a fresh request for each chunk. The alternative client uses OpenAI-compatible image messages at `/chat/completions`. These formats follow [LM Studio native chat](https://lmstudio.ai/docs/developer/rest/chat) and [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+Compose passes these settings to the Python services. For an OpenAI-compatible
+deployment, set a base ending in `/v1` or Gemini's `/v1beta/openai`; the client
+appends `/chat/completions`. No URL is hardcoded in the application. Changing the
+endpoint does not authorize sending restricted footage to another provider. Jobs
+capture their model ID in the immutable processing snapshot, so changing
+`VLM_MODEL_ID` requires a new Process job rather than Retry of an old job.
 
 Limits are deployment defaults, separate from Ali's selection policy. Oversized images or selections fail explicitly. The adapter does not silently resize, sample or remove selected frames. The timeout budget spans retries and backoff, and each HTTP operation receives the remaining timeout. As with synchronous HTTP clients, socket timeouts do not provide hard process cancellation. Successful replies arriving after the deadline are rejected.
 
@@ -145,5 +169,12 @@ then failed on chunk 16/22: Qwen wrote "enters" while citing only a `ZONE_EXIT` 
 for the same track, and the correction retry repeated that citation. The captioner now
 attaches the single supplied matching `ENTRY`/`ZONE_ENTER` or `EXIT`/`ZONE_EXIT` event
 for a cited track before validation, and the correction message names the entry/exit
-remedy. Worker reload, live retest and the local gate remain pending at the user's
-request.
+remedy.
+
+On 21 December 2026 the deployment was switched to hosted `gemini-3.5-flash-lite`
+through Gemini's OpenAI-compatible endpoint, with `VLM_MAX_OUTPUT_TOKENS=2048` and the
+shared baseline moved to `recallcam-baseline/2` with a provider-managed VLM version.
+The VLM adapter now accepts the `/v1beta/openai` base and a mocked test covers it; the
+user handles live testing, so that test, live Gemini captions, worker recreation and
+the full local gate remain pending. Existing failed jobs pin Qwen and need a fresh
+Process job to use Gemini.
