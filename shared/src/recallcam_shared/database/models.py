@@ -337,6 +337,9 @@ class IndexingJob(VersionedRecord, TimestampedRecord, Base):
     source_sha256: Mapped[str] = mapped_column(String(64))
     current_stage: Mapped[str | None] = mapped_column(String(40))
     last_error: Mapped[str | None] = mapped_column(String(300))
+    queued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -380,11 +383,15 @@ class JobAttempt(VersionedRecord, TimestampedRecord, Base):
     __table_args__ = (
         UniqueConstraint("job_id", "attempt", name="uq_job_attempts_job_attempt"),
         CheckConstraint("attempt >= 1", name="attempt_positive"),
+        CheckConstraint(
+            "queue_wait_seconds IS NULL OR queue_wait_seconds >= 0", name="queue_wait_nonnegative"
+        ),
         CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="status_values"),
     )
     attempt_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     job_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("jobs.job_id", ondelete="CASCADE"))
     attempt: Mapped[int] = mapped_column(Integer)
+    queue_wait_seconds: Mapped[float | None] = mapped_column(Float)
     worker_id: Mapped[str] = mapped_column(String(120))
     claim_token: Mapped[UUID] = mapped_column(Uuid)
     status: Mapped[str] = mapped_column(String(24), default="running", server_default="running")

@@ -5,7 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { EmptyState, formatDate, LoadError, LoadingRows, Pagination } from "@/components/feedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useProcessingHistory } from "@/lib/processing-metrics";
+import { type JobProcessingTotals, useProcessingHistory } from "@/lib/processing-metrics";
 import { bytes } from "@/lib/system-health";
 
 const stageLabels: Record<string, string> = {
@@ -37,6 +37,79 @@ function seconds(value: number | null) {
     : `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} s`;
 }
 
+function ProcessingTotals({ totals }: { totals: JobProcessingTotals }) {
+  const stateLabels = {
+    complete: "Recorded totals",
+    in_progress: "Totals so far",
+    partial: "Partial totals · missing measurements",
+    unavailable: "No processing measurements",
+  };
+  return (
+    <details className="mt-4">
+      <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+        Whole-video totals · {totals.attempt_count}{" "}
+        {totals.attempt_count === 1 ? "attempt" : "attempts"}
+      </summary>
+      <p className="mt-3 text-xs leading-6 text-muted-foreground">
+        {stateLabels[totals.measurement_state]}. Includes every retry for this processing revision,
+        even on other history pages. A fresh Process request has separate totals.
+      </p>
+      <dl className="mt-3 grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
+        {[
+          ["Measured processing", seconds(totals.measured_processing_seconds)],
+          ["Measured worker CPU", seconds(totals.measured_worker_cpu_seconds)],
+          ["Maximum sampled RSS", bytes(totals.max_sampled_worker_rss_bytes)],
+          ["Total admitted queue waits", seconds(totals.queue_wait_seconds)],
+          ["Current queue wait", seconds(totals.pending_queue_wait_seconds)],
+          ["Request-to-outcome time", seconds(totals.turnaround_seconds)],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-semibold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs leading-6 text-muted-foreground">
+        Processing samples: {totals.measured_attempt_count}/{totals.attempt_count} attempts. Queue
+        waits: {totals.queue_wait_measured_attempts}/{totals.attempt_count} attempts.
+        {totals.queue_wait_measured_attempts < totals.attempt_count &&
+          " Queue total is partial or unavailable."}
+        {totals.measurement_state === "partial" &&
+          " Missing crash samples are excluded; measured time is a lower bound."}{" "}
+        Request-to-outcome time includes queueing, downtime and time before a manual retry; it is
+        not model processing time. RAM is a peak, not a sum.
+      </p>
+      {totals.stages.length > 0 && (
+        <div className="mt-3 overflow-x-auto rounded-lg border">
+          <table className="w-full min-w-[440px] text-left text-xs">
+            <caption className="sr-only">
+              Stage times across all attempts for this processing revision
+            </caption>
+            <thead className="bg-muted">
+              <tr>
+                {["Stage", "Measured elapsed", "Worker CPU"].map((label) => (
+                  <th key={label} className="px-3 py-3 font-medium">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {totals.stages.map((stage) => (
+                <tr key={stage.name} className="border-t">
+                  <th className="px-3 py-3 font-medium">{stageLabels[stage.name] ?? stage.name}</th>
+                  <td className="px-3 py-3 tabular-nums">{seconds(stage.elapsed_seconds)}</td>
+                  <td className="px-3 py-3 tabular-nums">{seconds(stage.worker_cpu_seconds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  );
+}
+
 export function ProcessingHistory() {
   const { data, error, checking, page, setPage, refresh } = useProcessingHistory();
   return (
@@ -57,8 +130,8 @@ export function ProcessingHistory() {
       </div>
       <p className="border-b px-6 py-4 text-xs leading-6 text-muted-foreground">
         Timings and RAM below are saved samples from the worker process. They exclude native model
-        servers and FFmpeg children. Retries appear separately; rates count newly committed units
-        within each stage.
+        servers and FFmpeg children. Expand whole-video totals to include retries; rates count newly
+        committed units within each stage. Queue waits include dispatch and configuration waits.
       </p>
       {error ? (
         <LoadError message={error} retry={refresh} />
@@ -97,7 +170,13 @@ export function ProcessingHistory() {
                   <Badge variant="outline">{states[item.measurement_state]}</Badge>
                 </div>
               </div>
-              <dl className="mt-4 grid gap-4 rounded-lg bg-muted/50 p-4 text-xs sm:grid-cols-3">
+              <dl className="mt-4 grid gap-4 rounded-lg bg-muted/50 p-4 text-xs sm:grid-cols-2 xl:grid-cols-4">
+                <div>
+                  <dt className="text-muted-foreground">Queue wait before this attempt</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">
+                    {seconds(item.queue_wait_seconds)}
+                  </dd>
+                </div>
                 <div>
                   <dt className="text-muted-foreground">Measured elapsed time</dt>
                   <dd className="mt-1 font-semibold tabular-nums">
@@ -125,6 +204,7 @@ export function ProcessingHistory() {
                   " The final sample is missing or the worker lost its claim; these values do not cover the full attempt."}
                 {item.finished_at && ` Attempt finished ${formatDate(item.finished_at)}.`}
               </p>
+              {item.job_totals && <ProcessingTotals totals={item.job_totals} />}
               {item.stages.length > 0 && (
                 <details className="mt-3">
                   <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">

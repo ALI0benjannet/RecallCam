@@ -40,6 +40,7 @@ class ProcessingMetrics:
         rss=worker_rss_bytes,
         sink=None,
         write_interval_seconds=5,
+        queue_wait_seconds=None,
     ):
         self.clock, self.cpu, self.rss = clock, cpu, rss
         self.start, self.cpu_start = clock(), cpu()
@@ -62,7 +63,7 @@ class ProcessingMetrics:
                 "visible_cpu_count": os.cpu_count(),
             },
             "status": "running",
-            "queue_wait_seconds": None,
+            "queue_wait_seconds": queue_wait_seconds,
         }
         observe(self.persist, True)
 

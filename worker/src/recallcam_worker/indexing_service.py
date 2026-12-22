@@ -74,6 +74,7 @@ def consume_once(
         claim.settings,
         sink=MetricStore(factory, claim),
         write_interval_seconds=metrics_interval_seconds,
+        queue_wait_seconds=claim.queue_wait_seconds,
     )
     state = "interrupted"
     try:

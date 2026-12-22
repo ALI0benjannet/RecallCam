@@ -1,7 +1,7 @@
 # P17 processing measurements
 
-Owner: Mohamed Elgheith. Attempt collection and durable history are implemented and
-verified with synthetic integration checks. Real benchmarks remain pending.
+Owner: Mohamed Elgheith. Attempt collection, durable history, queue waiting time and
+revision-scoped whole-video totals are implemented. Real benchmarks remain pending.
 
 ## Measurement foundation
 
@@ -24,9 +24,9 @@ batch persistence and completion/publication work.
 
 ## Limits and remaining work
 
-- Reports describe an attempt, not whole-video totals across retries. Queue waiting
-  time is currently null. Unit throughput measures accepted checkpoint progress,
-  not raw model speed; uncommitted work and cache effects need separate attribution.
+- Individual reports describe an attempt; the administrator history additionally aggregates
+  every attempt in the same job/revision. Unit throughput measures accepted checkpoint
+  progress, not raw model speed; uncommitted work and cache effects need separate attribution.
 - CPU and RSS cover the Python worker process and its other threads, excluding FFmpeg
   children and external VLM/LLM servers. RSS samples at start, accepted batches and end
   can miss short peaks. Missing Linux `/proc` counters remain unknown, not zero.
@@ -34,8 +34,8 @@ batch persistence and completion/publication work.
   container quotas. GPU time/memory, model-call latency, cost and accuracy are pending.
 - A crash can leave the last progress sample without a final report, or no report
   at all. The history API labels these incomplete/unavailable rather than successful.
-  Multi-attempt totals, queue-wait measurements and whole-video performance remain
-  future work; per-attempt records must not be summed across different unit types.
+  Partial retry totals preserve these gaps; per-attempt unit counters are not summed
+  across different unit types, and lease duration is never substituted for measured work.
 - P05 representative footage comes from Gheith Mahmoud; actual stage owners provide
   their measurements. Ali owns perception/count/attribute accuracy. Synthetic stage
   tests do not establish real processing speed or model quality.
@@ -94,10 +94,60 @@ physical deletion cascades video → job → attempt → measurement in PostgreS
 Opt-in recording retention follows the same path. Measurements have the recording's
 retention lifetime; there is no new independent background cleanup policy.
 
-The full stage registry and publisher remain disabled. Real measurements/evaluation
-still need P05 representative footage and actual stage executions, including P13/P14
-from Gheith Mahmoud before P15 publication. Synthetic integration checks validate
+The full stage registry and publisher are connected; a real processing/publication
+receipt is recorded in [team testing](Team_Testing.md). Representative benchmarks still
+need P05 footage and actual stage executions. Synthetic integration checks validate
 measurement behavior, not the specification's indexing-speed or model-accuracy targets.
+
+## Queue waiting and whole-video totals
+
+Migration `0016_processing_queue_wait` adds nullable `jobs.queued_at` and
+`job_attempts.queue_wait_seconds`. New jobs get a database-clock enqueue timestamp;
+manual retries and worker lease recovery reset it once when requeued. Re-dispatch,
+configuration resolution and repeated Retry requests for an already waiting/running job
+do not reset it. At admission the worker durably captures the database-clock difference
+on the attempt, and includes it in the existing version-1 measurement report. Thus queue
+wait includes outbox dispatch, unavailable configuration and worker admission delays.
+Time between failure and a later manual Retry is not queue time. Recovery starts its new
+queue interval when the expired attempt is recovered, not at the last heartbeat.
+
+Existing jobs/attempts remain null: the migration deliberately does not backfill a
+fictional timestamp or infer queue time from `updated_at`. Negative clock differences
+remain unknown. Canonical admission wait survives a missing best-effort metrics report.
+No frozen P01 schema, Redis payload, processing order or claim policy changes.
+
+The existing administrator history response adds `queue_wait_seconds` per attempt and
+`job_totals` for its job/revision. Totals include **all attempts**, even on other pages:
+
+- `measured_processing_seconds` and `measured_worker_cpu_seconds` sum the latest valid
+  snapshot once per attempt; stage times exclude stages marked already completed.
+- Maximum sampled worker RSS is a maximum across attempts, never a sum.
+- `queue_wait_seconds` sums known admission waits; `queue_wait_measured_attempts` states
+  coverage. A partial known sum is not presented as complete queue coverage.
+- `pending_queue_wait_seconds` measures the current wait of a requeued job separately;
+  it is not added again to the already admitted queue waits.
+- `turnaround_seconds` spans the original Process request to the job outcome, or to the
+  current response for an active job. It includes queueing, recovery downtime and delays
+  before a manual retry. It is distinct from measured worker processing time.
+- Measurement state is `complete`, `in_progress`, `partial` or `unavailable`. Complete
+  describes measurement coverage, not processing success: a failed job can have complete
+  timing. Crashes or lost final writes leave lower-bound partial totals even after a
+  subsequent successful retry. Missing reports never count as zero work.
+
+A fresh Process request/reprocessing revision has its own totals; we never combine
+incompatible revisions or count footage duration once per retry. We do not aggregate
+unit counters or rates across stages, infer GPU/server costs, or treat time as an
+accuracy measurement. Reads use one bounded-by-page-job-IDs query for related attempts,
+retain the existing database statement timeout and require no scheduled API task.
+
+System Health exposes these totals in **Processing history → Whole-video totals** under
+each attempt, alongside its individual queue wait. Shared disclosure, loading/error,
+pagination, top-right notification and polling behavior remain unchanged. Deleted
+recordings are excluded from both attempts and totals. There are **no new environment
+variables**; existing `PROCESSING_METRICS_INTERVAL_SECONDS` and dashboard refresh rules
+apply. After updating code, apply migration 0016 before restarting backend/worker; the
+normal Compose migration dependency handles this on deployment. No service restart or
+migration of the developer's application database is part of the local checks.
 
 ## Verification
 
@@ -116,3 +166,17 @@ changes were needed. There are no real-model or processing-performance claims.
 ### Durable-history verification
 
 On 20 December 2026, isolated headless Chrome checks rendered the actual System Health route at 1440×1000 and 390×844 using intercepted, clearly labelled API/authentication fixtures. Filled, empty, failed-load and refresh-recovery states, keyboard disclosure and page-width checks passed. The check exposed and fixed an existing health-grid minimum-width issue on mobile. No real accounts, database demo rows, footage or model requests were used. The Impeccable context launcher was unavailable because its engine cache could not be created; existing product/design context and the skill’s documented fallback guided review. The final full local gate passed on macOS ARM64/Linux containers: **1,109 passed, one skipped**, Ruff/Black, all 37 frozen schemas, migrations through 0013 without drift, offline worker runtime, service/storage checks, frontend typecheck/production build and disposable cleanup. Environment key parity and changed documentation links passed. These checks do not establish native-model throughput, real indexing or publication.
+
+### Queue/totals verification
+
+Implemented on `feat/p17-video-processing-totals` from main `5e7c818`. Focused cases
+cover queue admission, manual retry idempotency, lease recovery, historical unknowns,
+clock reversal, complete/partial timing, skipped stages, RSS peaks, pagination,
+separate revisions, malformed reports and existing authorization/deletion checks.
+`python scripts/check.py` passed: **1,392 Python tests passed, 3 skipped**, plus
+**10 frontend tests**, Ruff/Black, 37 frozen contracts, migrations through 0016 without
+schema drift, container/service/storage checks, frontend production build and disposable
+cleanup. Focused host checks passed 10 cases with 7 database-only cases skipped there;
+the full gate ran the PostgreSQL cases. Changed documentation links and Impeccable
+mechanical checks passed. Main remained at `5e7c818` before merge. No browser checks,
+real-provider requests, model downloads or developer-database changes were performed.
