@@ -13,7 +13,15 @@ import {
   PageHeading,
 } from "@/components/feedback";
 import { ConversationTurn } from "@/components/investigation/conversation-turn";
-import { EvidencePanel, type ClipSelection } from "@/components/investigation/evidence-panel";
+import {
+  AdditionalEvidence,
+  EvidencePanel,
+  type ClipSelection,
+} from "@/components/investigation/evidence-panel";
+import {
+  InvestigationConversation,
+  InvestigationWorkspace,
+} from "@/components/investigation/workspace";
 import { useReviews } from "@/components/investigation/review";
 import { errorMessage } from "@/lib/api-client";
 import { statusLabels, storedQuestion, type QuestionDetail } from "@/lib/investigation";
@@ -38,70 +46,88 @@ function StoredQuestion({ detail }: { detail: QuestionDetail }) {
     ["Result", statusLabels[detail.status]],
   ];
   return (
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(400px,480px)]">
-      <section aria-label="Question and answer" className="panel min-w-0 divide-y">
-        <ConversationTurn
-          turn={{
-            id,
-            question: detail.question,
-            step: null,
-            outcome: detail.outcome ?? {
-              type: "error",
-              message: "This question has no saved result. It may still be running.",
-            },
-          }}
-          active
-          selectedClip={selection?.clipId ?? null}
+    <InvestigationWorkspace
+      additional={
+        <AdditionalEvidence
+          turnId={id}
+          answer={result?.answer ?? null}
+          recordings={result?.recordings ?? {}}
+          selection={selection}
+          stored
           onClip={selectClip}
-          review={review}
-          evidenceRemoved={detail.evidence_removed}
         />
-        <dl className="grid gap-x-6 gap-y-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
-          {facts.map(([label, value]) => (
-            <div key={label} className="min-w-0">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd dir="auto" className="mt-1 text-[13px] font-medium [overflow-wrap:anywhere]">
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {!!detail.tool_calls?.length && (
-          <details className="px-5 py-5 sm:px-6">
-            <summary className="cursor-pointer text-xs font-semibold text-primary">
-              Search steps ({detail.tool_calls.length})
-            </summary>
-            <ol className="mt-4 space-y-4">
-              {detail.tool_calls.map((call, index) => (
-                <li key={index} className="text-xs">
-                  <p className="font-semibold">
-                    {call.name.replaceAll("_", " ")}
-                    <span className="ml-2 font-normal text-muted-foreground">
-                      {call.outcome.replaceAll("_", " ")}
-                      {call.count !== null && `, count ${call.count}`}
-                      {call.evidence_ids.length > 0 && `, clips ${call.evidence_ids.join(", ")}`}
-                    </span>
-                  </p>
-                  <code className="mt-1 block text-[11px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-                    {call.arguments}
-                  </code>
-                </li>
-              ))}
-            </ol>
-          </details>
-        )}
-      </section>
+      }
+    >
+      <InvestigationConversation label="Question and answer">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5 sm:px-6">
+          <h2 className="text-xs font-semibold">Saved conversation</h2>
+          <span className="text-xs text-muted-foreground">{statusLabels[detail.status]}</span>
+        </div>
+        <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
+          <ConversationTurn
+            turn={{
+              id,
+              question: detail.question,
+              step: null,
+              outcome: detail.outcome ?? {
+                type: "error",
+                message: "This question has no saved result. It may still be running.",
+              },
+            }}
+            active
+            selectedClip={selection?.clipId ?? null}
+            onClip={selectClip}
+            review={review}
+            evidenceRemoved={detail.evidence_removed}
+          />
+          <dl className="grid gap-x-6 gap-y-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
+            {facts.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd dir="auto" className="mt-1 text-[13px] font-medium [overflow-wrap:anywhere]">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {!!detail.tool_calls?.length && (
+            <details className="px-5 py-5 sm:px-6">
+              <summary className="cursor-pointer text-xs font-semibold text-primary">
+                Search steps ({detail.tool_calls.length})
+              </summary>
+              <ol className="mt-4 space-y-4">
+                {detail.tool_calls.map((call, index) => (
+                  <li key={index} className="text-xs">
+                    <p className="font-semibold">
+                      {call.name.replaceAll("_", " ")}
+                      <span className="ml-2 font-normal text-muted-foreground">
+                        {call.outcome.replaceAll("_", " ")}
+                        {call.count !== null && `, count ${call.count}`}
+                        {call.evidence_ids.length > 0 && `, clips ${call.evidence_ids.join(", ")}`}
+                      </span>
+                    </p>
+                    <code className="mt-1 block text-[11px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                      {call.arguments}
+                    </code>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
+      </InvestigationConversation>
       <EvidencePanel
         turnId={id}
         answer={result?.answer ?? null}
         recordings={result?.recordings ?? {}}
         selection={selection}
         sample={false}
+        separateAdditional
         stored
         review={review}
         onClip={selectClip}
       />
-    </div>
+    </InvestigationWorkspace>
   );
 }
 

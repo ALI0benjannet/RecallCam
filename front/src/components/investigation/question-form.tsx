@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ContextIssue, questionContext, type SearchContext } from "@/lib/investigation-context";
 import type { Limits } from "@/lib/investigation";
@@ -16,6 +18,7 @@ export function QuestionForm({
   busy,
   question,
   onQuestion,
+  onPurpose,
   onAsk,
   onStop,
   onContextIssue,
@@ -26,11 +29,15 @@ export function QuestionForm({
   busy: boolean;
   question: string;
   onQuestion: (value: string) => void;
+  onPurpose: (value: string) => void;
   onAsk: (question: string, purpose: string, limits: Limits) => void;
   onStop: () => void;
   onContextIssue: (field: string, message: string) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const reason = useRef<HTMLInputElement>(null);
+  const [purposeError, setPurposeError] = useState("");
+  const invalidPurpose = !!purposeError && context.purpose.trim().length < 3;
   function submit(event: FormEvent) {
     event.preventDefault();
     if (disabled || busy || !question.trim()) return;
@@ -39,11 +46,21 @@ export function QuestionForm({
       onAsk(question.trim(), purpose, limits);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Check your search context.");
-      if (error instanceof ContextIssue) onContextIssue(error.field, error.message);
+      if (error instanceof ContextIssue) {
+        if (error.field === "investigation-purpose") {
+          setPurposeError(error.message);
+          reason.current?.focus();
+        } else onContextIssue(error.field, error.message);
+      }
     }
   }
   return (
-    <form ref={form} onSubmit={submit} className="shrink-0 bg-card px-4 pb-4 pt-3 sm:px-6 sm:pb-5">
+    <form
+      ref={form}
+      noValidate
+      onSubmit={submit}
+      className="shrink-0 bg-card px-4 pb-4 pt-3 sm:px-6 sm:pb-5"
+    >
       <div className="rounded-2xl border bg-background/60 p-2 transition-colors focus-within:border-primary">
         <Textarea
           aria-label="Your question"
@@ -62,6 +79,42 @@ export function QuestionForm({
             }
           }}
         />
+        <div className="mx-3 mb-3 grid items-center gap-x-3 gap-y-2 border-t pt-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <Label htmlFor="investigation-purpose" className="text-xs">
+            Reason for this search{" "}
+            <span className="font-normal text-muted-foreground">· required</span>
+          </Label>
+          <Input
+            ref={reason}
+            id="investigation-purpose"
+            dir="auto"
+            required
+            minLength={3}
+            maxLength={300}
+            value={context.purpose}
+            disabled={disabled || busy}
+            placeholder="For example, a missing backpack reported at reception"
+            className="h-10 text-base sm:h-9 sm:text-sm"
+            aria-invalid={invalidPurpose}
+            aria-describedby={
+              invalidPurpose
+                ? "investigation-purpose-help investigation-purpose-error"
+                : "investigation-purpose-help"
+            }
+            onChange={(event) => {
+              onPurpose(event.target.value);
+              setPurposeError("");
+            }}
+          />
+          <p id="investigation-purpose-help" className="sr-only">
+            Saved with your question for review. Kept for your next message.
+          </p>
+          {invalidPurpose && (
+            <p role="alert" id="investigation-purpose-error" className="field-error sm:col-span-2">
+              {purposeError}
+            </p>
+          )}
+        </div>
         <div className="flex items-center justify-between gap-3 px-2 pb-1">
           <p className="text-[11px] leading-5 text-muted-foreground">
             Enter to send <span aria-hidden>·</span> Shift + Enter for a new line

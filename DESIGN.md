@@ -97,7 +97,7 @@ The overview combines a sage orientation banner, a real active-camera preview, p
 
 Login uses a forest identity panel and a focused white credential panel. The diagram is conceptual timeline geometry. On small screens, retain compact branding and prioritize the sign-in form. No public signup, fake password recovery or unimplemented OAuth buttons.
 
-Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation pairs the existing wide conversation with a right-hand player/cited-evidence panel. Search context opens in a modal; additional matches form a full-width grid below both columns, with full captions and explicitly labelled recording previews. A collapsed full-width timeline provides per-camera navigation. It says when questions are unavailable; its sample is always labelled **Sample data** and uses a test pattern, never footage. Cited timeline markers are numbered and solid, additional markers are dashed with a play icon, and selected clips share the existing green/sage treatment in text, cards and timeline. Administrators can select Process and [track their requests](docs/Indexing_Queue.md). Show waiting position separately from measured stage progress. Reuse the existing status pills and top-right notifications. The upload progress percentage measures bytes sent, not completed storage or indexing.
+Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation pairs the existing wide conversation with a right-hand player/cited-evidence panel. Camera/period search context opens in a modal; the required search reason stays below the question in the composer; additional matches form a full-width grid below both columns, with full captions and explicitly labelled recording previews. A collapsed full-width timeline provides per-camera navigation. It says when questions are unavailable; its sample is always labelled **Sample data** and uses a test pattern, never footage. Cited timeline markers are numbered and solid, additional markers are dashed with a play icon, and selected clips share the existing green/sage treatment in text, cards and timeline. Administrators can select Process and [track their requests](docs/Indexing_Queue.md). Show waiting position separately from measured stage progress. Reuse the existing status pills and top-right notifications. The upload progress percentage measures bytes sent, not completed storage or indexing.
 
 ## Elevation & Depth
 
@@ -187,9 +187,10 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 ## Investigation conversation layout
 
 Follow [R12 interface refinement](docs/Investigation_Interface.md): a wider conversation
-with a question-only composer, modal search context, a right-hand player/cited-evidence
+with a question composer containing the visible required reason, a camera/period modal, a right-hand player/cited-evidence
 viewer and full-width additional-match cards below. Additional cards use one/two/three/four
 columns at base/sm/xl/2xl, wrapping descriptions and explicit recording-preview labels.
+Live and saved questions reuse the same workspace geometry and split evidence/grid.
 Keep the existing conversation width, collapsible timeline and public Activity log per response. Reuse forest/sage tokens, existing controls
 and top-right notifications. Keep readable prose, RTL/citations and independent-message
 semantics. Never display private model reasoning as activity. This refinement awaits the

@@ -21,7 +21,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { contextTimezone, type SearchContext } from "@/lib/investigation-context";
 import type { Camera } from "@/lib/types";
 
@@ -159,30 +158,6 @@ export function SearchContextDialog({
               </button>
             )}
           </fieldset>
-          <div className="form-field mt-5">
-            <Label htmlFor="investigation-purpose" className="text-xs">
-              Reason for this search <span className="text-muted-foreground">· required</span>
-            </Label>
-            <Textarea
-              id="investigation-purpose"
-              dir="auto"
-              value={value.purpose}
-              maxLength={300}
-              disabled={disabled}
-              placeholder="For example, a missing backpack reported at reception"
-              className="min-h-24 resize-y text-base leading-6 sm:text-sm"
-              aria-invalid={issue?.field === "investigation-purpose"}
-              aria-describedby={
-                issue?.field === "investigation-purpose"
-                  ? "investigation-purpose-help context-issue"
-                  : "investigation-purpose-help"
-              }
-              onChange={(event) => onChange({ ...value, purpose: event.target.value })}
-            />
-            <p id="investigation-purpose-help" className="field-help">
-              Recorded with each question for review. Kept for your next message.
-            </p>
-          </div>
         </div>
         <DialogFooter>
           <DialogClose asChild>

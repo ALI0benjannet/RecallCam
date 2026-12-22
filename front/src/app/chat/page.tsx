@@ -5,6 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, FlaskConical, MessageSquareText, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { LoadError, LoadingRows, notifyError } from "@/components/feedback";
+import {
+  InvestigationConversation,
+  InvestigationWorkspace,
+} from "@/components/investigation/workspace";
 import { ConversationTurn } from "@/components/investigation/conversation-turn";
 import {
   AdditionalEvidence,
@@ -272,9 +276,6 @@ export default function InvestigatePage() {
         {!sample && contextTimezone(cameras, context.camera) && (
           <span>{contextTimezone(cameras, context.camera)}</span>
         )}
-        {!sample && !context.purpose.trim() && (
-          <span className="text-muted-foreground">Add a search reason in Search context</span>
-        )}
       </div>
       {sample && (
         <div
@@ -291,11 +292,18 @@ export default function InvestigatePage() {
           </Button>
         </div>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
-        <section
-          aria-label="Conversation"
-          className="panel relative flex h-[calc(100dvh-12rem)] min-h-[34rem] min-w-0 flex-col overflow-hidden"
-        >
+      <InvestigationWorkspace
+        additional={
+          <AdditionalEvidence
+            turnId={activeTurn}
+            answer={result?.answer ?? null}
+            recordings={result?.recordings ?? {}}
+            selection={selection}
+            onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+          />
+        }
+      >
+        <InvestigationConversation label="Conversation">
           <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5 sm:px-6">
             <span className="text-xs font-semibold">Conversation</span>
             <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -418,12 +426,13 @@ export default function InvestigatePage() {
               busy={busy}
               question={question}
               onQuestion={setQuestion}
+              onPurpose={(purpose) => setContext((value) => ({ ...value, purpose }))}
               onAsk={(text, purpose, limits) => void send(text, purpose, limits)}
               onStop={() => running.current?.abort()}
               onContextIssue={focusContext}
             />
           </div>
-        </section>
+        </InvestigationConversation>
         <div className="min-w-0">
           <EvidencePanel
             turnId={activeTurn}
@@ -436,14 +445,7 @@ export default function InvestigatePage() {
             onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
           />
         </div>
-      </div>
-      <AdditionalEvidence
-        turnId={activeTurn}
-        answer={result?.answer ?? null}
-        recordings={result?.recordings ?? {}}
-        selection={selection}
-        onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
-      />
+      </InvestigationWorkspace>
     </>
   );
 }

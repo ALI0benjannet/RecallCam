@@ -13,8 +13,8 @@ public answer/stream schemas, permissions and model responsibilities are unchang
   page alongside the conversation.
 - Search context is a shared Radix/shadcn modal, opened from the page header. Opening
   it never changes grid dimensions. Camera/period remain summarized above the chat.
-  Done, Escape, the close button and outside dismissal keep the current in-memory
-  values. Controls remain frozen during response generation; this is not a Save API.
+  The modal contains camera and optional period only. Done, Escape, the close button
+  and outside dismissal keep the current in-memory values. Controls remain frozen during response generation; this is not a Save API.
 - Additional matches use the full page width **below both columns**: one column on
   phones, two at sm, three at xl, four at 2xl. Cards show recording previews, camera,
   date/time/timezone and full wrapping captions. Recording previews are explicitly
@@ -33,16 +33,23 @@ public answer/stream schemas, permissions and model responsibilities are unchang
   navigation without dominating the narrow evidence column. A legend explains cited,
   additional and selected markers; uncited markers display a play icon instead of an
   empty box, with camera/date/time/timezone in their hover title.
-- History continues to use the shared combined evidence view; only chat opts into the
-  split viewer/grid. Shared marker accessibility and card selection styling also apply
-  to history. Permissions, private playback, export and feedback endpoints are unchanged.
-- The message composer contains only the question, Send and Stop. Enter sends,
-  Shift+Enter inserts a line, and IME composition never triggers submission.
+- Live and saved questions use the same `InvestigationWorkspace` and
+  `InvestigationConversation`: matching conversation/evidence widths, bounded scrolling
+  and full-width additional-match grids. History retains its read-only saved question,
+  reason, metadata and authorized search steps. It does not ask the model again or
+  expose a new-question composer. Deleted-recording guards remain enabled in both
+  evidence sections. Permissions, playback, export and feedback endpoints are unchanged.
+- The composer shows the question and, immediately below it, the required search
+  reason in a compact labelled row. Send/Stop, Enter, Shift+Enter and IME handling
+  retain their existing behavior. The 3–300-character reason is visible without
+  opening the context modal and remains frozen while a response is running.
 - The reason remains required and is attached to every backend question. Values persist
   in this page's memory for subsequent questions. They are not browser-persisted or
   server conversation memory. Controls are frozen while a response is in progress.
-- A validation error opens the modal, shows an inline alert, marks the affected control
-  invalid and focuses it after dialog mount, alongside the existing top-right toast. Period conversion retains DST ambiguity handling and
+- A missing/short reason displays an inline error and focuses the visible reason
+  input, alongside the top-right toast; it does not open the modal. Camera/period
+  errors open the modal, mark and focus the affected control after mount, and show
+  its inline alert. Backend reason validation and per-question audit are unchanged. Period conversion retains DST ambiguity handling and
   requires one camera timezone. Switching to a different timezone clears the dates.
 - Each turn snapshots its context in memory. Editing/retrying a question restores its
   prior controls. An account change cancels the old stream and clears conversation/context.
@@ -105,3 +112,18 @@ contracts, migrations/schema drift, container/service/storage checks, frontend
 production build and disposable cleanup passed. Documentation links and Impeccable
 layout detection passed. Main remained at `3af3973` before merge. No graphical/browser
 checks or real provider calls are performed; rendered review remains with the user.
+
+## Visible reason and matching saved-question layout
+
+Follow-up on `feat/r12-composer-reason-history`, based on main `39f45fd`:
+Mohamed Elgheith requested that the required reason stay below the question, outside
+the camera/period modal, and that saved-question evidence use the same split layout.
+Both routes now reuse the workspace geometry and evidence/grid components. Existing
+history authorization, deletion behavior and feedback/export API calls are preserved.
+No environment, migration, model or backend contract change is needed. TypeScript and
+all 10 timestamp tests passed. The full `python scripts/check.py` gate passed:
+1,392 Python tests passed, 3 skipped, 10 frontend tests, lint/format, frozen
+contracts, migrations/schema drift, container/service/storage checks, production
+build and disposable cleanup. Changed documentation links and Impeccable layout
+detection passed. Main remained at `39f45fd` before merge. User visual review remains
+pending; no graphical browser, real provider or developer-database checks were run.
