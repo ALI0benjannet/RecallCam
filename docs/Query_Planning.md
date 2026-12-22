@@ -1,14 +1,14 @@
 # R02 query planning (draft)
 
-Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backend/query/planner/). Prompt: [`query_planner.v0.2`](../configs/prompts/query_planner.v0.2.md) (v0.1 kept for comparison). Output contracts: [R01 draft 0.1](Query_Contracts.md).
+Owner: Boutheina (R02). Code: [`query/planner/`](../backend/src/recallcam_backend/query/planner/). Prompt: [`query_planner.v0.3`](../configs/prompts/query_planner.v0.3.md) (v0.1 and v0.2 kept for comparison). Output contracts: [R01 draft 0.1](Query_Contracts.md).
 
 ## Flow
 
 1. Detect the question language (Arabic script → `ar`; French accented letters or a French marker word → `fr`; otherwise `en`). R16 measures it on the [seed set](Retrieval_Evaluation.md#findings-and-fixes-17-december-2026).
 2. **Sensitive-attribute filter** (P1/P2) on the question. A match returns `QueryRejection(SENSITIVE_ATTRIBUTE)` without calling the LLM.
-3. No authorized camera → `NO_AUTHORIZED_SCOPE`.
+3. The planner no longer rejects a caller with no authorized camera: since 21 December 2026 (Mohamed Elgheith, "Wire normal Investigate flow") R04 `build_scope` returns `NO_AUTHORIZED_SCOPE` before retrieval. With no camera list, time is resolved in the default time zone.
 4. The injected LLM returns a `PlanDraft` constrained by its JSON schema. It copies time words but never computes dates.
-5. Deterministic checks: camera IDs must belong to the authorized list (`UNKNOWN_CAMERA`), and the time expression is resolved against the camera's IANA time zone, or the default zone when cameras differ (`UNRESOLVED_TIME`, retryable).
+5. Deterministic checks: camera IDs must belong to the authorized list (`UNKNOWN_CAMERA`); a list naming every authorized camera becomes an empty list (same scope), except for Q5 where the cameras say where to follow from and to; when the model gives no time but the question says "today" ("aujourd'hui", "اليوم"), the whole question is resolved, or only the word "today" when it also names yesterday or the day before; and the time expression is resolved against the camera's IANA time zone, or the default zone when cameras differ (`UNRESOLVED_TIME`, retryable).
 6. `QueryPlan` validation. Invalid JSON or an inconsistent plan is retried with the error as feedback (`max_attempts`, default 2), then `INVALID_PLAN` asks the user to rephrase.
 7. The filter runs again on the LLM's `search_text` and `actions`.
 
@@ -41,5 +41,6 @@ Rule-based lists for ethnicity/skin colour, religion (including religious clothi
 - The HTTP LLM adapter belongs to R08 (Ons). The planner accepts any client with `complete_json(system, user, json_schema)`. `LLM_MODEL_ID` is not configured in the shared environment, so no live planning has run.
 - 18 December 2026 · Extended time expressions and follow-up questions; `tests/test_query_planner.py` passed (116 tests) with a scripted fake LLM; full suite 748 passed, 53 skipped outside Docker.
 - 20 December 2026 · Arabic afternoon without the article ("بعد ظهر أمس") resolves to 12–18 instead of the whole day; found while annotating the 150 R16 planner cases.
+- 22 December 2026 · Prompt v0.3 after reading the planner's output on the 19 failures of the first measurement: event types are defined one by one (stay or wait → `DWELL`, loiter or prowl → `LOITERING`, enter a camera's area → `ENTRY`, `ZONE_ENTER` only for a named zone) and "all cameras" means an empty list. The filter now also blocks "qui est l'…". See [the second run](Retrieval_Evaluation.md#planner-measurement-20-december-2026).
 - Not yet covered: months and other long periods, named camera matching beyond the LLM, follow-up cases in the R16 planner evaluation.
 - 17 December 2026 · `tests/test_query_planner.py` passed (62 tests) with a scripted fake LLM, outside Docker. Ruff and Black passed for the planner files. Planner field accuracy (≥ 90 % on 150 questions) is not measured.

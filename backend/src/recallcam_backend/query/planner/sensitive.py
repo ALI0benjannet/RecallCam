@@ -185,7 +185,7 @@ _TERMS: dict[SensitiveCategory, tuple[str, ...]] = {
         rf"\bidentif\w*\s+(?:the\s+|this\s+|that\s+|cette\s+|ce\s+|la\s+|le\s+|les\s+)?"
         rf"(?:{PERSON}|him|her|them)\b",
         r"\bidentit\w*",
-        r"\b(?:who\s+is|whose\s+name|name\s+of|qui\s+est\s+(?:cette|ce|la|le)|nom\s+de)\b",
+        r"\b(?:who\s+is|whose\s+name|name\s+of|qui\s+est\s+(?:cette|ce|la|le|l)|nom\s+de)\b",
         r"\b(?:his|her|their|owner\s*s?|driver\s*s?|person\s*s?)\s+(?:full\s+|real\s+|first\s+|last\s+)?name\b",
         r"\b(?:phone\s+number|home\s+address|numero\s+de\s+telephone|adresse\s+personnelle)\b",
         # Tunisian "who is …" ("شكون الراجل", "chkoun hiya").
