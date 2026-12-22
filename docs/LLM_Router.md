@@ -115,7 +115,7 @@ error body. Job snapshots are unchanged and hold no router setting.
     (`GenerateRequestsPerMinutePerProjectPerModel-FreeTier`) and `RetryInfo` (`59s`).
     `failure_of_status` read it as a per-minute `rate_limit` with a 59 s cooldown and
     `RATE_LIMITED`, as the mocked tests expected.
-- Not verified: a daily-quota 429 from Gemini, summaries in JSON mode, and an agent run on
+- Not verified: a daily-quota 429 from Gemini, and an agent run on
   a real published index with live tools.
 - Historical limitation: the former readiness check only inspected `LLM_BASE_URL`. The new [manual model-health feature](Manual_Model_Health.md) is router-aware and event-driven; its verification remains pending.
 
