@@ -96,9 +96,29 @@ error body. Job snapshots are unchanged and hold no router setting.
   the first event arrived after 5.4-5.8 s and the stream returned one `query_events` call
   with valid arguments. A first try with `gemini-2.5-flash` returned HTTP 404 (the model is no
   longer listed for this key) and the router reported it as a sanitized error.
-- Not verified: Gemini's real 429 bodies on that endpoint (the parser also accepts a
-  list-wrapped body), `response_format` for the planner and summaries, and a full agent run
-  with tool results and checked text.
+- 22 December 2026 · live checks on Gemini (`gemini-3.5-flash-lite`, free tier, router off,
+  one key), invented questions and the repository's test fixture only, no footage:
+  - **Planner, `response_format`:** three questions (French, English, Arabic) each gave a
+    valid `QueryPlan` from the JSON schema: right language, camera, aggregation (count for
+    the "how many" question) and time range (3.7-18.5 s).
+  - **Full agent run:** the agent called `search_chunks` once, read the result and answered
+    in French with one citation: `ANSWERED`, "Une personne avec un sac à dos rouge est
+    entrée à 10:00 [c1]." (42.5 s). Its first draft named the camera by its identifier; the
+    check refused it and the corrected answer was clean.
+  - **Finding:** when the question already carried clip `c1` without a caption and the tool
+    returned the same `c1` with a matching caption, the model replied `NOT_FOUND` (3 of 3
+    runs). Without the uncaptioned copy it answered. A clip met first without a caption can
+    therefore hide its later caption from this model; to check on real indexes. Addressed
+    the same day in R11 by one reread before abstaining (2 of 3 runs then answered; an
+    unrelated caption still gave `NOT_FOUND`): see [Grounded answers](Grounded_Answers.md).
+  - **Real 429:** a burst of 20 tiny requests gave 15 × 200, 1 × 503 and 4 × 429. The free
+    tier allows 15 requests per minute per project and model. The 429 body is wrapped in a
+    list, has no `Retry-After` header, and carries `QuotaFailure`
+    (`GenerateRequestsPerMinutePerProjectPerModel-FreeTier`) and `RetryInfo` (`59s`).
+    `failure_of_status` read it as a per-minute `rate_limit` with a 59 s cooldown and
+    `RATE_LIMITED`, as the mocked tests expected.
+- Not verified: a daily-quota 429 from Gemini, summaries in JSON mode, and an agent run on
+  a real published index with live tools.
 - Historical limitation: the former readiness check only inspected `LLM_BASE_URL`. The new [manual model-health feature](Manual_Model_Health.md) is router-aware and event-driven; its verification remains pending.
 
 ## Deployment review — 21 December 2026

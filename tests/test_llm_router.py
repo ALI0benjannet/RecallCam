@@ -665,44 +665,45 @@ def collect(model):
 
 
 def test_a_slow_call_ends_at_the_router_budget():
-    slow = Slow(delay=0.5)
+    slow = Slow(delay=3)
     model = timed({"route-1": slow}, [route(1, "a")], budget=0.02)
     started = time.monotonic()
     with pytest.raises(LLMError) as error:
         asyncio.run(model.get_response())
     assert error.value.code == LLMErrorCode.TIMEOUT
-    assert time.monotonic() - started < 0.3 and slow.calls == 1
+    assert time.monotonic() - started < 1.5 and slow.calls == 1
 
 
 def test_a_slow_stream_ends_at_the_router_budget_and_is_closed():
     for first in (0, 2):  # before any event, and after some were sent
-        slow = Slow(delay=0.5, first=first)
+        slow = Slow(delay=3, first=first)
         model = timed({"route-1": slow}, [route(1, "a")], budget=0.05)
         started = time.monotonic()
         with pytest.raises(LLMError) as error:
             collect(model)
         assert error.value.code == LLMErrorCode.TIMEOUT
-        assert time.monotonic() - started < 0.3
+        assert time.monotonic() - started < 1.5  # an unbounded call takes 3 s
         assert slow.closed  # the provider stream is not left open
 
 
 def test_the_budget_covers_every_attempt_and_wait():
-    # Route 1 is rate-limited after 30 ms; route 2 gets only what is left of 60 ms.
+    # Route 1 is rate-limited after 50 ms; route 2 gets only what is left of 300 ms.
+    # Margins are wide: Windows timers are only about 15 ms precise.
     class LimitedLater(Slow):
         async def stream_response(self, *args, **kwargs):
             self.calls += 1
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.05)
             raise sdk_error(429, rate_limit())
             yield  # an async generator
 
-    first, second = LimitedLater(0), Slow(delay=0.5)
-    model = timed({"route-1": first, "route-2": second}, [route(1, "a"), route(2, "b")], 0.06)
+    first, second = LimitedLater(0), Slow(delay=5)
+    model = timed({"route-1": first, "route-2": second}, [route(1, "a"), route(2, "b")], 0.3)
     started = time.monotonic()
     with pytest.raises(LLMError) as error:
         collect(model)
     assert error.value.code == LLMErrorCode.TIMEOUT
     assert (first.calls, second.calls) == (1, 1) and second.closed
-    assert time.monotonic() - started < 0.3
+    assert time.monotonic() - started < 1.5  # far below the 5 s the second route wants
 
 
 def test_a_stream_within_budget_is_unchanged():

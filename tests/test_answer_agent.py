@@ -266,3 +266,40 @@ def test_contract_rejects_inconsistent_answers(change):
     valid = ask(FakeLLM("Entrée [c1]."), ranked=RANKED).model_dump(mode="json")
     with pytest.raises(ValidationError):
         Answer.model_validate(valid | change)
+
+
+DESCRIBED = CLIP.model_copy(update={"caption": "A person with a red backpack walks in."})
+
+
+def test_abstaining_after_a_described_clip_is_asked_to_reread_it_once():
+    # The question lists c1 without a caption; the tool returns it with one (Gemini case).
+    llm = FakeLLM([search()], "NOT_FOUND", "Une personne avec un sac à dos rouge est entrée [c1].")
+    answer = ask(llm, [FixtureSearch(ToolResult(evidence=(DESCRIBED,)))], ranked=RANKED)
+    assert answer.status == AnswerStatus.ANSWERED
+    reminder = llm.seen[2][0][-1].content
+    assert "c1" in reminder and "NOT_FOUND" in reminder
+
+
+def test_abstaining_again_after_the_reminder_is_accepted():
+    llm = FakeLLM([search()], "NOT_FOUND")
+    answer = ask(llm, [FixtureSearch(ToolResult(evidence=(DESCRIBED,)))], ranked=RANKED)
+    assert answer.status == AnswerStatus.NOT_FOUND and answer.failure is None
+    assert len(llm.seen) == 3  # one reminder only
+
+
+@pytest.mark.parametrize(
+    "clip", [CLIP, DESCRIBED.model_copy(update={"verified": False})], ids=["no caption", "refuted"]
+)
+def test_no_reminder_without_a_usable_description(clip):
+    llm = FakeLLM([search()], "NOT_FOUND")
+    answer = ask(llm, [FixtureSearch(ToolResult(evidence=(clip,)))])
+    assert answer.status == AnswerStatus.NOT_FOUND
+    assert len(llm.seen) == 2  # abstained at once
+
+
+def test_the_reminder_keeps_the_correction_for_the_answer():
+    llm = FakeLLM(
+        [search()], "NOT_FOUND", "Une personne est entrée.", "Une personne est entrée [c1]."
+    )
+    answer = ask(llm, [FixtureSearch(ToolResult(evidence=(DESCRIBED,)))])
+    assert answer.status == AnswerStatus.ANSWERED  # the missing citation was still corrected
