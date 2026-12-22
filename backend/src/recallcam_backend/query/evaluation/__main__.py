@@ -2,14 +2,17 @@
 
     python -m recallcam_backend.query.evaluation sensitive [--cases FILE]
     python -m recallcam_backend.query.evaluation planner [--cases FILE]
+    python -m recallcam_backend.query.evaluation search "question" [...] [--email E] [--now T]
 
 `planner` calls the configured LLM (LLM_MODEL_ID, LLM_BASE_URL) through the R08
-HTTP client. Retrieval evaluation needs real indexes and is run from code.
+HTTP client. `search` shows what R02-R05 do with each question on the local
+published index (see search_diagnostic.py). Recall@k needs R15 labels.
 """
 
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from recallcam_backend.query.evaluation.planner_eval import evaluate_planner, load_cases
@@ -27,9 +30,21 @@ DEFAULTS = {
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m recallcam_backend.query.evaluation")
-    parser.add_argument("kind", choices=sorted(DEFAULTS))
+    parser.add_argument("kind", choices=sorted([*DEFAULTS, "search"]))
+    parser.add_argument("questions", nargs="*", help="search: questions to diagnose")
     parser.add_argument("--cases", type=Path)
+    parser.add_argument("--email", help="search: account whose access is used (default: an admin)")
+    parser.add_argument(
+        "--now", type=datetime.fromisoformat, help="search: reference time, ISO with offset"
+    )
     args = parser.parse_args(argv)
+    if args.kind == "search":
+        if not args.questions:
+            parser.error("search needs at least one question")
+        reports = _search(args.questions, args.email, args.now)
+        json.dump(reports, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
     path = args.cases or DEFAULTS[args.kind]
 
     if args.kind == "sensitive":
@@ -58,6 +73,60 @@ def main(argv: list[str] | None = None) -> int:
     json.dump({"cases_file": str(path), **report}, sys.stdout, indent=2, ensure_ascii=False)
     print()
     return 0
+
+
+def _search(questions: list[str], email: str | None, now: datetime | None) -> list[dict]:
+    from contextlib import ExitStack
+
+    from sqlalchemy import select
+
+    from recallcam_backend.query.authorization import Caller
+    from recallcam_backend.query.catalogue import PostgresCatalogue
+    from recallcam_backend.query.evaluation.search_diagnostic import SearchDiagnostic
+    from recallcam_backend.query.planner import CameraInfo, QueryPlanner
+    from recallcam_backend.query.ranking import Ranker
+    from recallcam_backend.query.runtime import configured_search
+    from recallcam_shared.contracts.access import Role
+    from recallcam_shared.database.connection import (
+        create_database_engine,
+        create_session_factory,
+    )
+    from recallcam_shared.database.models import Camera, User
+    from recallcam_shared.inference.llm import HttpLLMClient
+    from recallcam_shared.settings import Settings
+
+    settings = Settings()
+    factory = create_session_factory(create_database_engine(settings))
+    with factory() as session:
+        query = select(User).where(User.is_active)
+        query = (
+            query.where(User.email == email.lower())
+            if email
+            else query.where(User.role == Role.ADMINISTRATOR.value).order_by(User.created_at)
+        )
+        user = session.scalars(query).first()
+        if user is None:
+            raise SystemExit("No matching active account; pass --email.")
+        caller = Caller(user.user_id, Role(user.role))
+
+    def cameras():
+        with factory() as session:
+            return {
+                c.camera_id: CameraInfo(c.name, c.timezone) for c in session.scalars(select(Camera))
+            }
+
+    with ExitStack() as resources:
+        llm = resources.enter_context(HttpLLMClient(settings))
+        search = configured_search(resources, factory, settings)
+        diagnostic = SearchDiagnostic(
+            planner=QueryPlanner(llm),
+            search=search,
+            ranker=Ranker(search),
+            cameras=cameras,
+            catalogue=PostgresCatalogue(factory),
+            default_timezone=settings.query_timezone,
+        )
+        return [diagnostic.run(q, caller, now) for q in questions]
 
 
 if __name__ == "__main__":
