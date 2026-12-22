@@ -84,3 +84,16 @@ def test_search_needs_a_question(capsys):
     with pytest.raises(SystemExit):
         main(["search"])
     assert "at least one question" in capsys.readouterr().err
+
+
+def test_a_failing_retriever_shows_its_error():
+    class Broken:
+        def search(self, text, scope, limit):
+            raise RuntimeError("encoder service unreachable")
+
+    tool = diagnostic(FixedPlanner(plan()))
+    tool.search.visual = Broken()
+    report = tool.run("When did someone enter?", ADMIN)
+    visual = report["retrievers"]["dense_visual"]
+    assert visual["skipped"] == "retriever unavailable or incompatible"
+    assert visual["error"] == "RuntimeError: encoder service unreachable"
