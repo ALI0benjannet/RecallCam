@@ -8,6 +8,10 @@ with bounded backoff, and moves to another project only after a rate limit, a da
 quota or an exhausted retry budget; it never cycles through every key and never waits
 past its budget.
 
+With the router off, `LLM_API_KEYS` gives ordered failover between keys on the single
+LLM_* endpoint: each key at most once per call, a refused key disabled until restart.
+Keys are named by position only (`key #1`), never by value.
+
 Cooldowns hold only a hash of the project name, its end time and its kind. They are
 shared through Redis between the backend processes and the worker when the router is
 enabled; credentials never leave the process that loaded them.
@@ -21,7 +25,7 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
@@ -75,20 +79,54 @@ def project_key(project: str) -> str:
     return hashlib.sha256(project.encode("utf-8")).hexdigest()[:16]
 
 
+def api_keys(settings: Settings) -> list[SecretStr]:
+    """`LLM_API_KEYS` in order, blanks and repeats dropped. Values are never logged."""
+    keys: list[SecretStr] = []
+    seen: set[str] = set()
+    for part in settings.llm_api_keys.get_secret_value().split(","):
+        value = part.strip()
+        if value and value not in seen:
+            seen.add(value)
+            keys.append(SecretStr(value))
+    return keys
+
+
+def key_mode(settings: Settings) -> bool:
+    """Ordered key failover on the single LLM_* endpoint; the router's routes win when on."""
+    return not settings.llm_router_enabled and bool(api_keys(settings))
+
+
 def routes_from(settings: Settings) -> list[Route]:
     """The configured routes, in priority order. Raises LLMError when they cannot run."""
     if not settings.llm_router_enabled:
         if not settings.llm_model_id.strip():
             raise LLMError(LLMErrorCode.NOT_CONFIGURED, "Set LLM_MODEL_ID to a served model.")
-        return [
+        base_url = str(settings.llm_base_url).rstrip("/")
+        model_id = settings.llm_model_id.strip()
+        keys = api_keys(settings)
+        if not keys:  # LLM_API_KEYS empty: the single LLM_API_KEY, as before
+            return [
+                Route(
+                    name="route-1",
+                    project=LOCAL_PROJECT,
+                    base_url=base_url,
+                    model_id=model_id,
+                    api_key=settings.llm_api_key,
+                )
+            ]
+        # One cooldown per key: name each key's own quota project with LLM_ROUTE_<n>_*.
+        key_routes = [
             Route(
-                name="route-1",
-                project=LOCAL_PROJECT,
-                base_url=str(settings.llm_base_url).rstrip("/"),
-                model_id=settings.llm_model_id.strip(),
-                api_key=settings.llm_api_key,
+                name=f"key #{n}",
+                project=f"api-key-{n}",
+                base_url=base_url,
+                model_id=model_id,
+                api_key=key,
             )
+            for n, key in enumerate(keys, start=1)
         ]
+        _require_approval(key_routes, settings)
+        return key_routes
     routes = []
     for index in range(1, MAX_LLM_ROUTES + 1):
         key: SecretStr = getattr(settings, f"llm_route_{index}_api_key")
@@ -119,6 +157,11 @@ def routes_from(settings: Settings) -> list[Route]:
         )
     if any(not route.model_id for route in routes):
         raise LLMError(LLMErrorCode.NOT_CONFIGURED, "Set LLM_MODEL_ID or LLM_ROUTE_<n>_MODEL_ID.")
+    _require_approval(routes, settings)
+    return routes
+
+
+def _require_approval(routes: list[Route], settings: Settings) -> None:
     external = [route.name for route in routes if not _is_local(route.base_url)]
     if external and not settings.llm_external_provider_approved:
         raise LLMError(
@@ -127,7 +170,6 @@ def routes_from(settings: Settings) -> list[Route]:
             "would leave the deployment: set LLM_EXTERNAL_PROVIDER_APPROVED=true only after "
             "the team approved that provider for this data.",
         )
-    return routes
 
 
 def _is_local(url: str) -> bool:
@@ -177,7 +219,7 @@ def failure_of_status(
             LLMError(LLMErrorCode.RATE_LIMITED, "The LLM service is rate-limiting requests."),
             delay,
         )
-    if status in (401, 403):
+    if status in (401, 403) or (status == 400 and _invalid_key(body)):
         return Failure(
             FailureKind.CREDENTIAL,
             LLMError(LLMErrorCode.AUTHENTICATION, "The LLM service refused the credential."),
@@ -201,17 +243,42 @@ def transient(code: LLMErrorCode, message: str) -> Failure:
     return Failure(FailureKind.TRANSIENT, LLMError(code, message))
 
 
-def _quota_details(body: Any) -> tuple[list[str], float | None]:
-    """Quota identifiers and retry delays from structured provider error details."""
+_INVALID_KEY_REASONS = {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+_INVALID_KEY_WORDS = ("api key not valid", "invalid api key", "api key expired")
+
+
+def _error_object(body: Any) -> dict:
     if isinstance(body, (bytes, str)):
         try:
             body = json.loads(body)
         except (ValueError, UnicodeDecodeError):
-            return [], None
+            return {}
     if isinstance(body, list):  # the OpenAI-compatible endpoint may wrap it in a list
         body = body[0] if body else {}
     error = body.get("error", body) if isinstance(body, dict) else {}
-    details = error.get("details") if isinstance(error, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
+def _invalid_key(body: Any) -> bool:
+    """A 400 that explicitly reports an invalid API key. The body is read, never kept."""
+    error = _error_object(body)
+    if str(error.get("code", "")).lower() == "invalid_api_key":  # OpenAI-style
+        return True
+    details = error.get("details")
+    for detail in details if isinstance(details, list) else []:
+        if (
+            isinstance(detail, dict)
+            and str(detail.get("@type", "")).endswith(".ErrorInfo")
+            and detail.get("reason") in _INVALID_KEY_REASONS
+        ):
+            return True
+    message = str(error.get("message", "")).lower()
+    return any(words in message for words in _INVALID_KEY_WORDS)
+
+
+def _quota_details(body: Any) -> tuple[list[str], float | None]:
+    """Quota identifiers and retry delays from structured provider error details."""
+    details = _error_object(body).get("details")
     quota_ids: list[str] = []
     delay = None
     for detail in details if isinstance(details, list) else []:
@@ -360,8 +427,8 @@ class RedisCooldowns:
 
 
 def cooldowns_for(settings: Settings) -> Cooldowns:
-    """Shared cooldowns when the router is on; the single local server needs none."""
-    if not settings.llm_router_enabled:
+    """Shared cooldowns with the router or several keys; one key on one server needs none."""
+    if not settings.llm_router_enabled and len(api_keys(settings)) < 2:
         return MemoryCooldowns()
     from redis import Redis
     from redis.backoff import NoBackoff
@@ -394,8 +461,50 @@ class RouterLimits:
         )
 
 
+NO_KEY_LEFT = (
+    "No LLM API key is available: every configured key is rate-limited or was refused. "
+    "Try again later, or check LLM_API_KEYS."
+)
+
+
+class RefusedKeys:
+    """Keys a provider refused, disabled until the process restarts.
+
+    Holds a SHA-256 digest of each refused key, in this process's memory only: never logged,
+    written or returned. Shared by every policy of the process, since some callers build a
+    new policy per call.
+    """
+
+    def __init__(self) -> None:
+        self._digests: set[str] = set()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _digest(route: Route) -> str:
+        return hashlib.sha256(route.api_key.get_secret_value().encode("utf-8")).hexdigest()
+
+    def refuse(self, route: Route) -> None:
+        with self._lock:
+            self._digests.add(self._digest(route))
+
+    def refused(self, route: Route) -> bool:
+        with self._lock:
+            return self._digest(route) in self._digests
+
+    def clear(self) -> None:  # tests only; a restart does this in production
+        with self._lock:
+            self._digests.clear()
+
+
+REFUSED_KEYS = RefusedKeys()
+
+
 class RoutePolicy:
-    """Shared by every call of one process. Each call gets its own `Attempts`."""
+    """Shared by every call of one process. Each call gets its own `Attempts`.
+
+    With `keys_mode` (`LLM_API_KEYS`), a call tries each key at most once, a refused key
+    stays disabled until restart, and timeouts or server errors retry on the same key.
+    """
 
     def __init__(
         self,
@@ -405,6 +514,8 @@ class RoutePolicy:
         *,
         wall: Callable[[], float] = time.time,
         quota_timezone: str = "UTC",
+        keys_mode: bool = False,
+        refused: RefusedKeys = REFUSED_KEYS,
     ) -> None:
         if not routes:
             raise LLMError(LLMErrorCode.NOT_CONFIGURED, "No LLM route is configured.")
@@ -414,6 +525,8 @@ class RoutePolicy:
         self.wall = wall
         ZoneInfo(quota_timezone)
         self.quota_timezone = quota_timezone
+        self.keys_mode = keys_mode
+        self.refused = refused
 
     def start(self, budget: float, clock: Callable[[], float]) -> "Attempts":
         return Attempts(self, deadline=clock() + budget, clock=clock)
@@ -422,6 +535,8 @@ class RoutePolicy:
         blocked: dict[str, bool] = {}
         for route in self.routes:
             if route.name in skip:
+                continue
+            if self.keys_mode and self.refused.refused(route):
                 continue
             if route.project not in blocked:
                 blocked[route.project] = self.cooldowns.until(route.project) is not None
@@ -464,7 +579,11 @@ class Attempts:
         if route is None:
             raise LLMError(
                 LLMErrorCode.RATE_LIMITED,
-                "Every configured LLM project is rate-limited; try again later.",
+                (
+                    NO_KEY_LEFT
+                    if self.policy.keys_mode
+                    else "Every configured LLM project is rate-limited; try again later."
+                ),
             )
         self.route = route
         return route
@@ -476,17 +595,28 @@ class Attempts:
         """The route to try next and how long to wait first; raises the error to give up."""
         route = self.route
         assert route is not None, "call first() before after()"
+        keys_mode = self.policy.keys_mode
         if failure.kind == FailureKind.FATAL:
             raise failure.error
         if failure.kind == FailureKind.CREDENTIAL:
-            logger.warning("LLM %s refused its credential.", route.name)
             self._skipped.add(route.name)
+            if keys_mode:
+                self.policy.refused.refuse(route)
+                logger.warning("LLM %s was refused; disabled until restart.", route.name)
+            else:
+                logger.warning("LLM %s refused its credential.", route.name)
         elif failure.kind in (FailureKind.RATE_LIMIT, FailureKind.DAILY_QUOTA):
             self.policy.cool_down(route, failure)
+            if keys_mode:
+                self._skipped.add(route.name)  # each key at most once per call
 
-        moved = (
-            failure.kind != FailureKind.TRANSIENT or self.retries >= self.policy.limits.max_retries
-        )
+        if keys_mode:  # timeouts and server errors stay on the same key
+            moved = failure.kind != FailureKind.TRANSIENT
+        else:
+            moved = (
+                failure.kind != FailureKind.TRANSIENT
+                or self.retries >= self.policy.limits.max_retries
+            )
         if moved and self.switches < self.policy.limits.max_switches:
             # A rate-limited project is now blocked, so its other keys are skipped too:
             # keys of one project share its quota.
@@ -500,6 +630,8 @@ class Attempts:
 
         if failure.kind in (FailureKind.CREDENTIAL, FailureKind.DAILY_QUOTA):
             raise self._exhausted(failure)
+        if keys_mode and failure.kind == FailureKind.RATE_LIMIT:
+            raise self._exhausted(failure)  # no other key: say so instead of waiting
         if self.retries >= self.policy.limits.max_retries:
             raise self._exhausted(failure)
         if failure.kind == FailureKind.RATE_LIMIT:
@@ -513,18 +645,38 @@ class Attempts:
         return route, delay
 
     def _exhausted(self, failure: Failure) -> LLMError:
+        if self.policy.keys_mode and failure.kind == FailureKind.CREDENTIAL:
+            return LLMError(LLMErrorCode.AUTHENTICATION, NO_KEY_LEFT)
         if failure.kind in (FailureKind.RATE_LIMIT, FailureKind.DAILY_QUOTA):
             return LLMError(
                 LLMErrorCode.RATE_LIMITED,
-                "Every configured LLM project is rate-limited; try again later.",
+                (
+                    NO_KEY_LEFT
+                    if self.policy.keys_mode
+                    else "Every configured LLM project is rate-limited; try again later."
+                ),
             )
         return failure.error
 
 
-def policy_for(settings: Settings, cooldowns: Cooldowns | None = None) -> RoutePolicy:
+def policy_for(
+    settings: Settings,
+    cooldowns: Cooldowns | None = None,
+    *,
+    wall: Callable[[], float] = time.time,
+    refused: RefusedKeys = REFUSED_KEYS,
+) -> RoutePolicy:
+    routes = routes_from(settings)
+    limits = RouterLimits.from_settings(settings)
+    keys = key_mode(settings)
+    if keys:  # each key once: LLM_ROUTER_MAX_SWITCHES belongs to the router's routes
+        limits = replace(limits, max_switches=len(routes) - 1)
     return RoutePolicy(
-        routes_from(settings),
+        routes,
         cooldowns if cooldowns is not None else cooldowns_for(settings),
-        RouterLimits.from_settings(settings),
+        limits,
+        wall=wall,
         quota_timezone=settings.llm_quota_timezone,
+        keys_mode=keys,
+        refused=refused,
     )

@@ -59,7 +59,7 @@ def configuration_id(settings: Settings, name: ModelName) -> str:
         for suffix in ("base_url", "api_style", "model_id", "model_version", "api_key")
     ]
     if name == "llm":
-        fields += ["llm_router_enabled", "llm_external_provider_approved"]
+        fields += ["llm_api_keys", "llm_router_enabled", "llm_external_provider_approved"]
         fields += [
             f"llm_route_{n}_{suffix}"
             for n in range(1, MAX_LLM_ROUTES + 1)

@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     llm_model_id: str = ""
     llm_model_version: str = ""
     llm_api_key: SecretStr = SecretStr("")
+    # Ordered, comma-separated keys for one endpoint; empty: LLM_API_KEY. See LLM_Router.md.
+    llm_api_keys: SecretStr = SecretStr("")
     llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_max_output_tokens: int = Field(default=2048, ge=64, le=32768)

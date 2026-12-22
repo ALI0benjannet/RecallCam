@@ -12,6 +12,46 @@ One routing policy serves both text-LLM paths:
 used as before (one route, project `local`). The VLM, LM Studio readiness, the planner's
 logic and the frozen contracts are unchanged.
 
+## Several keys on one endpoint (`LLM_API_KEYS`)
+
+Requested by Mohamed Elgheith; written by Gheith Mahmoud on top of this router. With the
+router **off**, `LLM_API_KEYS` lists keys for the single `LLM_BASE_URL` / `LLM_MODEL_ID`,
+comma-separated, in the order to try them (`key #1`, `key #2`…). Blanks and repeats are
+dropped. Empty: `LLM_API_KEY` is used exactly as before. With the router on,
+`LLM_ROUTE_<n>_*` win and `LLM_API_KEYS` is ignored.
+
+| Failure | Action with `LLM_API_KEYS` |
+| --- | --- |
+| 429 | That key cools down for `Retry-After` (or `RetryInfo`), else `LLM_ROUTER_COOLDOWN_SECONDS`; a `PerDay` quota until the quota midnight. The call moves to the next key |
+| 401, 403, or a 400 that explicitly reports an invalid key (`API_KEY_INVALID`, `invalid_api_key`, "API key not valid") | The key is **disabled until the process restarts** and the call moves to the next key |
+| Other 400 | Returned at once (`REJECTED`); no other key is tried |
+| Timeout, connection, 408, 5xx | Same key again with backoff (0.5 s, 1 s…, at most 8 s), up to `LLM_MAX_RETRIES`, then the error. Another key cannot fix a provider outage |
+| No key left | `LLMError` with "No LLM API key is available: every configured key is rate-limited or was refused" (`RATE_LIMITED`, or `AUTHENTICATION` when the last key was refused). With every key cooling or disabled, no request is sent |
+
+- **Each key at most once per call:** a call never returns to a key it already tried for a
+  key failure, so it ends after at most one attempt per key (plus same-key retries for
+  transient errors). `LLM_ROUTER_MAX_SWITCHES` does not apply here.
+- **Shared state:** with two keys or more, cooldowns are shared through Redis like the
+  router's (one entry per key position, no credential). Disabled keys are kept per process,
+  as a SHA-256 digest in memory only: each backend process and the worker learn it on their
+  own first refusal, and a restart clears it.
+- **Quotas:** Gemini counts limits per Google project, not per key. Two keys of one project
+  give no extra capacity: give each member's key its own project, or use
+  `LLM_ROUTE_<n>_PROJECT` to say which keys share one.
+- **Approval:** as for routes, keys that reach an external provider need
+  `LLM_EXTERNAL_PROVIDER_APPROVED=true`. The single `LLM_API_KEY` path is unchanged.
+- **Secrets:** real keys go only in the git-ignored root `.env`; `.env.example` holds an
+  empty `LLM_API_KEYS=`. Logs and errors name `key #n`, never a key. Recreate the backend
+  and worker after editing `.env`.
+- The explicit invalid-key 400 is also a refused credential for `LLM_ROUTE_<n>_*` routes
+  (skipped for that call, as for 401/403); every other 400 is still final there.
+
+Tests: [`tests/test_llm_api_keys.py`](../tests/test_llm_api_keys.py) runs the real HTTP
+client against a local mocked server with fake keys: 429 failover with `Retry-After` and
+the default cooldown, cooldown expiry, refused keys (401, 403, invalid-key 400) disabled
+until restart, other 400s, same-key retries for 5xx and timeouts, every key exhausted,
+single-key compatibility, router precedence, approval, and no key in logs, errors or reprs.
+
 ## Routes and projects
 
 A route is one authorized credential on one OpenAI-compatible endpoint: `LLM_ROUTE_<n>_*`,
