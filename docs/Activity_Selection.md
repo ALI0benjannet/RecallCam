@@ -1,6 +1,6 @@
 # Activity and redundancy selection (P09, part 2)
 
-Owner: Ali. Status: implemented and tested (see [Verification](#verification)). It runs inside the perception stage after [P08 tracking](Perception.md) and [P09 events](Events.md). The stage is not registered in `STAGES` yet.
+Owner: Ali. Status: implemented and tested (see [Verification](#verification)). It runs inside the perception stage after [P08 tracking](Perception.md) and [P09 events](Events.md). The stage is now registered in the [production runtime](Full_Processing_Pipeline.md); full-flow acceptance remains pending.
 
 For every P06 chunk, P09 writes the **final** P01 `Chunk` and a P01 `FrameSelection`. P10 embeds the selection's `visual_frame_ids` and P11 captions its `vlm_frame_ids` with the cited `event_ids` as context. All selected frames are P06 candidate keyframes, whose JPEGs are stored.
 

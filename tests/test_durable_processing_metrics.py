@@ -45,6 +45,7 @@ def observe_claim(database, claim, *, interval=5):
         cpu=lambda: now[0] / 2,
         rss=lambda: 1024,
         write_interval_seconds=interval,
+        queue_wait_seconds=claim.queue_wait_seconds,
     )
     return metrics, now, sink
 
@@ -125,6 +126,18 @@ def test_crash_expiry_resume_and_pagination_keep_attempts_separate(database):
     assert [row.attempt for row in rows] == [2, 1]
     assert rows[0].stages[0].resumed and rows[0].stages[0].new_committed_units == 1
     assert rows[1].elapsed_seconds == 6 and rows[1].measurement_state == "incomplete"
+    totals = rows[0].job_totals
+    assert totals.attempt_count == totals.measured_attempt_count == 2
+    assert totals.measurement_state == "partial"
+    assert totals.measured_processing_seconds == 12
+    assert totals.measured_worker_cpu_seconds == 6
+    assert totals.max_sampled_worker_rss_bytes == 1024  # Peak, not a sum.
+    assert totals.stages[0].elapsed_seconds == 12
+    for page in (1, 2):
+        paged = history(database, page=page, page_size=1).items[0].job_totals
+        assert paged.model_dump(exclude={"turnaround_seconds"}) == totals.model_dump(
+            exclude={"turnaround_seconds"}
+        )
     assert history(database, page=2, page_size=1).items[0].attempt == 1
     assert history(database, page=3, page_size=1).items == []
 

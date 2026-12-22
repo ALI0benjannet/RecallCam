@@ -173,7 +173,10 @@ def test_deletion_invalidates_attempt_and_output_writes(database):
 @pytest.mark.parametrize(
     "mode", ["ok", "invalid", "wrong_revision", "publish_failed", "incomplete", "error"]
 )
-def test_fixture_pipeline_requires_complete_batches_validation_and_publication(database, mode):
+@pytest.mark.parametrize("claim_bound", [False, True])
+def test_fixture_pipeline_requires_complete_batches_validation_and_publication(
+    database, mode, claim_bound
+):
     client = Queue()
     job_id = enqueue(database, client)
     calls = []
@@ -214,7 +217,28 @@ def test_fixture_pipeline_requires_complete_batches_validation_and_publication(d
         return mode == "ok"
 
     stages = tuple(Stage(stage, handler(stage)) for stage in StageName)
-    outcome = consume_once(database, client, "worker", stages=stages, publish=publish)
+    bound = []
+
+    def publisher_factory(claim):
+        bound.append(claim)
+
+        def publish_owned(session, context, result):
+            assert context == claim.context
+            return publish(session, context, result)
+
+        return publish_owned
+
+    outcome = consume_once(
+        database,
+        client,
+        "worker",
+        stages=stages,
+        publish=None if claim_bound else publish,
+        publisher_factory=publisher_factory if claim_bound else None,
+    )
+    assert len(bound) == int(claim_bound)
+    if bound:
+        assert bound[0].context.job_id == job_id
     assert outcome == ("idle" if mode == "ok" else "interrupted")
     assert calls == (
         [StageName.PREPARE]

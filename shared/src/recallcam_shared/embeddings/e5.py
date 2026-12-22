@@ -35,6 +35,7 @@ class E5Encoder:
         settings: ModelSettings,
         device: str = "auto",
         cache_dir: Path | None = None,
+        local_files_only: bool = False,
     ) -> None:
         if not settings.embedding_space or not settings.dimensions:
             raise EmbeddingError("Embedding models require a space and dimension.")
@@ -46,6 +47,8 @@ class E5Encoder:
         self.dimensions = settings.dimensions
         self.device = resolve_device(device, torch)
         options = {"revision": settings.model_version, "cache_dir": cache_dir}
+        if local_files_only:
+            options["local_files_only"] = True
         self._tokenizer = auto_tokenizer.from_pretrained(settings.model_id, **options)
         self._model = auto_model.from_pretrained(settings.model_id, **options)
         self._model.to(self.device).eval()

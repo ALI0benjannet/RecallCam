@@ -66,7 +66,7 @@ The stage fails with an explicit error instead of writing partial evidence when:
 
 ## Pending
 
-- **Stage registration.** `StoredVisualSource` and `configured_visual_stage` read the committed P06/P09 handoff and frame images ([stored inputs](Text_Indexes.md#stored-inputs)). The stage is not registered in `STAGES` until every stage and P15 publication exist. No real recording has been embedded through it yet.
+- **Stage registration.** `StoredVisualSource` and `configured_visual_stage` read the committed P06/P09 handoff and frame images ([stored inputs](Text_Indexes.md#stored-inputs)). The [production runtime](Full_Processing_Pipeline.md) now registers this factory; full-flow acceptance remains pending. No real recording has been embedded through it yet.
 - **R06 frame density.** The R06 baseline compares the query to one frame per second. P10 embeds only the retained keyframes (one per 2 s on the P06 grid, fewer after P09). Denser frame vectors for grounding are to be agreed with Boutheina (R07 must match R06).
 - **Encoder comparison.** The specification asks to compare encoders and to adapt one to UCA. That needs the P05 camera-days and the R16 evaluation set.
 

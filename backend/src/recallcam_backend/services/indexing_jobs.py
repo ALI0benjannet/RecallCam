@@ -253,6 +253,7 @@ def retry_processing(
         )
     # Use the same PostgreSQL identity sequence as a newly submitted video.
     job.enqueue_order = text("DEFAULT")
+    job.queued_at = func.clock_timestamp()
     job.started_at = None
     job.status, job.current_stage, job.last_error, job.finished_at = (
         "pending_publication",

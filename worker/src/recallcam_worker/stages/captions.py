@@ -1,4 +1,4 @@
-"""P11 sequential caption batches. Global registration awaits the other stages."""
+"""P11 sequential caption batches, registered by the production processing runtime."""
 
 import hashlib
 import json
@@ -79,7 +79,7 @@ class CaptionStage:
             {
                 "context": context.model_dump(mode="json"),
                 "config": config.model_dump(mode="json"),
-                "prompt": system_prompt(),
+                "prompt": system_prompt(config.vlm_model.prompt_version),
                 "source": sources.source.model_dump(mode="json"),
                 "chunks": [c.model_dump(mode="json") for c in sources.chunks],
                 "selections": [s.model_dump(mode="json") for s in sources.selections],

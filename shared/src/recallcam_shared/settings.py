@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,11 +34,24 @@ class Settings(BaseSettings):
     playback_conversion_threads: int = Field(default=2, ge=1, le=16)
     playback_conversion_max_bytes: int = Field(default=20 * 1024**3, ge=1024**2, le=200 * 1024**3)
     retention_sweep_interval_seconds: int = Field(default=60, ge=15, le=86400)
+    standing_queries_enabled: bool = False
+    standing_query_interval_seconds: int = Field(default=10, ge=2, le=300)
+    standing_query_prompt_path: Path = Path("configs/prompts/standing_query.v1.md")
+    app_public_url: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "ssl"] = "starttls"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from_email: str = ""
+    smtp_timeout_seconds: float = Field(default=15, ge=1, le=60)
     ffprobe_binary: str = "ffprobe"
     ffmpeg_binary: str = "ffmpeg"
     data_dir: Path = Path("data")
     health_collection_interval_seconds: int = Field(default=10, ge=5, le=30)
     health_model_probes_enabled: bool = False
+    model_health_probe_timeout_seconds: float = Field(default=30, ge=1, le=120)
     vlm_startup_warmup_enabled: bool = False
     vlm_warmup_timeout_seconds: float = Field(default=180, ge=1, le=600)
     vlm_warmup_retry_seconds: int = Field(default=30, ge=10, le=600)
@@ -49,9 +63,10 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="recallcam-api", min_length=1)
     jwt_access_token_minutes: int = Field(default=60, ge=1, le=1440)
 
-    vlm_api_style: Literal["lmstudio-native", "openai-compatible"] = "lmstudio-native"
-    vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234")
-    vlm_model_id: str = "qwen/qwen3-vl-4b"
+    vlm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
+    vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
+    vlm_model_id: str = ""
+    vlm_model_version: str = ""
     vlm_api_key: SecretStr = SecretStr("")
     vlm_timeout_seconds: float = Field(default=180, gt=0)
     # Per-request limits, independent of the upstream frame-selection policy.
@@ -65,37 +80,76 @@ class Settings(BaseSettings):
     llm_api_style: Literal["lmstudio-native", "openai-compatible"] = "openai-compatible"
     llm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
     llm_model_id: str = ""
+    llm_model_version: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_timeout_seconds: float = Field(default=120, gt=0)  # one call, retries included
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_max_output_tokens: int = Field(default=2048, ge=64, le=32768)
-    # R08 router (off by default): up to MAX_LLM_ROUTES authorized credentials, each tied to
-    # the quota project it bills. See docs/LLM_Router.md.
+    # Online query adapters do not load encoder/model weights in the API process.
+    query_timezone: str = "UTC"
+    query_service_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    query_text_embedding_base_url: AnyHttpUrl | None = None
+    query_text_embedding_api_key: SecretStr = SecretStr("")
+    query_text_embedding_model_id: str = ""
+    query_text_embedding_model_version: str = ""
+    query_text_embedding_space: str = ""
+    query_text_embedding_dimensions: int = Field(default=768, ge=1)
+    query_text_embedding_prefix: str = "query: "
+    query_caption_collection: str = ""
+    query_summary_collection: str = ""
+    query_visual_embedding_base_url: AnyHttpUrl | None = None
+    query_visual_embedding_api_key: SecretStr = SecretStr("")
+    query_visual_embedding_model_id: str = ""
+    query_visual_embedding_model_version: str = ""
+    query_visual_embedding_space: str = ""
+    query_visual_embedding_dimensions: int = Field(default=768, ge=1)
+    query_visual_collection: str = ""
+    query_grounding_base_url: AnyHttpUrl | None = None
+    query_grounding_api_key: SecretStr = SecretStr("")
+    query_grounding_profile_path: Path = Path("configs/processing.baseline.json")
+    query_grounding_device: Literal["auto", "cpu", "cuda", "mps"] = "cpu"
+    query_grounding_threads: int = Field(default=2, ge=1, le=16)
+    query_grounding_offline: bool = True
+    query_grounding_fps: float = Field(default=1, ge=0.2, le=2)
+    query_grounding_max_frames: int = Field(default=150, ge=2, le=150)
+    query_grounding_max_window_seconds: float = Field(default=150, gt=0, le=150)
+    query_grounding_max_edge: int = Field(default=256, ge=64, le=512)
+    query_grounding_timeout_seconds: float = Field(default=45, gt=0, le=120)
+    query_grounding_external_provider_approved: bool = False
+
+    # R08 router (off by default): authorized credentials grouped by quota project.
+    # See docs/LLM_Router.md.
     llm_router_enabled: bool = False
     llm_external_provider_approved: bool = False  # team approval to send query data out
     llm_router_max_switches: int = Field(default=2, ge=0, le=MAX_LLM_ROUTES - 1)
     llm_router_cooldown_seconds: float = Field(default=60, gt=0, le=3600)  # 429 without delay
+    llm_quota_timezone: str = "UTC"
     llm_route_1_project: str = ""
     llm_route_1_api_key: SecretStr = SecretStr("")
-    llm_route_1_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_1_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_1_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_2_project: str = ""
     llm_route_2_api_key: SecretStr = SecretStr("")
-    llm_route_2_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_2_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_2_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_3_project: str = ""
     llm_route_3_api_key: SecretStr = SecretStr("")
-    llm_route_3_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_3_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_3_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_4_project: str = ""
     llm_route_4_api_key: SecretStr = SecretStr("")
-    llm_route_4_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_4_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_4_model_id: str = ""  # default: LLM_MODEL_ID
     llm_route_5_project: str = ""
     llm_route_5_api_key: SecretStr = SecretStr("")
-    llm_route_5_base_url: AnyHttpUrl | None = None  # default: Gemini's OpenAI-compatible URL
+    llm_route_5_base_url: AnyHttpUrl | None = None  # default: LLM_BASE_URL
     llm_route_5_model_id: str = ""  # default: LLM_MODEL_ID
     query_max_tool_calls: int = Field(default=6, ge=0, le=20)
+    query_embedding_role: Literal["text", "visual"] = "text"
+    query_embedding_profile_path: Path = Path("configs/processing.baseline.json")
+    query_embedding_device: Literal["auto", "cpu", "cuda", "mps"] = "cpu"
+    query_embedding_threads: int = Field(default=2, ge=1, le=16)
+    query_embedding_offline: bool = True
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     # P08 detector weights: `cv_model.model_id` names a file here, pinned by SHA-256.
@@ -107,7 +161,11 @@ class Settings(BaseSettings):
     index_cleanup_interval_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator(
-        *(f"llm_route_{n}_base_url" for n in range(1, MAX_LLM_ROUTES + 1)), mode="before"
+        "query_text_embedding_base_url",
+        "query_visual_embedding_base_url",
+        "query_grounding_base_url",
+        *(f"llm_route_{n}_base_url" for n in range(1, MAX_LLM_ROUTES + 1)),
+        mode="before",
     )
     @classmethod
     def empty_route_url(cls, value: object) -> object:
@@ -117,6 +175,15 @@ class Settings(BaseSettings):
     @classmethod
     def empty_profile_path(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("llm_quota_timezone")
+    @classmethod
+    def valid_quota_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Configure a valid LLM_QUOTA_TIMEZONE.") from None
+        return value
 
     @field_validator("indexing_concurrency", mode="before")
     @classmethod

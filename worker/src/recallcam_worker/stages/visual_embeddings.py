@@ -1,7 +1,7 @@
 """P10 stage: embed retained keyframes and pool them per chunk, in checkpointed batches.
 
-Not registered in `STAGES` yet: `sources` needs the stored P06 frames and P09 selections,
-and live admission needs every stage plus P15 publication. Vectors are written to
+The production runtime supplies stored P06 frames and P09 selections through P10's
+configured factory. Vectors are written to
 per-batch object-storage manifests that P13 upserts into the visual collection.
 """
 

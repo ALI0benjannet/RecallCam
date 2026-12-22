@@ -30,7 +30,29 @@ def environment() -> dict[str, str]:
         DATABASE_URL="postgresql+psycopg://recallcam_check:disposable-local-check@postgres:5432/recallcam_check",
         RETENTION_SWEEP_INTERVAL_SECONDS="60",
         HEALTH_MODEL_PROBES_ENABLED="false",
+        STANDING_QUERIES_ENABLED="false",
+        SMTP_ENABLED="false",
         VLM_STARTUP_WARMUP_ENABLED="false",
+        # Deployment model choices must not change isolated fixture assumptions or
+        # cause an unconfigured test to acquire a real provider/profile implicitly.
+        PROCESSING_CONFIG_PATH="",
+        VLM_MODEL_ID="",
+        VLM_MODEL_VERSION="",
+        LLM_MODEL_ID="",
+        LLM_MODEL_VERSION="",
+        QUERY_GROUNDING_BASE_URL="",
+        QUERY_TEXT_EMBEDDING_BASE_URL="",
+        QUERY_VISUAL_EMBEDDING_BASE_URL="",
+        QUERY_TEXT_EMBEDDING_MODEL_ID="",
+        QUERY_VISUAL_EMBEDDING_MODEL_ID="",
+        QUERY_TEXT_EMBEDDING_MODEL_VERSION="",
+        QUERY_VISUAL_EMBEDDING_MODEL_VERSION="",
+        QUERY_TEXT_EMBEDDING_SPACE="",
+        QUERY_VISUAL_EMBEDDING_SPACE="",
+        QUERY_CAPTION_COLLECTION="",
+        QUERY_SUMMARY_COLLECTION="",
+        QUERY_VISUAL_COLLECTION="",
+        QUERY_TEXT_EMBEDDING_PREFIX="",
     )
     env["APP_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-app:local"
     env["WORKER_IMAGE"] = env["COMPOSE_PROJECT_NAME"] + "-worker:local"
@@ -235,7 +257,7 @@ def main() -> int:
                         "front",
                         "sh",
                         "-c",
-                        "npm run typecheck && npm run build -- --webpack",
+                        "npm test && npm run typecheck && npm run build -- --webpack",
                     ],
                     env,
                 )

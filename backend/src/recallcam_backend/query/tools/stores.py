@@ -6,9 +6,30 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from recallcam_backend.query.retrieval import SearchScope
+from recallcam_shared.caption_outputs import CaptionOutput
 from recallcam_shared.contracts.enums import SummaryLevel
 from recallcam_shared.contracts.summaries import Summary
-from recallcam_shared.database.models import SummaryRecord
+from recallcam_shared.database.models import CaptionOutputRecord, SummaryRecord
+
+
+class PostgresCaptions:
+    """Immutable P11 outputs, scoped to the exact published revision by R09."""
+
+    def __init__(self, factory: sessionmaker) -> None:
+        self.factory = factory
+
+    def captions(self, revision_id: UUID, chunk_ids) -> dict[str, str]:
+        if not chunk_ids:
+            return {}
+        with self.factory() as session:
+            rows = session.scalars(
+                select(CaptionOutputRecord.record).where(
+                    CaptionOutputRecord.index_revision_id == revision_id,
+                    CaptionOutputRecord.chunk_id.in_(chunk_ids),
+                )
+            )
+            outputs = [CaptionOutput.model_validate(row) for row in rows]
+        return {o.chunk.chunk_id: o.caption.text for o in outputs if o.caption is not None}
 
 
 class PostgresSummaries:

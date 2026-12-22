@@ -31,7 +31,7 @@ python -m recallcam_shared.camera_days --manifest configs/footage/citic-dev/mani
 
 A build checks each source against the SHA-256 in the manifest. Built videos stay under `data/camera_days/`, which git ignores.
 
-**Why a separate manifest (for Gheith Mahmoud).** `scan` names a source by its file stem, and the three CITIC captures reuse the same five names (`capture1/HallWide.mp4`, `capture2/HallWide.mp4`, …). Here sources are named `capture<N>-<Camera>`. The specs sit outside `configs/footage/camera_days/`, so `check` and the footage target are unaffected. `scan` now refuses such duplicates, and `scan --name-from path` gives exactly these IDs, so CITIC can join the main manifest if the team wants.
+**Why a separate manifest (for Gheith Mahmoud).** `scan` names a source by its file stem, and the three CITIC captures reuse the same five names (`capture1/HallWide.mp4`, `capture2/HallWide.mp4`, …). Here sources are named `capture<N>-<Camera>`. The specs sit outside `configs/footage/camera_days/`, so `check` and the footage target are unaffected. `scan` now refuses such duplicates, and `scan --name-from path` gives exactly these IDs, so CITIC can join the main manifest if the team wants. Checked on 21 Dec 2026 on the real files: same 15 IDs, paths and SHA-256. Two fields differ and should be kept from this manifest if CITIC moves: `scan` records the container duration (+80 ms on the three *PC* files, because of their audio) instead of frame count ÷ 25, and it leaves `annotations` empty.
 
 ## SurvQA pilot questions
 
@@ -57,7 +57,7 @@ What the footage shows: the same two people walk from the hall through the long 
 ## Pending
 
 - **Licence approval.** `approved_by` for CITIC-MTMC is empty in both manifests. A team member must accept CC BY-NC-SA 4.0 (non-commercial, attribution, share-alike) before `freeze`.
-- **Splits.** The four days have `split: null`. Being development footage, they should stay out of the test split; Ons decides.
+- **Splits.** Decided (Ons, 20 Dec 2026): the days are marked `development` and have no split. `citic-dev-hallseg` joined the SurvQA manifest on 22 Dec 2026 for Ons's 10 questions, checked on the video (`check`: 20 valid questions, 0 problems).
 - **Review.** The labels are verified only by their author until reviewed.
 
 Verification: `tests/test_citic_dev_footage.py` (4) plans the committed specs with the P05 tool, checks synchronization, one camera-day per source and the SurvQA records; `tests/test_survqa.py` validates the committed questions. Full local gate: PASS, 1038 passed.

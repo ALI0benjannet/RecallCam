@@ -70,3 +70,14 @@ With [streaming](Investigation_Chat.md#stream), only the **final checked outcome
 19 December 2026 · Migration `0011` passed up, down, up and the model check on PostgreSQL 16; a [stopped question](../tests/test_query_history.py) is stored as `CANCELLED` with its tool calls, and a Q2 count is read back unchanged. Full suite: 761 passed, 33 skipped.
 
 Not tested: a real model, a real index, real footage and real object storage. Questions stay unavailable until P15 and `LLM_MODEL_ID` are ready, so the history is empty until then. The stream events (draft 0.1) still need Boutheina's agreement (R01).
+
+## Shared investigation layout
+
+Saved-question details use the same [investigation workspace](Investigation_Interface.md#visible-reason-and-matching-saved-question-layout)
+as live chat: the wide question/answer column, right-hand player and cited evidence,
+and full-width additional-match grid below both. The saved reason remains read-only
+in question metadata. Stored citation timestamps and grid selections reuse the same
+player and callbacks; no new model request is made. Deleted-recording guards, role
+checks, feedback and export remain unchanged. TypeScript and existing timestamp
+regressions passed; full local validation and user visual acceptance are tracked in
+the interface guide.

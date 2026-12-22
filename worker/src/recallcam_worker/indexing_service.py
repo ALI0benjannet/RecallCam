@@ -1,6 +1,7 @@
 """One sequential consumer per worker process. Admission is global across processes."""
 
 import logging
+from collections.abc import Callable
 from threading import Event, Thread
 
 from redis.exceptions import RedisError
@@ -9,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from recallcam_shared.contracts.jobs import StageName
 from recallcam_shared.media_queue import redis_connection
 from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL
+from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 from recallcam_worker.checkpoints import DurableCheckpoints, Publisher
 from recallcam_worker.claims import LEASE, Claim, LostClaim, claim_next, renew
 from recallcam_worker.indexing_outbox import INDEXING_QUEUE
@@ -16,7 +18,8 @@ from recallcam_worker.metric_store import MetricStore
 from recallcam_worker.metrics import MeasuredCheckpoints, ProcessingMetrics
 from recallcam_worker.pipeline import STAGES, run_pipeline
 
-# Register P15 here only when it can switch a validated revision in the same transaction.
+# Safe default for the unconfigured/standalone runner. The production consumer
+# assembles real stages and binds a fresh publisher to EACH admitted claim.
 PUBLISH_REVISION: Publisher | None = None
 
 
@@ -46,10 +49,11 @@ def consume_once(
     *,
     stages=STAGES,
     publish: Publisher | None = None,
+    publisher_factory: Callable[[Claim], Publisher] | None = None,
     metrics_interval_seconds: float = 5,
 ) -> str:
     enabled = (
-        publish is not None
+        (publish is not None or publisher_factory is not None)
         and tuple(s.name for s in stages) == tuple(StageName)
         and all(s.run is not None for s in stages)
     )
@@ -70,6 +74,7 @@ def consume_once(
         claim.settings,
         sink=MetricStore(factory, claim),
         write_interval_seconds=metrics_interval_seconds,
+        queue_wait_seconds=claim.queue_wait_seconds,
     )
     state = "interrupted"
     try:
@@ -80,7 +85,12 @@ def consume_once(
         report(client, "running")
         run_pipeline(
             claim.context,
-            MeasuredCheckpoints(DurableCheckpoints(factory, claim, publish), metrics),
+            MeasuredCheckpoints(
+                DurableCheckpoints(
+                    factory, claim, publisher_factory(claim) if publisher_factory else publish
+                ),
+                metrics,
+            ),
             stages,
         )
         state = "idle"
@@ -101,17 +111,28 @@ def consume_once(
 
 
 def run_indexing_consumer(factory, settings, stopped: Event, identity: str) -> None:
+    from recallcam_worker.processing_runtime import configured_stages
+    from recallcam_worker.publication import ValidatedRevisionPublisher
+
     with redis_connection(settings) as client:
+        storage = None
         while not stopped.is_set():
             try:
+                if storage is None:
+                    candidate = S3Storage(settings)
+                    stages = configured_stages(factory, candidate, settings)
+                    storage = candidate
                 consume_once(
                     factory,
                     client,
                     identity,
-                    stages=STAGES,
-                    publish=PUBLISH_REVISION,
+                    stages=stages,
+                    publisher_factory=ValidatedRevisionPublisher,
                     metrics_interval_seconds=settings.processing_metrics_interval_seconds,
                 )
+            except StorageUnavailable:
+                report(client, "waiting_for_configuration")
+                logging.warning("Indexing requires configured private object storage.")
             except (RedisError, SQLAlchemyError, ValueError):
                 logging.warning("Indexing admission unavailable. Will retry.")
             stopped.wait(3)

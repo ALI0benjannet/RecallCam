@@ -14,6 +14,7 @@ import type {
   Playback,
   PlaybackPreparation,
   ServiceStatus,
+  ModelServiceStatus,
   RetentionPolicy,
   RetentionPreview,
 } from "./types";
@@ -121,6 +122,8 @@ export const api = {
     confirm_deletion: boolean;
   }) => request<RetentionPolicy>("/api/retention", { method: "PUT", body: JSON.stringify(body) }),
   services: (signal?: AbortSignal) => request<ServiceStatus>("/api/services/status", { signal }),
+  checkModel: (name: "llm" | "vlm", signal?: AbortSignal) =>
+    request<ModelServiceStatus>(`/api/services/models/${name}/check`, { method: "POST", signal }),
   uploadPolicy: () => request<UploadPolicy>("/api/videos/upload-policy"),
   videos: (params: URLSearchParams) => request<Page<Video>>(`/api/videos?${params}`),
   video: (id: string) => request<Video>(`/api/videos/${id}`),
@@ -261,4 +264,27 @@ export function uploadVideoContent(
     }
     xhr.send(file);
   });
+}
+
+/** First-frame auth keeps the JWT out of URLs, access logs and notification payloads. */
+export function notificationSocket(onChange: () => void): () => void {
+  const url = new URL(`${baseUrl}/api/notifications/live`, window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url);
+  socket.onopen = () => {
+    if (accessToken) socket.send(JSON.stringify({ token: accessToken }));
+    else socket.close();
+  };
+  socket.onmessage = (event) => {
+    try {
+      if (JSON.parse(event.data).event === "notifications.changed") onChange();
+    } catch {
+      /* Ignore unknown frames. */
+    }
+  };
+  return () => {
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.close();
+  };
 }

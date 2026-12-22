@@ -61,3 +61,10 @@ Footage and reports stay under the git-ignored `data/` folder (specification §4
 - 20 December 2026 · Baseline and evaluation tool implemented. 14 tests with fake encoders, including FFmpeg sampling and a full report on a synthetic video. The opt-in real SigLIP check (`RECALLCAM_SIGLIP_TEST=1`, worker image) grounds red and blue segments of a synthetic video from English and French queries. The evaluation tool, run with the pinned SigLIP revision on a synthetic 12 s two-colour video, scored R1@0.7 100 % on its two queries. This only checks the tool works; it is not a quality result.
 - Not measured: UCA results, the comparison with R07 and threshold tuning. The UCA footage is not available locally yet.
 - Not integrated: no backend `FrameSamples` reads stored originals yet, and the backend image has no embeddings runtime. Choosing where query and frame encoding run is the same pending decision as for P13 query encoders (Mohamed Elgheith, Boutheina).
+
+## HTTP serving integration
+
+Mohamed Elgheith’s [grounding service](Temporal_Grounding_Service.md) connects the
+existing baseline to caller-authorized original frames. The algorithm and R01 output
+contract stay unchanged. This supersedes the earlier unimplemented-hosting note for
+source implementation; verification and deployment limits are recorded in that guide.

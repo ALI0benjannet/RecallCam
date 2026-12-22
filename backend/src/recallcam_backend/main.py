@@ -14,6 +14,7 @@ from starlette.routing import Route
 
 from recallcam_backend.middleware import AuthenticationMiddleware, RoleMiddleware
 from recallcam_backend.query.catalogue import PostgresCatalogue
+from recallcam_backend.query.runtime import InvestigationRuntime
 from recallcam_backend.routes import (
     audit,
     auth,
@@ -25,6 +26,7 @@ from recallcam_backend.routes import (
     services,
     users,
     videos,
+    watch,
 )
 from recallcam_backend.security import TokenService, hash_password
 from recallcam_shared.database.connection import create_database_engine, create_session_factory
@@ -41,17 +43,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_database_engine(settings)
         app.state.session_factory = create_session_factory(engine)
         app.state.catalogue = PostgresCatalogue(app.state.session_factory)
+        investigator = InvestigationRuntime(app.state.session_factory, settings)
+        app.state.investigator = investigator
         app.state.tokens = TokenService(settings)
         app.state.dummy_password_hash = await run_in_threadpool(hash_password, token_urlsafe(32))
         try:
             yield
         finally:
-            await run_in_threadpool(engine.dispose)
+            try:
+                await run_in_threadpool(investigator.close)
+            finally:
+                await run_in_threadpool(engine.dispose)
 
     app = FastAPI(title="RecallCam API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.api_policies = []
-    # R12 workflow (query/investigation.py). Build it here once P15 publishes index revisions.
+    # Installed during lifespan once the database session factory exists.
     app.state.investigator = None
 
     @app.exception_handler(SQLAlchemyError)
@@ -89,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         retention.router,
         services.router,
         queries.router,
+        watch.router,
     ):
         register_api_router(router)
 

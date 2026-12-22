@@ -56,6 +56,8 @@ class MetricStore:
             )
             if attempt is None:
                 return
+            if report.queue_wait_seconds != attempt.queue_wait_seconds:
+                raise ValueError("Measurement queue wait differs from admission.")
             now = session.scalar(select(func.clock_timestamp()))
             active = (
                 job.status == "running"

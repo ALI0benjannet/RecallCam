@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from recallcam_shared.contracts.common import Contract, NonEmptyStr
 from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
+from recallcam_shared.inference.llm_router import LLMError, routes_from
 from recallcam_shared.settings import Settings
 
 FORMAT = "processing-snapshot/1"
@@ -21,7 +22,7 @@ PENDING = {
     "llm_missing": "Select the served LLM model in deployment settings.",
     "vlm_mismatch": "The profile VLM differs from the selected deployment model.",
     "llm_mismatch": "The profile LLM differs from the selected deployment model.",
-    "placeholders": "Replace the profile's example model IDs, versions and embedding spaces.",
+    "placeholders": "Configure model IDs, versions and embedding spaces in the profile and env.",
 }
 
 
@@ -61,6 +62,20 @@ class RuntimePolicy(Contract):
 class SelectedModels(Contract):
     vlm: str
     llm: str
+
+
+def selected_llm_model(settings: Settings) -> str:
+    """Resolve an unambiguous router model without making an HTTP request."""
+    if settings.llm_model_id.strip():
+        return settings.llm_model_id.strip()
+    if settings.llm_router_enabled:
+        try:
+            models = {route.model_id for route in routes_from(settings)}
+        except LLMError:
+            return ""
+        if len(models) == 1:
+            return models.pop()
+    return ""
 
 
 def pending(
@@ -154,7 +169,9 @@ def load_profile(path: Path | None) -> ProcessingConfig | None:
 def capture_configuration(
     settings: Settings, camera: CameraConfiguration | None, profile: ProcessingConfig | None
 ) -> tuple[str, dict]:
-    selected = SelectedModels(vlm=settings.vlm_model_id.strip(), llm=settings.llm_model_id.strip())
+    selected = SelectedModels(vlm=settings.vlm_model_id.strip(), llm=selected_llm_model(settings))
+    if profile is not None:
+        profile = resolve_http_models(profile, settings, selected)
     issues = pending(profile, camera, selected)
     snapshot = JobConfiguration(
         profile_revision=profile.config_revision if profile else None,
@@ -171,6 +188,31 @@ def capture_configuration(
             update={"config_revision": revision}, deep=True
         )
     return revision, snapshot.model_dump(mode="json")
+
+
+def resolve_http_models(
+    profile: ProcessingConfig, settings: Settings, selected: SelectedModels
+) -> ProcessingConfig:
+    """Resolve explicit environment references before hashing an immutable job snapshot."""
+    models = {}
+    for role in ("vlm", "llm"):
+        template = getattr(profile, role + "_model")
+        values = template.model_dump()
+        for field, environment, value in (
+            ("model_id", role.upper() + "_MODEL_ID", getattr(selected, role)),
+            (
+                "model_version",
+                role.upper() + "_MODEL_VERSION",
+                getattr(settings, role + "_model_version"),
+            ),
+        ):
+            reference = values[field]
+            if reference == "env:" + environment:
+                values[field] = value.strip() or "UNCONFIGURED_" + environment
+            elif reference.startswith("env:"):
+                raise ProcessingProfileError("Unsupported HTTP model configuration reference.")
+        models[role + "_model"] = type(template).model_validate(values)
+    return profile.model_copy(update=models)
 
 
 def validate_configuration(document: dict, revision: str) -> JobConfiguration:

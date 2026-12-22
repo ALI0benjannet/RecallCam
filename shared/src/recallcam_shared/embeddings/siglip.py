@@ -55,6 +55,7 @@ class SigLIPEncoder:
         settings: ModelSettings,
         device: str = "auto",
         cache_dir: Path | None = None,
+        local_files_only: bool = False,
     ) -> None:
         if not settings.embedding_space or not settings.dimensions:
             raise EmbeddingError("Embedding models require a space and dimension.")
@@ -66,6 +67,8 @@ class SigLIPEncoder:
         self.dimensions = settings.dimensions
         self.device = resolve_device(device, torch)
         options = {"revision": settings.model_version, "cache_dir": cache_dir}
+        if local_files_only:
+            options["local_files_only"] = True
         # The slow processor is the one the revision ships; pin it so a transformers
         # upgrade cannot change preprocessing, and so vectors, inside one space.
         self._processor = auto_processor.from_pretrained(

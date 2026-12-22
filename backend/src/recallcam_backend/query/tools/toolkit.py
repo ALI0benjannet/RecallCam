@@ -46,6 +46,7 @@ from recallcam_shared.contracts.enums import EventType, SummaryLevel
 from recallcam_shared.contracts.evidence import ClipReference
 from recallcam_shared.contracts.query import (
     Aggregation,
+    QueryErrorCode,
     QueryPlan,
     QueryTimeRange,
     QuestionType,
@@ -125,6 +126,7 @@ class _BoundTool:
     description: str
     arguments: type[BaseModel]
     handler: Callable[[Any, Mapping[str, Citation], float], ToolResult]
+    had_index: Callable[[], bool]
 
     def run(
         self, arguments: Any, *, evidence: Mapping[str, Citation], timeout: float
@@ -132,12 +134,25 @@ class _BoundTool:
         try:
             return self.handler(arguments, evidence, timeout)
         except AccessDenied as error:
+            if (
+                error.code == QueryErrorCode.INDEX_UNAVAILABLE
+                and not evidence
+                and not self.had_index()
+            ):
+                return ToolResult(
+                    {
+                        "availability": "no_index",
+                        "message": "No published indexed recordings cover the requested cameras. "
+                        "No footage search or event count was possible. This is not a zero count "
+                        "and does not mean that nothing happened.",
+                    }
+                )
             raise ToolError(str(error)) from error
 
 
 @dataclass
 class Toolkit:
-    """Create one per question. Tools without their dependency are not offered to the model."""
+    """One scoped toolkit per question; every schema is available, even with no archive."""
 
     query_id: UUID
     plan: QueryPlan
@@ -151,6 +166,7 @@ class Toolkit:
     inspector: ClipInspector | None = None
     recording_seconds: Mapping[UUID, float] = field(default_factory=dict)
     _candidates: dict[tuple, RankedCandidate] = field(default_factory=dict, init=False)
+    _had_index: bool = field(default=False, init=False)
 
     def tools(self) -> list[Tool]:
         search = self.ranker.search
@@ -192,11 +208,12 @@ class Toolkit:
                 self._inspect_clip,
             ),
         ]
-        return [_BoundTool(*spec) for dependency, *spec in offered if dependency is not None]
+        return [_BoundTool(*spec, lambda: self._had_index) for _, *spec in offered]
 
     def seed(self, results: RankedResults) -> dict[UUID, str]:
         """Register first-pass R05 results so they can be refined, and return their captions."""
         self._remember(results)
+        self._had_index = True
         return self._captions(results)
 
     def overview(self) -> Overview | None:
@@ -274,6 +291,9 @@ class Toolkit:
         return ToolResult(content, self._evidence(results), count=results.count)
 
     def _get_summary(self, arguments: GetSummaryArguments, *_: object) -> ToolResult:
+        if self.summaries is None:
+            self._scope(self.plan)
+            raise ToolError("The summary reader is not configured.")
         items = self._summary_items(arguments.level, self._narrow(arguments))
         if not items:
             # Missing summaries say nothing about the footage.
@@ -286,9 +306,12 @@ class Toolkit:
         return ToolResult({"level": arguments.level.value}, tuple(items))
 
     def _ground_moment(
-        self, arguments: GroundMomentArguments, evidence: Mapping[str, Citation], _: float
+        self, arguments: GroundMomentArguments, evidence: Mapping[str, Citation], timeout: float
     ) -> ToolResult:
+        self._scope(self.plan)
         clip = self._known(arguments.evidence_id, evidence)
+        if self.grounder is None:
+            raise ToolError("The temporal grounding service is not configured.")
         candidate = self._candidates.get(evidence_key(clip))
         if candidate is None:
             raise ToolError("Only clips from search_chunks or query_events can be refined.")
@@ -296,7 +319,13 @@ class Toolkit:
         if text is None:
             raise ToolError("Give the text to locate.")
         _check_text(text)
-        moments = self.grounder.ground(text, candidate, self._window(candidate))
+        # The HTTP/frame adapter cooperates with the remaining agent budget. Existing
+        # in-memory grounder ports retain their three-argument interface.
+        bounded = getattr(self.grounder, "ground_with_timeout", None)
+        if callable(bounded):
+            moments = bounded(text, candidate, self._window(candidate), timeout=timeout)
+        else:
+            moments = self.grounder.ground(text, candidate, self._window(candidate))
         items = []
         for moment in moments:
             if moment.candidate_id != candidate.candidate_id:
@@ -319,7 +348,10 @@ class Toolkit:
     def _inspect_clip(
         self, arguments: InspectClipArguments, evidence: Mapping[str, Citation], timeout: float
     ) -> ToolResult:
+        self._scope(self.plan)
         clip = self._known(arguments.evidence_id, evidence)
+        if self.inspector is None:
+            raise ToolError("The clip inspection service is not configured.")
         if clip.t_end - clip.t_start > MAX_INSPECTION_SECONDS:
             raise ToolError("This clip is too long to inspect. Search for a shorter one.")
         _check_text(arguments.question)
@@ -396,7 +428,9 @@ class Toolkit:
         return self._visible(items, plan)
 
     def _scope(self, plan: QueryPlan) -> SearchScope:
-        return build_scope(self.caller, plan, self.catalogue())
+        scope = build_scope(self.caller, plan, self.catalogue())
+        self._had_index = True
+        return scope
 
     def _rank(self, plan: QueryPlan) -> tuple[RankedResults, dict[Retriever, str]]:
         scope = self._scope(plan)

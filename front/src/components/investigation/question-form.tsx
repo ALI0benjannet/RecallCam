@@ -6,161 +6,71 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ContextIssue, questionContext, type SearchContext } from "@/lib/investigation-context";
 import type { Limits } from "@/lib/investigation";
-import { cameraTimeOffsets } from "@/lib/media";
 import type { Camera } from "@/lib/types";
-
-/** The widest reading of a repeated hour (clock change) is kept, so no footage is left out. */
-function toInstant(local: string, timeZone: string, edge: "start" | "end") {
-  const instants = cameraTimeOffsets(local, timeZone)
-    .map((offset) => `${local}:00${offset}`)
-    .sort((a, b) => Date.parse(a) - Date.parse(b));
-  return (edge === "start" ? instants[0] : instants.at(-1)) ?? null;
-}
 
 export function QuestionForm({
   cameras,
+  context,
   disabled,
   busy,
   question,
   onQuestion,
+  onPurpose,
   onAsk,
   onStop,
+  onContextIssue,
 }: {
   cameras: Camera[];
+  context: SearchContext;
   disabled: boolean;
   busy: boolean;
   question: string;
   onQuestion: (value: string) => void;
+  onPurpose: (value: string) => void;
   onAsk: (question: string, purpose: string, limits: Limits) => void;
   onStop: () => void;
+  onContextIssue: (field: string, message: string) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [camera, setCamera] = useState("all");
-  const [purpose, setPurpose] = useState("");
-  const [from, setFrom] = useState("");
-  const [until, setUntil] = useState("");
-  const zones = new Set(
-    cameras.filter((c) => camera === "all" || c.camera_id === camera).map((c) => c.timezone),
-  );
-  const timeZone = zones.size === 1 ? [...zones][0] : null;
-
+  const reason = useRef<HTMLInputElement>(null);
+  const [purposeError, setPurposeError] = useState("");
+  const invalidPurpose = !!purposeError && context.purpose.trim().length < 3;
   function submit(event: FormEvent) {
     event.preventDefault();
     if (disabled || busy || !question.trim()) return;
-    if (purpose.trim().length < 3) {
-      toast.error("Give the reason for this search first.");
-      document.getElementById("investigation-purpose")?.focus();
-      return;
-    }
-    const limits: Limits = {
-      camera_ids: camera === "all" ? [] : [camera],
-      t_start_abs: null,
-      t_end_abs: null,
-    };
-    if (timeZone && (from || until)) {
-      if (!from || !until) {
-        toast.error("Give both the start and the end of the period.");
-        return;
-      }
-      limits.t_start_abs = toInstant(from, timeZone, "start");
-      limits.t_end_abs = toInstant(until, timeZone, "end");
-      if (!limits.t_start_abs || !limits.t_end_abs) {
-        toast.error("This time does not exist in the camera’s timezone. Choose another one.");
-        return;
-      }
-      if (Date.parse(limits.t_start_abs) >= Date.parse(limits.t_end_abs)) {
-        toast.error("The period end must be later than its start.");
-        return;
+    try {
+      const { purpose, limits } = questionContext(context, cameras);
+      onAsk(question.trim(), purpose, limits);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Check your search context.");
+      if (error instanceof ContextIssue) {
+        if (error.field === "investigation-purpose") {
+          setPurposeError(error.message);
+          reason.current?.focus();
+        } else onContextIssue(error.field, error.message);
       }
     }
-    onAsk(question.trim(), purpose.trim(), limits);
   }
-
   return (
-    <form ref={form} onSubmit={submit} className="shrink-0 border-t p-4 sm:p-5">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="form-field min-w-0 content-start">
-          <Label htmlFor="investigation-camera" className="text-xs">
-            Camera
-          </Label>
-          <Select value={camera} onValueChange={setCamera} disabled={disabled}>
-            <SelectTrigger id="investigation-camera" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All cameras</SelectItem>
-              {cameras.map((item) => (
-                <SelectItem key={item.camera_id} value={item.camera_id}>
-                  {item.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {(
-          [
-            ["from", "From", from, setFrom],
-            ["until", "Until", until, setUntil],
-          ] as const
-        ).map(([id, label, value, change]) => (
-          <div key={id} className="form-field min-w-0 content-start">
-            <Label htmlFor={`investigation-${id}`} className="text-xs">
-              {label}
-            </Label>
-            <Input
-              id={`investigation-${id}`}
-              type="datetime-local"
-              aria-describedby="investigation-period-help"
-              disabled={disabled || !timeZone}
-              value={value}
-              onChange={(event) => change(event.target.value)}
-            />
-          </div>
-        ))}
-      </div>
-      <p id="investigation-period-help" className="field-help mt-2">
-        {timeZone
-          ? `Optional period, in ${timeZone} time.`
-          : cameras.length
-            ? "These cameras use different timezones. Choose one camera to set a period."
-            : "A period can be set once a camera is available."}
-      </p>
-      <div className="form-field mt-3">
-        <Label htmlFor="investigation-purpose" className="text-xs">
-          Reason for this search
-        </Label>
-        <Input
-          id="investigation-purpose"
-          dir="auto"
-          disabled={disabled}
-          maxLength={300}
-          value={purpose}
-          placeholder="Lost backpack reported at reception"
-          aria-describedby="investigation-purpose-help"
-          onChange={(event) => setPurpose(event.target.value)}
-        />
-        <p id="investigation-purpose-help" className="field-help">
-          Required. Supervisors can review each question, its reason and the clips it returned.
-        </p>
-      </div>
-      <div className="mt-3 rounded-lg border bg-card transition-colors duration-150 focus-within:border-primary">
+    <form
+      ref={form}
+      noValidate
+      onSubmit={submit}
+      className="shrink-0 bg-card px-4 pb-4 pt-3 sm:px-6 sm:pb-5"
+    >
+      <div className="rounded-2xl border bg-background/60 p-2 transition-colors focus-within:border-primary">
         <Textarea
           aria-label="Your question"
           dir="auto"
           disabled={disabled}
           maxLength={1000}
           value={question}
-          placeholder="When did a person with a red backpack enter?"
-          className="max-h-40 min-h-16 resize-none border-0 p-3.5 shadow-none focus-visible:ring-0"
+          placeholder="Ask about your recordings…"
+          rows={2}
+          className="max-h-40 min-h-16 resize-y border-0 bg-transparent px-3 py-2 text-sm leading-6 shadow-none focus-visible:ring-0"
           onChange={(event) => onQuestion(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -169,35 +79,75 @@ export function QuestionForm({
             }
           }}
         />
-        <div className="flex items-center justify-between gap-3 px-3.5 pb-3">
-          <p className="field-help">
-            Each question is answered on its own, in English, French or Arabic.
+        <div className="mx-3 mb-3 grid items-center gap-x-3 gap-y-2 border-t pt-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <Label htmlFor="investigation-purpose" className="text-xs">
+            Reason for this search{" "}
+            <span className="font-normal text-muted-foreground">· required</span>
+          </Label>
+          <Input
+            ref={reason}
+            id="investigation-purpose"
+            dir="auto"
+            required
+            minLength={3}
+            maxLength={300}
+            value={context.purpose}
+            disabled={disabled || busy}
+            placeholder="For example, a missing backpack reported at reception"
+            className="h-10 text-base sm:h-9 sm:text-sm"
+            aria-invalid={invalidPurpose}
+            aria-describedby={
+              invalidPurpose
+                ? "investigation-purpose-help investigation-purpose-error"
+                : "investigation-purpose-help"
+            }
+            onChange={(event) => {
+              onPurpose(event.target.value);
+              setPurposeError("");
+            }}
+          />
+          <p id="investigation-purpose-help" className="sr-only">
+            Saved with your question for review. Kept for your next message.
+          </p>
+          {invalidPurpose && (
+            <p role="alert" id="investigation-purpose-error" className="field-error sm:col-span-2">
+              {purposeError}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-3 px-2 pb-1">
+          <p className="text-[11px] leading-5 text-muted-foreground">
+            Enter to send <span aria-hidden>·</span> Shift + Enter for a new line
           </p>
           {busy ? (
             <Button
-              key="stop"
               type="button"
-              size="sm"
+              size="icon-lg"
               variant="outline"
-              className="active:scale-[0.97]"
+              aria-label="Stop response"
+              title="Stop response"
+              className="shrink-0 rounded-full"
               onClick={onStop}
             >
-              <Square className="size-3" />
-              Stop
+              <Square className="size-3.5 fill-current" aria-hidden />
             </Button>
           ) : (
             <Button
-              key="ask"
-              size="sm"
-              className="active:scale-[0.97]"
+              type="submit"
+              size="icon-lg"
+              aria-label="Send message"
+              title="Send message"
+              className="shrink-0 rounded-full"
               disabled={disabled || !question.trim()}
             >
-              <ArrowUp className="size-3.5" />
-              Ask
+              <ArrowUp className="size-5" aria-hidden />
             </Button>
           )}
         </div>
       </div>
+      <p className="mt-2.5 text-center text-[10px] leading-4 text-muted-foreground">
+        Each message is answered independently. Check the cited evidence.
+      </p>
     </form>
   );
 }

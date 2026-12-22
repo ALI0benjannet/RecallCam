@@ -1,4 +1,6 @@
 .git
+.agents/
+.impeccable/
 .env
 .env.*
 **/.env
@@ -31,7 +33,6 @@ front/src/*
 !front/src/lib/
 front/src/lib/*
 !front/src/lib/sample-investigation.json
-configs/processing.local.json
 
 # Local dataset copies extracted at the repository root (never in images)
 GTEC-UDC-citic-mtmc-dataset-*

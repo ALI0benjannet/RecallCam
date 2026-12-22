@@ -66,7 +66,7 @@ def setup(database):
     job_id = enqueue(database, queue)
     config = json.loads((FIXTURES / "config.json").read_text())
     config["vlm_model"] = dict(
-        model_id="qwen/qwen3-vl-4b", model_version="test-artifact/1", prompt_version="caption.v1"
+        model_id="qwen/qwen3-vl-4b", model_version="test-artifact/1", prompt_version="caption.v2"
     )
     with database.begin() as session:
         # JSONB changes must be assigned to mark the snapshot dirty.

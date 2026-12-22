@@ -2,8 +2,8 @@
 derive structured events from the trajectories and the job's camera configuration.
 
 `configured_perception_stage` builds it from a job's captured settings: the profile's pinned
-`cv_model` weights and the runtime `cv_device`. It is not registered in `STAGES` yet: live
-admission needs every stage and P15 publication. Each batch writes one object-storage manifest with
+`cv_model` weights and the runtime `cv_device`. The production consumer registers it
+through `processing_runtime.configured_stages`. Each batch writes one object-storage manifest with
 its P01 `Detection` records, `TrackObservation` trajectories, the `Track` records and
 `Event` records that ended in the batch and the state used to resume. The same batch's
 tracks and events are written to PostgreSQL in the checkpoint transaction.
@@ -40,6 +40,7 @@ from recallcam_worker.perception import (
 )
 from recallcam_worker.pipeline import BatchWriter
 from recallcam_worker.preparation import (
+    CV_MAX_GAP_SECONDS,
     Recording,
     describe_source,
     iter_cv_frames,
@@ -100,6 +101,8 @@ class PerceptionStage:
     batch_timeout_seconds: float = 600
     scale_width: int | None = None  # delivered width; boxes stay normalized to the original
     pixel_format: str = "bgr24"
+    # Variable-rate and MPEG-1 originals skip short holes; longer ones fail the job.
+    max_gap_seconds: float = CV_MAX_GAP_SECONDS
 
     def __call__(self, context: JobContext, writer: BatchWriter) -> None:
         config = writer.settings
@@ -147,11 +150,17 @@ class PerceptionStage:
                 state, event_state, selection_state = self._load_state(
                     writer.checkpoint.output_manifest, folder
                 )
+            recording_end = (
+                min(source.duration_seconds, info.video_end)
+                if info.video_end is not None
+                else source.duration_seconds
+            )
             engine = PerceptionEngine(
                 video_id=context.video_id,
                 camera_id=context.camera_id,
                 index_revision_id=context.index_revision_id,
                 cv_fps=config.cv_fps,
+                recording_end=recording_end,
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
                 cv_model=config.cv_model,
                 detector=self.detector,
@@ -162,6 +171,7 @@ class PerceptionStage:
                 camera=writer.camera,
                 chunks=[ChunkWindow(c.chunk_id, c.t_start, c.t_end) for c in chunks],
                 cv_fps=config.cv_fps,
+                recording_end=recording_end,
                 settings=self.events,
                 state=event_state,
             )
@@ -179,6 +189,7 @@ class PerceptionStage:
                     timeout_seconds=self.batch_timeout_seconds,
                     scale_width=self.scale_width,
                     pixel_format=self.pixel_format,
+                    max_gap_seconds=self.max_gap_seconds,
                 )
                 position = [batch.t_start]
                 output = engine.process(_tap(frames, selector, position), self.detector_batch)
@@ -213,7 +224,9 @@ class PerceptionStage:
                     batch.index,
                     manifest,
                     processed=engine.frames_done,
-                    total=max(total, engine.frames_done),
+                    # Slots without a frame are skipped, so the final batch closes the
+                    # count on the frames actually processed (P10-P14 require equality).
+                    total=engine.frames_done if last else max(total, engine.frames_done),
                     unit="frames",
                     persist=lambda session, t=output.tracks, e=events: save_perception(
                         session, t, e
@@ -246,8 +259,15 @@ class PerceptionStage:
     ) -> list[tuple[Chunk, FrameSelection]]:
         for observation in sorted(output.observations, key=lambda o: (o.t, o.track_id)):
             selector.observation(observation)
+        last_seen = {}
+        for observation in output.observations:
+            last_seen[observation.track_id] = max(
+                last_seen.get(observation.track_id, observation.t), observation.t
+            )
         for track in output.tracks:
-            selector.track_ended(track.track_id, track.t_end - 1 / config.cv_fps)
+            selector.track_ended(
+                track.track_id, last_seen.get(track.track_id, track.t_end - 1 / config.cv_fps)
+            )
         selector.events(events)
         selector.ongoing_stays(extractor.ongoing(position))
         return selector.finish() if last else selector.advance(position)

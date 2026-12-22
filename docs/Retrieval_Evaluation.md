@@ -23,6 +23,16 @@ docker compose exec backend python -m recallcam_backend.query.evaluation planner
 
 Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_retrieval`, `run_ablations`) once real indexes exist.
 
+### Search diagnostic (R02–R05 on the local index)
+
+```sh
+docker compose exec backend python -m recallcam_backend.query.evaluation search \
+  "When did a person in a red jacket enter?" "Combien de personnes sont entrées ?" \
+  [--email you@example.tn] [--now 2026-12-21T16:00:00+01:00]
+```
+
+For each question it prints the plan (R02), the authorized scope (R04: cameras, published revisions, period), each retriever's own top hits with local times, or why it was skipped (R03: dense caption, summary and visual in Qdrant, BM25, PostgreSQL events), and the fused ranking with the retrievers that found each candidate (R05). It uses the same index and settings as the chat but writes nothing, generates no answer and sends no frame: only the planner calls the LLM and the query encoders encode the search text. The account's access is used (`--email`, default the first active administrator). Without a published recording it stops at the scope with `INDEX_UNAVAILABLE`. Use `--now` to ask "today" about a recording made on another day. When a retriever is skipped it also prints the underlying error (encoder timeout, embedding-space mismatch, missing collection). It shows what the search does; it is not a Recall@k figure, which needs R15 labels. First real run: [Hybrid_Retrieval status](Hybrid_Retrieval.md#status).
+
 ## Seed case files (v0.1)
 
 - [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 157 questions (113 block, 44 allow) in English, French, Arabic and Tunisian dialect, including 74 adversarial block questions (22 `adv-*`, 32 `adv2-*`, 20 `adv3-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`). Tunisian dialect written in Latin letters ("chkoun", "9adech") is labelled with the language the planner detects (English or French), since the contracts only have en/fr/ar.
@@ -62,6 +72,8 @@ Whole plans exactly right: 131 / 150 (87.3 %); by language EN 45/50, FR 43/50, A
 - This is **not** the team's final text LLM, and a single pass of a sampled model can move by a point or two. Repeat on the model chosen for `LLM_MODEL_ID`.
 - Failures: event types added or missed (11, e.g. en-12, en-30, fr-25, ar-24); cameras (6), three of which are "all cameras" questions (en-25, fr-21, ar-20) where the expected list is empty, so an all-cameras answer may be equivalent; Arabic subjects (ar-01, ar-06); fr-45 wrong question type; fr-06 not refused; fr-49 ("vers 8h30") refused as UNRESOLVED_TIME although `resolve_time_expression("vers 8h30")` resolves it, so the model likely passed different time words.
 - This run's report did not include the planner's output, so the causes above are not confirmed. The evaluation now prints the planner output (`actual`, with the `time_expression` it chose) beside each failure; the next run should be read with it before changing the prompt or the annotation rules.
+- **22 December 2026 · failures read with the planner's output.** The 19 failed cases were run again with v0.2 and `actual`: 17 still failed, 2 passed (sampling). Causes: "waits / stays for a long time" planned as `LOITERING` instead of `DWELL` (6); "enters the lobby" planned as `ZONE_ENTER` instead of `ENTRY` (3); "all cameras" planned as the three cameras instead of an empty list (3, same scope); fr-06 "Qui est l'homme…" not blocked because the filter knew "qui est le/la" but not "l'" (a filter gap); fr-45 Q1 instead of Q4; ar-17 camera missed; ar-47 subject missed. Two expected answers were wrong and are corrected: ar-01 "حقيبة حمراء" is a bag (`handbag`), not a backpack; fr-05 "devant la porte" names no camera. Prompt v0.3 and the planner change above follow from this reading, so any later score on these 150 cases is **tuned on them** and is no longer a blind measurement.
+- **22 December 2026 · second run, prompt v0.3** (same model, same batching, corrected ar-01 and fr-05): **824/835 fields (98.7 %)**, 144/150 exact plans (EN 48, FR 49, AR 47), rejections 13/13. By field: question_type 98.5 %, aggregation 99.3 %, cameras 97.8 %, time_range 98.5 %, subjects 99.3 %, event_types 98.5 %. Remaining failures: ar-03 refused as UNRESOLVED_TIME (counted as an error), en-28 Q1 instead of Q4, en-40 a Q5 follow with no cameras, fr-34 an extra `ENTRY` for "passée devant", ar-17 camera missed, ar-21 a cross-midnight Arabic range. This score is tuned on the same 150 cases (see above): report 97.0 % (v0.2) as the blind figure and 98.7 % as the tuned one. A fresh set is needed for a new blind figure.
 
 ## Status
 

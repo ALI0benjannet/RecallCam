@@ -57,10 +57,11 @@ from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "answer_agent.v0.2"
+PROMPT_VERSION = "answer_agent.v0.4"
 PRODUCER_VERSION = "r08-sdk-agent/0.3"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
+MAX_RECHECK_IDS = 8  # captioned clips named in the single reminder before abstaining
 MAX_TOOL_RESULT_CHARS = 12_000
 MAX_GAPS_SHOWN = 3
 EXTRA_TURNS = 2  # model turns beyond one per allowed tool call: the answer and a spare
@@ -94,6 +95,16 @@ MESSAGES = {
         "passé. Veuillez réessayer.",
         "ar": "تعذّرت معالجة السؤال. هذا لا يعني أنه لم يحدث شيء. يرجى المحاولة مرة أخرى.",
     },
+}
+
+NO_INDEX = {
+    "en": "I don't have indexed recording data for the requested cameras yet, so I can't "
+    "answer this question from footage. This does not mean that nothing happened.",
+    "fr": "Je ne dispose pas encore d'enregistrements indexés pour les caméras demandées. "
+    "Je ne peux donc pas répondre à partir des images. Cela ne signifie pas qu'il ne "
+    "s'est rien passé.",
+    "ar": "لا تتوفر لديّ تسجيلات مفهرسة للكاميرات المطلوبة بعد، لذلك لا أستطيع الإجابة "
+    "من الفيديو. هذا لا يعني أنه لم يحدث شيء.",
 }
 
 GAP_NOTE = {
@@ -162,6 +173,9 @@ class _Run:
     evidence: dict[tuple, Citation] = field(default_factory=dict)
     trace: list[ToolTrace] = field(default_factory=list)
     searched: bool = False  # something was really looked up, so abstaining is meaningful
+    no_index: bool = False  # an authorized tool confirmed absent published data, not zero events
+    described: list[str] = field(default_factory=list)  # clips a tool returned with a caption
+    rechecked: bool = False  # the model was already asked to reread them before abstaining
     model: str | None = None
     emit: EventSink = lambda kind, fields: None
     cancel: threading.Event | None = None
@@ -355,7 +369,9 @@ class AnswerAgent:
         ):
             status, confidence = AnswerStatus.NOT_FOUND, None  # a count with no SQL behind it
         if status != AnswerStatus.ANSWERED:
-            text = MESSAGES[status][plan.language]
+            text = (
+                NO_INDEX if run.no_index and status == AnswerStatus.NOT_FOUND else MESSAGES[status]
+            )[plan.language]
         elif overview is not None and overview.gaps:
             text += "\n" + _gap_note(plan, overview.gaps, run.zone)
         cited = set(CITATION_MARKER.findall(text))
@@ -403,7 +419,12 @@ class AnswerAgent:
             if _abstains(text):
                 problems = _abstention_problems(run)
                 if not problems:
-                    return AnswerStatus.NOT_FOUND, ""
+                    reminder = _recheck(run)
+                    if not reminder:
+                        return AnswerStatus.NOT_FOUND, ""
+                    # One extra turn of its own: the correction budget stays for the answer.
+                    items = [*result.to_input_list(), {"role": "user", "content": reminder}]
+                    continue
             else:
                 checked = review(text, run.facts())
                 if not checked.problems:
@@ -566,8 +587,17 @@ class AnswerAgent:
         else:
             outcome, error, result = self._execute(call, tools, run, remaining)
             if result is not None:
-                run.searched = True
+                run.no_index = result.content.get("availability") == "no_index"
+                if run.no_index:
+                    outcome = ToolOutcome.FAILED
+                else:
+                    run.searched = True
                 citations = run.add(result.evidence)
+                run.described += [
+                    c.id
+                    for c in citations
+                    if c.caption and c.verified is not False and c.id not in run.described
+                ]
                 if result.count is not None:
                     run.counts.append(CountFact(result.count, frozenset(c.id for c in citations)))
                 if observation := result.content.get("observation"):
@@ -585,6 +615,8 @@ class AnswerAgent:
         )
         if result is None:
             return json.dumps({"error": error}, ensure_ascii=False), ToolState.FAILED, None
+        if result.content.get("availability") == "no_index":
+            return _tool_message(result, citations, run), ToolState.FAILED, None
         return _tool_message(result, citations, run), ToolState.COMPLETED, len(citations)
 
     @staticmethod
@@ -754,11 +786,28 @@ def _abstains(text: str) -> bool:
 
 
 def _abstention_problems(run: _Run) -> list[str]:
-    if not run.searched:
+    if not run.searched and not run.no_index:
         return [f"No search has succeeded yet, so {ABSTAIN} is not justified. Search first."]
     if run.plan_count:
         return [f"The event count is {run.plan_count}. State it and cite the clips."]
     return []
+
+
+def _recheck(run: _Run) -> str:
+    """Once per question: a tool described clips, yet the model abstained.
+
+    Measured on Gemini (22 Dec 2026): a clip first listed without a caption kept the model
+    on NOT_FOUND after a tool returned the same id with a matching caption. One reminder
+    to reread those captions; abstaining again is accepted.
+    """
+    if run.rechecked or not run.described:
+        return ""
+    run.rechecked = True
+    ids = ", ".join(run.described[:MAX_RECHECK_IDS])
+    return (
+        f"Tool results gave captions for {ids}. Read them again: if one supports an "
+        f"answer, answer and cite it; otherwise reply {ABSTAIN} again."
+    )
 
 
 def _correction(problems: list[str]) -> str:

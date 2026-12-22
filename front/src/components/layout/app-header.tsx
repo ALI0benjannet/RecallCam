@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { RefObject } from "react";
+import { NotificationMenu } from "@/components/notification-menu";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { routeContext } from "@/components/layout/navigation";
 import { ServiceStatus } from "@/components/service-status";
@@ -90,6 +91,9 @@ export function AppHeader({
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         <ServiceStatus />
+        {user.permissions.includes("standing_queries:manage") && (
+          <NotificationMenu key={user.user_id} />
+        )}
         <div className="hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
         <AccountMenu user={user} onSignOut={onSignOut} />
       </div>

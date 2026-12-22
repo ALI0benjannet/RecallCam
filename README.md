@@ -2,14 +2,14 @@
 
 Video search and investigation with timestamped evidence. Docker Compose runs the frontend, backend, worker and infrastructure. Only LLM/VLM inference servers run natively or at another configured HTTP endpoint.
 
-The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, reports [indexing readiness](docs/Worker_Orchestration.md), handles playback preparation and runs retention sweeps. Indexing execution and live answers remain unavailable.
+The application currently implements login, fixed-role permissions, administrator-created accounts, camera metadata, private recording uploads/library/playback, opt-in retention and administrative audit with readable names. Administrators can explicitly [queue a recording](docs/Indexing_Queue.md) after upload. The worker publishes indexing requests to Redis, reports [indexing readiness](docs/Worker_Orchestration.md), handles playback preparation and runs retention sweeps. The connected pipeline has processed and published one real HallWide recording; see the scoped [team-testing receipt](docs/Team_Testing.md). [Investigate](docs/Investigation_Runtime.md) uses the configured LLM and authorized published data, including explicit no-index responses. [Query encoder services](docs/Query_Embedding_Services.md) supply semantic search; the baseline grounding HTTP service is integrated, while real grounding and broader quality acceptance remain.
 
 ## Project structure
 
 ```text
 front/       Next.js, TypeScript, Tailwind/shadcn UI, frontend Dockerfile
 backend/     FastAPI application and query/RAG modules
-worker/      Playback conversion, retention sweep, sequential AI runner and stage TODOs
+worker/      Playback conversion, retention sweep, sequential AI processing and index publication
 shared/      Shared Python settings, contracts and database adapters
 configs/     Versioned processing policy and prompt location
 migrations/  Alembic application database migrations
@@ -33,7 +33,7 @@ docker run --rm python:3.12-slim-bookworm python -c "import secrets; print(secre
 
 Copy the result into the private `.env`; the example deliberately has no usable signing key. The existing local environment already has a generated key. Its service URLs were updated for container routing while credentials/model choices and remote endpoints were preserved.
 
-Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access. [Processing profiles](docs/Processing_Configuration.md) capture versioned job settings; an optional `PROCESSING_CONFIG_PATH` leaves incomplete jobs visibly pending until explicitly resolved.
+Internal URLs use Compose service names: `postgres`, `redis`, `qdrant`, `object-storage`. Native model URLs use `host.docker.internal` and the actual serving port, or another reachable host/provider address. Model IDs, API styles, credentials, timeouts and device choices remain configurable. See [Containers](docs/Containers.md) for networking and native model access. [Processing profiles](docs/Processing_Configuration.md) capture versioned job settings; Compose selects the tracked `configs/processing.baseline.json` by default; URLs, credentials, devices and paths remain in private `.env`. An explicitly blank `PROCESSING_CONFIG_PATH` leaves incomplete jobs pending. Selecting a profile does not download weights or bypass processing readiness.
 
 ## Start the application
 
@@ -135,7 +135,7 @@ The later [explicit playback preparation](docs/Playback_Preparation.md) adds mig
 
 [Recording retention](docs/Recording_Retention.md) adds migration 0004, a read-only expiry preview and worker-only automatic deletion. The policy is off by default. Apply with `docker compose run --rm migrate`, then recreate with `docker compose up -d --force-recreate backend worker`. AI indexing remains unavailable.
 
-[P11 standalone captioning](docs/VLM_Captions.md) now provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. It defaults to `qwen/qwen3-vl-4b`; live stage registration awaits the frame and perception handoffs.
+[P11 standalone captioning](docs/VLM_Captions.md) provides native LM Studio and OpenAI-compatible image requests plus evidence-linked caption logic. The shared baseline uses `gemini-3.5-flash-lite` through Gemini's OpenAI-compatible endpoint; LM Studio (`qwen/qwen3-vl-4b`) remains supported as an alternative. Full-flow live acceptance remains pending.
 
 [P15 publication foundation](docs/Index_Publication.md) adds migration 0008 and a PostgreSQL catalogue for retrieval. Process creates staged metadata. Live publication remains disabled pending P14 validation of actual indexes.
 
@@ -159,3 +159,36 @@ Administrators can inspect [durable processing-attempt history](docs/Processing_
 [P15 index cleanup](docs/Index_Cleanup.md) adds worker-owned retirement/deletion of
 registered search entries and revision artifacts (migration 0014). Indexed deletion
 can return 202 while cleanup finishes; unindexed deletion keeps its 204 response.
+
+
+[Full processing wiring](docs/Full_Processing_Pipeline.md) now connects the seven
+real worker stages and claim-bound publication. Configure real model artifacts and
+the ignored local processing profile before using Process; incomplete jobs remain
+queued. This source integration awaits user-run acceptance and the local validation
+gate. It introduces no automatic indexing on upload.
+
+
+## Team testing baseline
+
+See [Team testing](docs/Team_Testing.md) for the successful real recording, restored
+conversation interface, manual model checks and acceptance limits. Configure the HTTP
+VLM/LLM in `.env` using `.env.example`: endpoint, protocol, model ID, model version and
+private key. The implementation requires a vision-capable OpenAI-compatible service,
+not a particular model/provider. The shared processing profile captures these resolved
+values for each job. Existing successful indexes and captured jobs remain unchanged.
+
+Temporal grounding now has a separate [HTTP service implementation](docs/Temporal_Grounding_Service.md)
+using the existing R06 baseline and caller-authorized original frames. See its guide
+for the current validation/deployment limits before claiming live grounding readiness.
+
+## Semantic query services
+
+Compose now includes internal `query-text-embeddings` and `query-visual-embeddings`
+services using the existing pinned indexing encoders and CPU runtime. Their URLs,
+identity checks, cache-only defaults and startup instructions are documented in
+[Query embedding services](docs/Query_Embedding_Services.md). Recreate the backend
+after updating `.env` so dense retrieval is configured. Grounding remains separate.
+
+[R14 watch rules and notifications](docs/Standing_Queries.md) adds supervisor/admin saved
+conditions, worker-only evaluation over new publications, an unread inbox and opt-in TLS
+SMTP delivery. Apply migration 0015 and configure the private environment before activation.

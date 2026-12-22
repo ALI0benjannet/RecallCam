@@ -1,6 +1,6 @@
 # Perception: detection, tracking and attributes (P08)
 
-Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). [`configured_perception_stage`](#configured-stage) builds it from a job's captured settings; it is not registered in `STAGES` until every stage and P15 publication exist. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
+Owner: Ali. Status: implemented and tested with an oracle detector, real FFmpeg decoding and a real YOLO11n run (see [Verification](#verification)). [`configured_perception_stage`](#configured-stage) builds it from a job's captured settings; it is now registered in the [production runtime](Full_Processing_Pipeline.md), with full-flow acceptance pending. It also runs the [P09 events](Events.md); P09 activity selection consumes its outputs next.
 
 P08 reads the [P06 CV frame stream](Video_Preparation.md#cv-frame-stream-for-perception-p08) at `ProcessingConfig.cv_fps` (5 FPS initially). It detects people, vehicles and bags, tracks them across the whole recording, names their colours and links bags to the people carrying them.
 
@@ -63,7 +63,7 @@ The whole recording is one continuous stream, so overlapping P06 chunks cannot d
 
 ## Attributes and association
 
-- **Colours.** Person: upper body (25–75 % width, 18–48 % height of the box) and lower body (28–72 %, 55–85 %). Vehicles and bags: the central 60 % of the box. Pixels are sampled on a 16 × 16 grid and named in HSV. A region needs 35 % agreement; a track needs at least three samples and 50 % agreement. Otherwise the colour stays unset, as P01 requires. Samples are taken every fifth frame of a track when the box is at least 40 px tall in the delivered frame.
+- **Colours.** Person: upper body (25–75 % width, 18–48 % height of the box) and lower body (28–72 %, 55–85 %). Vehicles and bags: the central 60 % of the box. Pixels are sampled on a 16 × 16 grid and named in HSV; a low-saturation blue band (hue 195–250°, saturation 0.08–0.30, value 0.20–0.70) names faded denim blue instead of grey. A region needs 35 % agreement; a track needs at least three samples and 50 % agreement. Otherwise the colour stays unset, as P01 requires. Samples are taken every fifth frame of a track when the box is at least 40 px tall in the delivered frame.
 - **Carried objects.** On each frame, a bag is counted with the person whose box, widened by 15 % on each side, contains at least half of the bag. A person carries a bag that spent at least half of its frames, and at least three frames, with them. The `CarriedObject` carries the bag's track ID, class, colour and that share as confidence.
 
 ## Outputs and checkpoints
@@ -107,6 +107,12 @@ On resume, the stage reloads `state` from the last committed manifest and replay
 
 **Configured stage (20 Dec 2026).** `tests/test_perception_factory.py` (12): valid pins; refused paths, suffixes, unpinned versions, placeholders, missing and altered files; altered weights fail before the detector or footage is touched; the captured `cv_device` wins over the deployment value; every manifest upload is fenced; a full run through real FFmpeg decoding. With the real YOLO11n pinned by hash, the factory ran 20 s of CITIC-MTMC HallWide on CPU: 100 CV frames, 75 detections, 3 tracks, 1 event and 2 chunks in 8.6 s.
 
+**Irregular frame timing (21 Dec 2026).** A real `Walk1.mpg` (MPEG-1) failed at perception in the first live run of the [full pipeline](Full_Processing_Pipeline.md). Causes and fix, in the shared P06 CV stream ([details](Video_Preparation.md#decoding-and-validation)): seeking now starts 1 s early and uses presentation times, and short holes skip their slots instead of failing; a hole over `max_gap_seconds` (2 s, a `PerceptionStage` parameter) still fails. ByteTrack already advances by the slot difference, so a skipped slot is a longer prediction step. The stage closes its progress on the frames actually processed, because P10–P14 require processed = total. [`tests/test_cv_stream_irregular.py`](../tests/test_cv_stream_irregular.py) (6) uses generated clips reproducing the `Walk1.mpg` timing (0.28 s first gap, duplicate times, a 0.6 s hole), a regular MPEG-PS clip, a 3 s hole, and shared candidate/CV IDs on `.mpg`. CITIC capture 1 *HallWide* (MP4) gave identical results before and after. The original `Walk1.mpg` was no longer available for a re-run.
+
 **Real footage (20 Dec 2026).** On nine CITIC-MTMC indoor runs with YOLO11n, 84 % of annotated people were found frame by frame: 95–100 % between 4 and 16 m from the camera, falling beyond 20 m. Speed was 8.6–14 frames/s on CPU. See [Perception evaluation](Perception_Evaluation.md).
 
-Not yet verified: detection precision against box annotations, colour accuracy under real lighting, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.
+**Colour accuracy (21 Dec 2026).** On CITIC-MTMC, upper colours were 100 % correct (38/38, coverage 81 %); lower colours 47 % (15/32): blue jeans were never named blue, and on *HallWide* black trousers read grey. A faded-denim rule (low-saturation blue) raised lower accuracy to 73 % (19/26) and cut wrong lower names from 17 to 7, with lower coverage 68 % → 55 %. See [Perception evaluation](Perception_Evaluation.md#colour-accuracy-p17).
+
+**Speed and memory (21 Dec 2026).** On CPU, perception ran at 0.6–2× real time (3–10 frames/s) with 0.7–0.8 GiB peak memory (1.1 GiB with YOLO at 960). Outside the detector, decoding, tracking, colours and P09 cost 38–110 ms per frame. A replay profile showed P08/P09 Python work at 1.4 ms per frame and the rest in FFmpeg, where each batch decoded to the end of the original; with that P06 bug fixed, 31–59 ms per frame, mostly decoding at full resolution. See [Perception evaluation](Perception_Evaluation.md#speed-and-memory-p17).
+
+Not yet verified: detection precision against box annotations, colour accuracy beyond black, grey and blue and at night, GPU speed, and the M2 targets on P05 camera-days with crowds, vehicles, bags and night scenes.

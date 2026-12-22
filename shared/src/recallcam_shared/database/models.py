@@ -337,6 +337,9 @@ class IndexingJob(VersionedRecord, TimestampedRecord, Base):
     source_sha256: Mapped[str] = mapped_column(String(64))
     current_stage: Mapped[str | None] = mapped_column(String(40))
     last_error: Mapped[str | None] = mapped_column(String(300))
+    queued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -380,11 +383,15 @@ class JobAttempt(VersionedRecord, TimestampedRecord, Base):
     __table_args__ = (
         UniqueConstraint("job_id", "attempt", name="uq_job_attempts_job_attempt"),
         CheckConstraint("attempt >= 1", name="attempt_positive"),
+        CheckConstraint(
+            "queue_wait_seconds IS NULL OR queue_wait_seconds >= 0", name="queue_wait_nonnegative"
+        ),
         CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="status_values"),
     )
     attempt_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     job_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("jobs.job_id", ondelete="CASCADE"))
     attempt: Mapped[int] = mapped_column(Integer)
+    queue_wait_seconds: Mapped[float | None] = mapped_column(Float)
     worker_id: Mapped[str] = mapped_column(String(120))
     claim_token: Mapped[UUID] = mapped_column(Uuid)
     status: Mapped[str] = mapped_column(String(24), default="running", server_default="running")
@@ -719,3 +726,79 @@ class PublishedIndex(TimestampedRecord, Base):
         Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"), primary_key=True
     )
     index_revision_id: Mapped[UUID] = mapped_column(Uuid, unique=True)
+
+
+class WatchRule(TimestampedRecord, Base):
+    __tablename__ = "watch_rules"
+    __table_args__ = (CheckConstraint("version >= 1", name="version_positive"),)
+    rule_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.user_id", ondelete="CASCADE"))
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="RESTRICT")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    timezone: Mapped[str] = mapped_column(String(100))
+    configuration: Mapped[dict] = mapped_column(JSONB)
+    plan: Mapped[dict] = mapped_column(JSONB)
+
+
+class WatchEvaluation(TimestampedRecord, Base):
+    __tablename__ = "watch_evaluations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','running','completed','skipped','failed')", name="status_values"
+        ),
+        CheckConstraint("attempts >= 0 AND rule_version >= 1", name="counters_valid"),
+        Index("ix_watch_evaluations_due", "status", "next_attempt_at"),
+    )
+    rule_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("watch_rules.rule_id", ondelete="CASCADE"), primary_key=True
+    )
+    rule_version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    index_revision_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("index_revisions.index_revision_id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    matches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class Notification(TimestampedRecord, Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id", "rule_version", "match_key", name="uq_notifications_rule_match"
+        ),
+        CheckConstraint(
+            "email_status IN ('disabled','pending','sent','failed')", name="email_status_values"
+        ),
+        Index("ix_notifications_user_created", "user_id", "created_at"),
+    )
+    notification_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.user_id", ondelete="CASCADE"))
+    rule_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("watch_rules.rule_id", ondelete="CASCADE")
+    )
+    rule_version: Mapped[int] = mapped_column(Integer)
+    video_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("videos.video_id", ondelete="CASCADE"))
+    index_revision_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("index_revisions.index_revision_id", ondelete="CASCADE")
+    )
+    match_key: Mapped[str] = mapped_column(String(64))
+    evidence: Mapped[dict] = mapped_column(JSONB)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_status: Mapped[str] = mapped_column(
+        String(16), default="disabled", server_default="disabled"
+    )
+    email_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    email_next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    email_error: Mapped[str | None] = mapped_column(String(300))

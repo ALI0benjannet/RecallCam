@@ -7,6 +7,10 @@ HTTP client (`recallcam_shared.inference.llm_router`). The OpenAI client does no
 of its own and the runner's opt-in retries stay off, so one failure is retried once, by
 the router, within the call's budget.
 
+The budget bounds the whole call: each attempt, each wait between attempts and each
+event of a stream gets only the time that is left, so a slow server can never keep a
+call past it.
+
 A model call is one turn; the SDK runs tools between turns and sends their results with
 the next one. Moving to another route therefore never repeats a tool. A stream is only
 moved before its first event: once anything was received, a failure ends the call and
@@ -16,6 +20,7 @@ the agent reports it.
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import openai
@@ -34,6 +39,7 @@ from recallcam_shared.inference.llm_router import (
     policy_for,
     transient,
 )
+from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
 
 LOCAL_PLACEHOLDER_KEY = "not-needed"  # local servers ignore it; the client requires a value
@@ -54,6 +60,7 @@ class RoutedChatModel(Model):
         models: dict[str, Model] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Any] = asyncio.sleep,
+        settings: Settings | None = None,
     ) -> None:
         self.policy = policy
         self.budget = budget_seconds
@@ -63,13 +70,28 @@ class RoutedChatModel(Model):
         self.model = policy.routes[0].model_id  # updated to the route that answered
         self._clock = clock
         self._sleep = sleep
+        self._settings = settings if models is None else None
 
     async def get_response(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            result = await self._get_response(*args, **kwargs)
+        except Exception as error:
+            if self._settings is not None:
+                observe(self._settings, "llm", False, error_code=_health_error(error))
+            raise
+        if self._settings is not None:
+            observe(self._settings, "llm", True)
+        return result
+
+    async def _get_response(self, *args: Any, **kwargs: Any) -> Any:
         attempts = self.policy.start(self.budget, self._clock)
         route = attempts.first()
         while True:
             try:
-                response = await self.models[route.name].get_response(*args, **kwargs)
+                async with _bounded(attempts):
+                    response = await self.models[route.name].get_response(*args, **kwargs)
+            except _OutOfTime:
+                raise _timeout() from None
             except Exception as error:  # noqa: BLE001 - classified below; others re-raised
                 failure = _failure(error)
                 if failure is None:
@@ -80,23 +102,46 @@ class RoutedChatModel(Model):
             return response
 
     async def stream_response(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        received = False
+        try:
+            async for event in self._stream_response(*args, **kwargs):
+                received = True
+                yield event
+        except Exception as error:
+            if self._settings is not None:
+                observe(self._settings, "llm", False, error_code=_health_error(error))
+            raise
+        if self._settings is not None:
+            observe(
+                self._settings, "llm", received, error_code=None if received else "EMPTY_RESPONSE"
+            )
+
+    async def _stream_response(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
         attempts = self.policy.start(self.budget, self._clock)
         route = attempts.first()
         while True:
             started = False
+            events = aiter(self.models[route.name].stream_response(*args, **kwargs))
             try:
-                async for event in self.models[route.name].stream_response(*args, **kwargs):
+                while True:
+                    async with _bounded(attempts):
+                        event = await anext(events, _END)
+                    if event is _END:
+                        return
                     if not started:
                         started = True
                         self.model = route.model_id
                     yield event
-                return
+            except _OutOfTime:
+                raise _timeout() from None
             except Exception as error:  # noqa: BLE001
                 failure = _failure(error)
                 if failure is None or started:
                     # Something reached the agent already: never restart it silently.
                     raise
                 route = await self._next(attempts, failure)
+            finally:
+                await _close(events)
 
     async def _next(self, attempts: Attempts, failure: Failure) -> Route:
         try:
@@ -110,6 +155,46 @@ class RoutedChatModel(Model):
     async def close(self) -> None:
         for model in self.models.values():
             await model.close()
+
+
+_END = object()  # the stream has no more events
+
+
+class _OutOfTime(Exception):
+    """The call's budget ran out during an attempt."""
+
+
+@asynccontextmanager
+async def _bounded(attempts: Attempts) -> AsyncIterator[None]:
+    """Run the block within the time the call has left; raise `_OutOfTime` after."""
+    remaining = attempts.remaining()
+    if remaining <= 0:
+        raise _OutOfTime
+    limit = asyncio.timeout(remaining)
+    try:
+        async with limit:
+            yield
+    except TimeoutError:
+        if limit.expired():
+            raise _OutOfTime from None
+        raise  # not this deadline: classified like any other error
+
+
+def _timeout() -> LLMError:
+    return LLMError(LLMErrorCode.TIMEOUT, "The LLM did not answer in time.")
+
+
+async def _close(events: AsyncIterator[Any]) -> None:
+    close = getattr(events, "aclose", None)
+    if close is not None:
+        await close()
+
+
+def _health_error(error: Exception) -> str:
+    if isinstance(error, LLMError):
+        return error.code.value
+    failure = _failure(error)
+    return failure.error.code.value if failure else "INVALID_RESPONSE"
 
 
 def _sdk_model(route: Route, budget: float) -> OpenAIChatCompletionsModel:
@@ -142,17 +227,14 @@ def answer_model(
     settings: Settings, policy: RoutePolicy | None = None
 ) -> tuple[RoutedChatModel, ModelSettings]:
     if settings.llm_api_style != "openai-compatible":
-        raise AnswerModelUnavailable(
-            "The answering agent needs LLM_API_STYLE=openai-compatible (LM Studio serves it "
-            "under /v1)."
-        )
+        raise AnswerModelUnavailable("The answering agent needs LLM_API_STYLE=openai-compatible.")
     if not settings.llm_router_enabled and not settings.llm_model_id:
         raise AnswerModelUnavailable("Set LLM_MODEL_ID to the served text model.")
     try:
         policy = policy or policy_for(settings)
     except LLMError as error:  # the routes are incomplete or not approved
         raise AnswerModelUnavailable(str(error)) from None
-    model = RoutedChatModel(policy, budget_seconds=settings.llm_timeout_seconds)
+    model = RoutedChatModel(policy, budget_seconds=settings.llm_timeout_seconds, settings=settings)
     model_settings = ModelSettings(
         temperature=0,
         max_tokens=settings.llm_max_output_tokens,

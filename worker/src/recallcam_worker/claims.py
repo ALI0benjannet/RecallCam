@@ -34,6 +34,7 @@ class Claim:
     camera: CameraConfiguration
     member: str
     runtime: RuntimePolicy | None = None
+    queue_wait_seconds: float | None = None
 
 
 def locked_job(session: Session, video_id: UUID, job_id: UUID):
@@ -108,6 +109,7 @@ def _recover(session: Session, video_id: UUID, job_id: UUID) -> str:
             row.last_error = None if retry else message
     if retry:
         job.status, job.current_stage = "pending_publication", None
+        job.queued_at = now
         event.published_at, event.last_error = None, None
     else:
         job.status, job.finished_at, job.last_error = "failed", now, message
@@ -189,6 +191,11 @@ def claim_next(factory, client, worker_id: str, *, enabled: bool) -> Claim | str
         ) + 1
         now = session.scalar(select(func.clock_timestamp()))
         token = uuid4()
+        queue_wait = (
+            (now - job.queued_at).total_seconds()
+            if job.queued_at is not None and now >= job.queued_at
+            else None
+        )
         job.status, job.started_at, job.last_error = "running", now, None
         session.add(
             JobAttempt(
@@ -197,9 +204,10 @@ def claim_next(factory, client, worker_id: str, *, enabled: bool) -> Claim | str
                 worker_id=worker_id,
                 claim_token=token,
                 attempt=number,
+                queue_wait_seconds=queue_wait,
                 heartbeat_at=now,
                 lease_expires_at=now + LEASE,
                 started_at=now,
             )
         )
-        return Claim(context, token, number, settings, camera, member, captured.runtime)
+        return Claim(context, token, number, settings, camera, member, captured.runtime, queue_wait)

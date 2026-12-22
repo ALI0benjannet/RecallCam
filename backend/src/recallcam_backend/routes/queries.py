@@ -53,8 +53,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/queries", tags=["queries"])
 
 UNAVAILABLE = (
-    "Questions are unavailable: no validated index is published yet. "
-    "Recordings can still be viewed in the library."
+    "The question workflow is not initialized. Check backend startup and language-model settings."
 )
 LLM_UNAVAILABLE = "The language model could not be reached. Try again in a moment."
 UNEXPECTED = "The question could not be processed. Try again."
@@ -74,8 +73,12 @@ class InvestigationStatus(BaseModel):
 @router.get("/status", response_model=InvestigationStatus)
 @require_permission(Permission.QUERIES_CREATE)
 def investigation_status(request: Request) -> InvestigationStatus:
-    available = request.app.state.investigator is not None
-    return InvestigationStatus(available=available, message=None if available else UNAVAILABLE)
+    investigator = request.app.state.investigator
+    if investigator is None:
+        return InvestigationStatus(available=False, message=UNAVAILABLE)
+    check = getattr(investigator, "configuration_error", lambda: None)
+    message = check()
+    return InvestigationStatus(available=message is None, message=message)
 
 
 @router.post("")
@@ -85,7 +88,9 @@ def ask_question(
 ) -> StreamingResponse:
     investigator: Investigator | None = request.app.state.investigator
     if investigator is None:
-        raise HTTPException(status_code=501, detail=UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=UNAVAILABLE)
+    if message := getattr(investigator, "configuration_error", lambda: None)():
+        raise HTTPException(status_code=503, detail=message)
     query_id = history.open_question(session, body, current.user_id)
     caller = Caller(current.user_id, current.role)
     return StreamingResponse(
@@ -143,9 +148,21 @@ async def _events(
                 LLMErrorCode.TIMEOUT,
                 LLMErrorCode.RATE_LIMITED,
             )
-            fail(
-                AnswerFailure.LLM_UNAVAILABLE if down else AnswerFailure.LLM_ERROR, LLM_UNAVAILABLE
-            )
+            message = {
+                LLMErrorCode.AUTHENTICATION: (
+                    "The language model provider refused the configured credentials."
+                ),
+                LLMErrorCode.REJECTED: (
+                    "The language model provider rejected the request. "
+                    "Check the model ID and API compatibility."
+                ),
+                LLMErrorCode.NOT_CONFIGURED: "The language-model configuration is incomplete.",
+                LLMErrorCode.INVALID_RESPONSE: (
+                    "The language model returned an invalid structured response. "
+                    "Please try again."
+                ),
+            }.get(error.code, LLM_UNAVAILABLE)
+            fail(AnswerFailure.LLM_UNAVAILABLE if down else AnswerFailure.LLM_ERROR, message)
         except Exception:
             logger.exception("Investigation failed")
             fail(StreamErrorCode.INTERNAL_ERROR, UNEXPECTED)

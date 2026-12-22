@@ -14,6 +14,23 @@ OpenAI Agents SDK for Python inside the online FastAPI workflow, with applicatio
 stream events for checked answer segments and tool activity in Next.js. Migration is
 pending; inference remains configured HTTP and periodic work remains in the worker.
 
+## Model health observation policy
+
+[Manual model health](Manual_Model_Health.md) limits model probes to explicit refresh.
+Actual inference successes/failures update a shared last-observed record. Periodic
+worker metrics and page polling read it without contacting providers; opening the app
+never generates a model request. This policy supersedes automatic startup/idle warm-up.
+New behavior awaits manual review; it does not alter backend/worker job ownership.
+
+## Normal online question runtime
+
+[Investigation runtime](Investigation_Runtime.md) is composed at API startup. LLM
+configuration, rather than published-index presence, controls whether questions can be
+submitted. Tools still enforce published revision scope and authorization. An empty
+archive is explained by the model/tool workflow without inventing counts or events.
+This is normal application behavior; new composition is untested pending user verification.
+No pipeline stage or publication is enabled by this change.
+
 ## 1. Components and boundaries
 
 ```text
@@ -163,7 +180,12 @@ HTTP adapters translate these operations into a configured server's protocol. Th
 
 Changing only a URL is sufficient when two services expose the same supported protocol. A different provider protocol requires a matching adapter; it must not spread provider-specific branches through API handlers or pipeline stages.
 
-The current VLM choice is **Qwen3-VL-4B-Instruct**. `lmstudio-community/Qwen3-VL-4B-Instruct-MLX-4bit` is the artifact already tested on one development machine. A different platform or service may expose the same model family under another runtime, artifact, or served identifier. Record the actual model and quantization in provenance; do not assume all variants produce identical results.
+The VLM and LLM are configured OpenAI-compatible HTTP services. Endpoints, protocols,
+credentials, IDs and model versions come from `.env`; code contains no model choice or
+provider URL fallback. Shared profiles reference these values and snapshot resolution
+captures concrete provenance. Vision support and the requested structured outputs must
+be supported by the selected deployment. Legacy native protocol support is optional.
+
 
 The text LLM is independently configurable. CV, tracking, and embedding choices continue to follow their specification modules and evaluation. This document does not require them to use HTTP or choose their exact deployment location.
 
@@ -185,9 +207,9 @@ S3_ENDPOINT_URL=http://object-storage:9000
 DATA_DIR=/app/data
 
 # Separate HTTP model services.
-VLM_API_STYLE=lmstudio-native
-VLM_BASE_URL=http://host.docker.internal:1234
-VLM_MODEL_ID=qwen/qwen3-vl-4b
+VLM_API_STYLE=openai-compatible
+VLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+VLM_MODEL_ID=gemini-3.5-flash-lite
 VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 
@@ -231,7 +253,7 @@ Compose packages all application and infrastructure services, while LLM/VLM serv
 
 The initial scaffold realizes these folder/service boundaries without implementing the full product. It does not add a team allocation, hardware target, model-selection mandate, or reduced version of the cahier des charges. The intended result remains one application architecture with configurable deployments and a sequential background indexing implementation.
 
-[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. Global registration remains pending effective settings, the remaining stages and validated publication. The current LM Studio served ID is configurable and defaults to `qwen/qwen3-vl-4b`.
+[P11 captioning](VLM_Captions.md) supplies the HTTP adapter, caption logic and a checkpointed stage consuming committed P06/P09 manifests. The shared prompt is `caption.v2`; HTTP model identity comes from `.env`. [Team testing](Team_Testing.md) records one complete real publication and user-reported questions.
 
 ### Effective job inputs
 
@@ -244,3 +266,24 @@ uses the recording lock to fence active producers against deletion. A worker-onl
 maintenance scan cleans retired/deleting revisions and retries provider failures.
 The backend can return 202 for pending indexed deletion and never issues Qdrant
 cleanup requests. The normal indexing queue and live publication gates are unchanged.
+
+## Temporal grounding boundary
+
+The [grounding service](Temporal_Grounding_Service.md) performs R06 inference in a
+separate CPU container. The application API owns authorization, original verification
+and request-time FFmpeg sampling; it loads no encoder weights. Temporary files are
+removed after decoding/inference. Background/indexing ownership is unchanged.
+
+## Query encoder serving
+
+[Query embedding services](Query_Embedding_Services.md) host the existing pinned
+text and visual-query encoders in two internal CPU containers. The application API
+calls HTTP; indexing stays sequential in the worker. This completes the encoder
+serving implementation, with verification limits recorded in that document.
+
+## Standing-query boundary
+
+[R14](Standing_Queries.md) evaluates eligible new publications in a worker maintenance
+loop. FastAPI handles rule/notification requests and authenticated WebSocket invalidations.
+PostgreSQL owns evaluation and SMTP outbox recovery; Redis carries no evidence or email
+contents. No scheduled evaluation or email sender runs in the API.

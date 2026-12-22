@@ -71,6 +71,39 @@ def test_snapshot_roundtrip_provenance_secrets_and_runtime_binding():
     assert effective.vlm_api_key.get_secret_value() == "private-secret"
 
 
+def test_http_models_are_resolved_from_environment_before_capture():
+    settings, camera, profile = inputs()
+    document = profile.model_dump(mode="json")
+    for role in ("vlm", "llm"):
+        document[role + "_model"].update(
+            model_id="env:" + role.upper() + "_MODEL_ID",
+            model_version="env:" + role.upper() + "_MODEL_VERSION",
+        )
+    template = ProcessingConfig.model_validate(document)
+    settings = settings.model_copy(
+        update={"vlm_model_version": "vision-v1", "llm_model_version": "text-v1"}
+    )
+    revision, captured = capture_configuration(settings, camera, template)
+    snapshot = validate_configuration(captured, revision)
+    assert snapshot.execution_ready
+    assert snapshot.processing_config.vlm_model.model_id == settings.vlm_model_id
+    assert snapshot.processing_config.vlm_model.model_version == "vision-v1"
+    assert snapshot.processing_config.llm_model.model_version == "text-v1"
+    assert template.vlm_model.model_id == "env:VLM_MODEL_ID"
+    changed, _ = capture_configuration(
+        settings.model_copy(update={"vlm_model_version": "vision-v2"}), camera, template
+    )
+    assert changed != revision
+    assert (
+        validate_configuration(captured, revision).processing_config.vlm_model.model_version
+        == "vision-v1"
+    )
+    _, incomplete = capture_configuration(
+        settings.model_copy(update={"vlm_model_version": ""}), camera, template
+    )
+    assert not incomplete["execution_ready"] and "placeholders" in incomplete["pending"]
+
+
 @pytest.mark.parametrize("field", ["batch_size", "selection_policy_version", "vlm_model"])
 def test_processing_changes_get_new_revisions(field):
     settings, camera, profile = inputs()

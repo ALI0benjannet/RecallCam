@@ -89,7 +89,7 @@ It matches `video_id`, `index_revision_id`, `chunk_id` and `kind="chunk"` (summa
 
 P13 refuses to run when visual embeddings or caption outputs do not cover exactly the final chunks, a chunk has two visual embeddings, or a P10 batch is missing or reordered.
 
-`configured_visual_stage(factory, storage, settings)` and `configured_text_stage(factory, storage, settings)` build the stages with SigLIP or E5 from the job's configuration on `EMBEDDING_DEVICE`, and the configured Qdrant, like `configured_caption_stage`. They are **not** in `STAGES`: registration waits for every stage and P15 publication.
+`configured_visual_stage(factory, storage, settings)` and `configured_text_stage(factory, storage, settings)` build the stages with SigLIP or E5 from the job's configuration on `EMBEDDING_DEVICE`, and the configured Qdrant, like `configured_caption_stage`. The [production runtime](Full_Processing_Pipeline.md) now registers both factories with all other stages and claim-bound publication; full-flow acceptance remains pending.
 
 ## Stage, batches and checkpoints
 
@@ -107,7 +107,7 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 
 ## Deletion and cleanup
 
-`QdrantIndex.delete(collection, video_id=..., revision_id=...)` is now called by [P15 worker cleanup](Index_Cleanup.md) for inventoried destinations on deletion/retention and superseded revisions. The configured P13 factory registers targets and uses P03 fenced index/storage wrappers. Direct component tests stay independent. Global registration and live publication remain pending.
+`QdrantIndex.delete(collection, video_id=..., revision_id=...)` is now called by [P15 worker cleanup](Index_Cleanup.md) for inventoried destinations on deletion/retention and superseded revisions. The configured P13 factory registers targets and uses P03 fenced index/storage wrappers. Direct component tests stay independent. Production registration is connected; real indexing/publication acceptance remains pending.
 
 ## Pending
 
@@ -128,3 +128,11 @@ A chunk without a caption (an explicitly skipped static chunk) gets only its vis
 - One opt-in test with the real model (`RECALLCAM_E5_TEST=1`), passed in a temporary container: `intfloat/multilingual-e5-base` at revision `d128750597153bb5987e10b1c3493a34e5a4502a`, CPU PyTorch. "quelqu'un à vélo près de l'entrée", "camionnette garée" and "cyclist near the door" each score higher on the matching English caption.
 
 No real captions, P15 publication or retrieval quality were tested.
+
+## Query-serving handoff
+
+[Query embedding services](Query_Embedding_Services.md) now serve the same pinned
+E5/SigLIP encoders through HTTP. Compose and `.env.example` supply the matching
+query identities/spaces/collections. This supersedes the earlier unresolved query
+encoder hosting choice; serving acceptance is recorded in that document. Index
+formats, P13 ownership and processing-time embedding execution are unchanged.

@@ -260,3 +260,50 @@ def test_stage_tracks_a_figure_through_real_decoding_and_resumes_identically(tmp
     assert {k: v.record for k, v in resumed.session.rows.items()} == {
         k: v.record for k, v in writer.session.rows.items()
     }
+
+
+def test_stage_uses_source_end_without_shifting_last_seen_selection(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from test_perception import OracleDetector, frame
+
+    from recallcam_worker.selection import SelectionBuilder
+
+    original = tmp_path / "original.bin"
+    original.write_bytes(b"synthetic-decoder-input")
+    storage = FakeStorage(original)
+    monkeypatch.setattr(
+        "recallcam_worker.stages.perception.probe_video",
+        lambda *a: SimpleNamespace(
+            duration=1.936,
+            frame_rate=25,
+            width=160,
+            height=120,
+            relative_video_start=0,
+            video_end=1.936,
+        ),
+    )
+    # Decoded PTS need not equal the nominal requested slots (VFR / short MPEG gaps).
+    monkeypatch.setattr(
+        "recallcam_worker.stages.perception.iter_cv_frames",
+        lambda *a, **kw: iter(frame(k) for k in range(10)),
+    )
+    ended = []
+    old = SelectionBuilder.track_ended
+
+    def record_end(self, track_id, last_t):
+        ended.append(last_t)
+        old(self, track_id, last_t)
+
+    monkeypatch.setattr(SelectionBuilder, "track_ended", record_end)
+    writer = FakeWriter(config())
+    PerceptionStage(
+        storage,
+        lambda _: StoredRecording(START, original.stat().st_size),
+        Settings(_env_file=None, data_dir=tmp_path / "data"),
+        OracleDetector(),
+    )(context(), writer)
+    loaded = manifests(storage, writer, tmp_path)
+    tracks = [t for m in loaded for t in m["tracks"]]
+    assert tracks and all(t.t_end == 1.936 for t in tracks)
+    assert ended and all(t == 1.8 for t in ended)

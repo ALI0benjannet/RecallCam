@@ -1,4 +1,4 @@
-"""P15 transactional foundation. Never registered until real P14 validation is available."""
+"""P15 transactional publication, bound to the active claim by the indexing consumer."""
 
 from dataclasses import dataclass
 

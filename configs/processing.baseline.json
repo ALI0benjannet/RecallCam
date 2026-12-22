@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "producer_version": "recallcam-profile/1.0.0",
+  "config_revision": "recallcam-baseline/3",
+  "cv_fps": 5,
+  "chunk_duration_seconds": 10,
+  "chunk_overlap_seconds": 2,
+  "candidate_keyframe_interval_seconds": 2,
+  "activity_selection": true,
+  "redundancy_filtering": true,
+  "selection_policy_version": "p09-selection/0.1@sha256:42d2c970de4d1c96dada2d32a9139e5d9d1fb81eb7e20befeeff8ce720f39996",
+  "cv_model": {
+    "model_id": "yolo11n.pt",
+    "model_version": "sha256:0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+  },
+  "tracker": {
+    "model_id": "recallcam-bytetrack",
+    "model_version": "sha256:d2654728d6cf131aa802d1ecc6039580e6346b32229b32028a9133348f161f74"
+  },
+  "visual_embedding_model": {
+    "model_id": "google/siglip-base-patch16-256-multilingual",
+    "model_version": "8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6",
+    "embedding_space": "siglip-multilingual-8952a4eafcde-pool-mean-v1",
+    "dimensions": 768
+  },
+  "text_embedding_model": {
+    "model_id": "intfloat/multilingual-e5-base",
+    "model_version": "d128750597153bb5987e10b1c3493a34e5a4502a",
+    "embedding_space": "multilingual-e5-base-d12875059715-mean-prefix-v1",
+    "dimensions": 768
+  },
+  "vlm_model": {
+    "model_id": "env:VLM_MODEL_ID",
+    "model_version": "env:VLM_MODEL_VERSION",
+    "prompt_version": "caption.v2"
+  },
+  "llm_model": {
+    "model_id": "env:LLM_MODEL_ID",
+    "model_version": "env:LLM_MODEL_VERSION",
+    "prompt_version": "summary.v0.1"
+  },
+  "batch_size": 1
+}

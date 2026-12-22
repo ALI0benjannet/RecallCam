@@ -199,11 +199,13 @@ class PrivateClipFrameSource:
         settings: Settings,
         *,
         clock: Callable[[], float] = time.monotonic,
+        frame_limit: int | None = None,
     ):
         self.resolver, self.storage, self.settings, self.clock = resolver, storage, settings, clock
+        self.frame_limit = settings.vlm_max_frames if frame_limit is None else frame_limit
 
     def frames(
-        self, clip: EvidenceItem, *, max_frames: int, timeout: float
+        self, clip: EvidenceItem, *, max_frames: int, timeout: float, fps: float | None = None
     ) -> list[InspectionFrame]:
         if (
             isinstance(timeout, bool)
@@ -215,9 +217,16 @@ class PrivateClipFrameSource:
         if (
             isinstance(max_frames, bool)
             or not isinstance(max_frames, int)
-            or not 1 <= max_frames <= self.settings.vlm_max_frames
+            or not 1 <= max_frames <= self.frame_limit
         ):
             raise ToolError("Frame loading needs a bounded frame count.")
+        if fps is not None and (
+            isinstance(fps, bool)
+            or not isinstance(fps, (int, float))
+            or not math.isfinite(fps)
+            or not 0 < fps <= 2
+        ):
+            raise ToolError("Frame loading needs a bounded sampling rate.")
         deadline = self.clock() + timeout
 
         def remaining():
@@ -276,8 +285,12 @@ class PrivateClipFrameSource:
                 frames = []
                 span = clip.t_end - clip.t_start
                 count = min(max_frames, max(1, int(span * source.frame_rate)))
+                if fps is not None:
+                    count = math.ceil(span * fps)
+                    if count > max_frames:
+                        raise ToolError("The grounding window exceeds its frame limit.")
                 for i in range(count):
-                    target = clip.t_start + span * i / count
+                    target = clip.t_start + (span * i / count if fps is None else i / fps)
                     output = root / "frame.png"
                     diagnostic = _run_frame(
                         [

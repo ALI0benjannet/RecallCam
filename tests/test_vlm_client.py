@@ -32,6 +32,7 @@ def client(*steps, **overrides):
         "vlm_base_url": "http://localhost:1234",
         "vlm_api_style": "lmstudio-native",
         "vlm_max_retries": 0,
+        "vlm_max_output_tokens": 512,
     } | overrides
     return (
         HttpVLMClient(Settings(_env_file=None, **config), transport=httpx.MockTransport(handler)),
@@ -88,6 +89,32 @@ def test_openai_compatible_wire_format():
     assert "authorization" not in requests[0].headers
     assert body["messages"][0]["role"] == "system"
     assert body["messages"][1]["content"][1]["type"] == "image_url"
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://vision.example.test/v1",
+        "https://vision.example.test/custom/api",
+        "https://vision.example.test",
+    ],
+)
+def test_openai_compatible_arbitrary_base_url(base):
+    response = httpx.Response(
+        200, json={"choices": [{"message": {"content": "answer"}, "finish_reason": "stop"}]}
+    )
+    model, requests = client(
+        response,
+        vlm_api_style="openai-compatible",
+        vlm_base_url=base,
+        vlm_model_id="configured-vision-model",
+        vlm_api_key="private-key",
+    )
+    with model:
+        assert describe(model).text == "answer"
+    assert str(requests[0].url) == base + "/chat/completions"
+    assert json.loads(requests[0].content)["model"] == "configured-vision-model"
+    assert requests[0].headers["authorization"] == "Bearer private-key"
 
 
 def test_per_call_budget_is_capped_and_does_not_mutate_client_defaults():
@@ -201,7 +228,8 @@ def test_invalid_or_tool_responses_fail(body):
     "style,url",
     [
         ("lmstudio-native", "http://localhost:1234/api/v1/chat"),
-        ("openai-compatible", "http://localhost:1234"),
+        ("openai-compatible", "http://localhost:1234/v1/chat/completions"),
+        ("openai-compatible", "http://localhost:1234/v1?key=private"),
     ],
 )
 def test_invalid_base_urls_fail_before_request(style, url):

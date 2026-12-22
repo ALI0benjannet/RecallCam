@@ -36,10 +36,11 @@ from recallcam_worker.colours import (
     region_colour,
 )
 from recallcam_worker.preparation import CVFrame
+from recallcam_worker.timeline import observation_end, recording_bound
 from recallcam_worker.tracking import Box, ByteTracker, FrameAssignment, TrackerSettings, TrackInput
 
-PRODUCER = "p08-perception/0.1"
-STATE_VERSION = 2
+PRODUCER = "p08-perception/0.2"
+STATE_VERSION = 3
 BAGS = frozenset({ObjectClass.BACKPACK, ObjectClass.HANDBAG, ObjectClass.SUITCASE})
 
 
@@ -144,6 +145,7 @@ class PerceptionEngine:
         camera_id: UUID,
         index_revision_id: UUID,
         cv_fps: float,
+        recording_end: float,
         keyframe_interval: float,
         cv_model: ModelSettings,
         detector: Detector,
@@ -156,6 +158,7 @@ class PerceptionEngine:
             "camera_id": camera_id,
             "index_revision_id": index_revision_id,
         }
+        self.recording_end = recording_bound(recording_end)
         self.cv_fps = cv_fps
         steps = keyframe_interval * cv_fps
         # CV frames on the candidate-keyframe grid share P06's stored frame IDs.
@@ -195,6 +198,7 @@ class PerceptionEngine:
             "version": STATE_VERSION,
             "settings": self.settings.as_dict(),
             "cv_fps": self.cv_fps,
+            "recording_end": self.recording_end,
             "cv_model": self.cv_model.model_dump(mode="json"),
             "frames_done": self.frames_done,
             "tracker": self.tracker.to_state(),
@@ -219,6 +223,7 @@ class PerceptionEngine:
             raise PerceptionError("Unsupported perception checkpoint version.")
         if (
             state["settings"] != self.settings.as_dict()
+            or state["recording_end"] != self.recording_end
             or state["cv_fps"] != self.cv_fps
             or state["cv_model"] != self.cv_model.model_dump(mode="json")
         ):
@@ -254,6 +259,8 @@ class PerceptionEngine:
 
     def _frame(self, frame: CVFrame, raw: list[RawDetection], output: BatchOutput) -> None:
         reference = frame.reference
+        if not 0 <= reference.t < self.recording_end:
+            raise PerceptionError("A CV frame lies outside the recording timeline.")
         slot = math.floor(reference.t * self.cv_fps + 1e-6)
         boxes = []
         for item in raw:
@@ -441,7 +448,7 @@ class PerceptionEngine:
             if decided:
                 attributes["colour"], attributes["colour_confidence"] = decided
         start_abs = datetime.fromisoformat(summary.first_t_abs)
-        t_end = summary.last_t + 1 / self.cv_fps
+        t_end = observation_end(summary.last_t, 1 / self.cv_fps, self.recording_end)
         return Track(
             **self.scope,
             t_start=summary.first_t,

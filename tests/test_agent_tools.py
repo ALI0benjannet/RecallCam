@@ -131,8 +131,14 @@ def ranged(start, end, **changes):
     return plan(time_range=at(start, end) | {"timezone": "Africa/Tunis"}, **changes)
 
 
-def test_only_tools_with_a_dependency_are_offered():
-    assert [t.name for t in toolkit().tools()] == ["search_chunks", "query_events"]
+def test_all_tool_schemas_are_offered_even_without_optional_services():
+    assert [t.name for t in toolkit().tools()] == [
+        "search_chunks",
+        "query_events",
+        "get_summary",
+        "ground_moment",
+        "inspect_clip",
+    ]
     full = toolkit(
         summaries=Summaries(), grounder=TrainedGrounder(Predictor()), inspector=Inspector()
     )
@@ -186,9 +192,12 @@ def test_sensitive_rewrite_is_refused(text):
 def test_missing_text_search_is_an_error_not_an_empty_result():
     search = build_search()
     search.caption = search.visual = search.lexical = None
-    assert "search_chunks" not in [t.name for t in toolkit(search=search).tools()]
-    with pytest.raises(ToolError, match="No published index"):
-        call(toolkit(read=lambda: catalogue(None)), "search_chunks", text="person")
+    assert "search_chunks" in [t.name for t in toolkit(search=search).tools()]
+    with pytest.raises(ToolError, match="Text search is unavailable"):
+        call(toolkit(search=search), "search_chunks", text="person")
+    result = call(toolkit(read=lambda: catalogue(None)), "search_chunks", text="person")
+    assert result.content["availability"] == "no_index"
+    assert result.count is None and not result.evidence
 
 
 def test_recording_deleted_during_the_search_is_dropped():
@@ -340,7 +349,12 @@ def test_agent_seeds_captions_then_grounds_inspects_and_answers():
     assert answer.citations[0].verified is True and answer.citations[0].t_start == 2
 
 
-def test_agent_never_turns_an_unavailable_index_into_not_found():
+def test_agent_explains_missing_index_without_claiming_zero_events():
     kit = toolkit(read=lambda: catalogue(None))
     llm = ScriptedLLM(("search_chunks", {"text": "person"}), "NOT_FOUND", "NOT_FOUND")
-    assert AnswerAgent(llm).answer(QUERY, kit.plan, kit.tools()).status == AnswerStatus.FAILED
+    answer = AnswerAgent(llm).answer(QUERY, kit.plan, kit.tools())
+    assert answer.status == AnswerStatus.NOT_FOUND
+    assert answer.count is None and not answer.citations
+    assert "indexed recording data" in answer.text
+    assert "does not mean that nothing happened" in answer.text
+    assert answer.tool_calls[0].outcome == ToolOutcome.FAILED

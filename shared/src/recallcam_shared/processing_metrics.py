@@ -51,6 +51,31 @@ class StageHistory(StageMeasurement):
     name: StageName
 
 
+class StageProcessingTotals(Contract):
+    name: StageName
+    measured_attempts: int = Field(ge=1)
+    elapsed_seconds: float | None = Field(default=None, ge=0)
+    worker_cpu_seconds: float | None = Field(default=None, ge=0)
+
+
+class JobProcessingTotals(Contract):
+    """One video's processing revision, including every retry, independent of pagination."""
+
+    index_revision_id: UUID
+    status: Literal["pending_publication", "queued", "running", "failed", "succeeded"]
+    attempt_count: int = Field(ge=1)
+    measured_attempt_count: int = Field(ge=0)
+    measurement_state: Literal["complete", "in_progress", "partial", "unavailable"]
+    measured_processing_seconds: float | None = Field(default=None, ge=0)
+    measured_worker_cpu_seconds: float | None = Field(default=None, ge=0)
+    max_sampled_worker_rss_bytes: int | None = Field(default=None, gt=0)
+    queue_wait_seconds: float | None = Field(default=None, ge=0)
+    queue_wait_measured_attempts: int = Field(ge=0)
+    pending_queue_wait_seconds: float | None = Field(default=None, ge=0)
+    turnaround_seconds: float | None = Field(default=None, ge=0)
+    stages: list[StageProcessingTotals] = Field(default_factory=list)
+
+
 class AttemptHistory(Contract):
     attempt_id: UUID
     job_id: UUID
@@ -63,12 +88,14 @@ class AttemptHistory(Contract):
     started_at: datetime
     finished_at: datetime | None
     recorded_at: datetime | None = None
+    queue_wait_seconds: float | None = Field(default=None, ge=0)
     elapsed_seconds: float | None = None
     worker_cpu_seconds: float | None = None
     max_sampled_worker_rss_bytes: int | None = None
     environment: MeasurementEnvironment | None = None
     models: dict[str, ModelSettings] = Field(default_factory=dict)
     stages: list[StageHistory] = Field(default_factory=list)
+    job_totals: JobProcessingTotals | None = None
 
 
 class ProcessingHistory(Contract):

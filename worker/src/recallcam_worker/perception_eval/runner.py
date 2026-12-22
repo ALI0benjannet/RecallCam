@@ -95,6 +95,7 @@ def run_perception(
     config: ProcessingConfig,
     start: datetime,
     frames_per_batch: int = 150,
+    scale_width: int | None = None,
 ) -> list[dict]:
     """Run the stage over ``video`` and return its validated batch manifests in order."""
     workdir.mkdir(parents=True, exist_ok=True)
@@ -118,6 +119,7 @@ def run_perception(
         Settings(_env_file=None, data_dir=workdir / "data"),
         detector,
         frames_per_batch=frames_per_batch,
+        scale_width=scale_width,
     )
     writer = _LocalWriter(config, camera)
     stage(context, writer)

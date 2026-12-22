@@ -1,4 +1,9 @@
-"""Worker-only LM Studio discovery and idle JIT warm-up. No model administration API."""
+"""Legacy discovery/warm-up helpers, retained for compatibility.
+
+The normal telemetry collector no longer imports or calls this module. Model health
+is read from cached observations; only explicit refresh or actual inference contacts
+a provider. Do not reintroduce this helper into periodic collection.
+"""
 
 import hashlib
 import json

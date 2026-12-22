@@ -253,6 +253,23 @@ def test_valid_plan():
     assert llm.calls[0]["available_cameras"] == [{"id": str(CAM), "name": "Entrance"}]
 
 
+@pytest.mark.parametrize("word", ["today", "aujourd'hui", "اليوم"])
+def test_explicit_today_survives_a_model_omission_and_uses_camera_timezone(word):
+    context = PlanningContext(
+        now=datetime(2026, 12, 16, 23, 30, tzinfo=ZoneInfo("UTC")),
+        default_timezone="UTC",
+        cameras={CAM: CameraInfo(name="Entrance", timezone=TUNIS)},
+    )
+    llm = ScriptedLLM(
+        draft(question_type="Q6", aggregation="exists", camera_ids=[], time_expression=None)
+    )
+    plan = QueryPlanner(llm).plan(f"Was anyone visible {word}?", context)
+    assert isinstance(plan, QueryPlan)
+    assert plan.time_range.timezone == TUNIS
+    assert plan.time_range.t_start_abs == local(17, 0)
+    assert plan.time_range.t_end_abs == local(18, 0)
+
+
 def test_retries_with_feedback_then_succeeds():
     llm = ScriptedLLM("not json", draft())
     assert isinstance(QueryPlanner(llm).plan(QUESTION, CONTEXT), QueryPlan)
@@ -296,10 +313,12 @@ def test_sensitive_llm_output_rejected():
     assert result.code == QueryErrorCode.SENSITIVE_ATTRIBUTE
 
 
-def test_no_authorized_cameras():
+def test_empty_camera_archive_can_still_be_planned():
     context = PlanningContext(now=NOW, default_timezone=TUNIS)
-    result = QueryPlanner(ScriptedLLM()).plan(QUESTION, context)
-    assert result.code == QueryErrorCode.NO_AUTHORIZED_SCOPE
+    llm = ScriptedLLM(draft(camera_ids=[]))
+    result = QueryPlanner(llm).plan(QUESTION, context)
+    assert isinstance(result, QueryPlan) and result.camera_ids == []
+    assert llm.calls
 
 
 def test_camera_timezone_used_for_resolution():
@@ -448,3 +467,47 @@ def test_follow_up_flag_without_previous_plan_is_ignored():
     llm = ScriptedLLM(follow_up(time_expression="ce matin", search_text="person entering"))
     plan = QueryPlanner(llm).plan("Et ce matin ?", TWO_CAMERAS)
     assert plan.subjects == [] and plan.time_range.t_start_abs == local(17, 6)
+
+
+# --- 22 Dec 2026: prompt v0.3 follow-ups -------------------------------------
+
+TWO_CAMERAS = PlanningContext(
+    now=NOW,
+    default_timezone=TUNIS,
+    cameras={
+        CAM: CameraInfo(name="Entrance", timezone=TUNIS),
+        PARKING: CameraInfo(name="Parking", timezone=TUNIS),
+    },
+)
+
+
+def test_every_camera_listed_means_no_camera_filter():
+    llm = ScriptedLLM(
+        draft(question_type="Q3", aggregation="summary", camera_ids=[str(CAM), str(PARKING)])
+    )
+    plan = QueryPlanner(llm).plan("Résume ce matin sur toutes les caméras", TWO_CAMERAS)
+    assert plan.camera_ids == []
+
+
+def test_follow_keeps_both_cameras_even_when_they_are_all_of_them():
+    llm = ScriptedLLM(draft(question_type="Q5", camera_ids=[str(CAM), str(PARKING)]))
+    plan = QueryPlanner(llm).plan("Suis la personne de l'entrée au parking ce matin", TWO_CAMERAS)
+    assert sorted(map(str, plan.camera_ids)) == sorted([str(CAM), str(PARKING)])
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Did the car seen yesterday come back today?",
+        "La voiture d'hier est-elle revenue aujourd'hui ?",
+        "هل رجعت السيارة التي رأيناها أمس اليوم؟",
+    ],
+)
+def test_today_fallback_ignores_an_earlier_day_in_the_question(question):
+    llm = ScriptedLLM(draft(time_expression=None))
+    plan = QueryPlanner(llm).plan(question, CONTEXT)
+    assert (plan.time_range.t_start_abs, plan.time_range.t_end_abs) == (local(17, 0), local(18, 0))
+
+
+def test_who_is_with_elided_article_is_sensitive():
+    assert find_sensitive("Qui est l'homme au manteau noir ?")

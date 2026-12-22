@@ -7,9 +7,9 @@ Owner: Ons (R12). The `/chat` page sends a question, shows the progress, then di
 19 December 2026: the chat follows [Agent runtime and streaming](Agent_Runtime_and_Streaming.md).
 While the agent works, the page shows a card for each lookup, then the answer
 sentence by sentence as R11 accepts it, then the final checked answer. The stream
-events are a **draft (0.1) still to be agreed with Boutheina (R01)**.
+events follow the agreed **1.0** stream contract. Normal application composition is described in [Investigation runtime](Investigation_Runtime.md); its new wiring is unverified pending the user’s manual test.
 
-**Today the page says that questions are unavailable.** No index is published, so nothing live can be searched. A clearly labelled sample shows the page with invented records.
+**Questions no longer require a published index.** A configured text LLM receives real questions and tool schemas through the normal runtime. An empty archive produces an explicit missing-index explanation, not an invented result or zero count. A clearly labelled sample remains available separately. New runtime wiring is untested at the user’s request.
 
 | Part | Code |
 | --- | --- |
@@ -26,7 +26,7 @@ Both routes need `queries:create`.
 | Route | Result |
 | --- | --- |
 | `GET /api/queries/status` | `{available, message}` |
-| `POST /api/queries` | Body: `question`, `purpose` (the reason for the search, 3 to 300 characters, required by [R13](Query_History.md)), and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 501 while the workflow is unavailable |
+| `POST /api/queries` | Body: `question`, `purpose` (the reason for the search, 3 to 300 characters, required by [R13](Query_History.md)), and optionally `camera_ids`, `t_start_abs` and `t_end_abs` (with a UTC offset, both or neither). HTTP 503 while the workflow/model configuration is unavailable; no index is not an HTTP gate |
 
 ### Stream
 
@@ -88,16 +88,18 @@ anything after the final line. It reads lines split across network chunks.
 - Each lookup shows a small card: a spinner while it runs, then a tick with the number
   of clips ("no match" for 0), a cross if it failed, or a dash if stopped.
 
-## To connect it to live data
+## Application wiring
 
-Set `app.state.investigator` in [`main.py`](../backend/src/recallcam_backend/main.py) to an `Investigator`. It needs:
+FastAPI lifespan installs the [normal runtime](Investigation_Runtime.md). It binds the
+configured LLM router, SDK agent, real catalogue/cameras, PostgreSQL readers, Qdrant
+readers, private VLM inspection and configurable encoder/grounding HTTP adapters.
+All five tool schemas are exposed. Missing services remain explicitly unavailable;
+there is no fixture fallback and no development-mode flag.
 
-| Input | From |
-| --- | --- |
-| Published revisions (`catalogue`) | P15, Mohamed Elgheith |
-| Search (`ranker`) | P08/P09 (Ali), P10/P13 (Gheith Mahmoud) |
-| Captions and clip inspection | P11 and R10, Mohamed Elgheith |
-| Served language model | `LLM_MODEL_ID`, with `agent=AnswerAgent(model, model_settings=settings)` where `model, settings = answer_model(app_settings)` |
+Actual footage answers still require published revisions and compatible configured
+retrieval/grounding services. Empty archives can nevertheless complete a model/tool
+conversation and explain missing data. New wiring and real-provider round trips remain
+unverified; see the runtime guide’s manual procedure before merging.
 
 ## Status
 
@@ -108,3 +110,9 @@ Set `app.state.investigator` in [`main.py`](../backend/src/recallcam_backend/mai
 - No real model, index, surveillance footage or object storage was used.
 - One camera or all cameras can be chosen. The API accepts a list.
 - Each question is independent and needs a reason. The page is cleared when it is left; past questions are in the [question history](Query_History.md).
+
+## Conversation layout refinement
+
+See [the interface guide](Investigation_Interface.md). Search context is separate from
+the message composer; a collapsible Activity section shows public request/tool events.
+This frontend refinement is pending manual review and does not add conversation memory.

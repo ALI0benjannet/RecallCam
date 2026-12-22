@@ -1,4 +1,4 @@
-"""What the R09 tools need from other modules. Only test fixtures implement these today."""
+"""Ports implemented by PostgreSQL stores and configured runtime inference adapters."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass

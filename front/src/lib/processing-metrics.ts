@@ -30,6 +30,8 @@ export type AttemptMeasurement = {
   started_at: string;
   finished_at: string | null;
   recorded_at: string | null;
+  queue_wait_seconds: number | null;
+  job_totals: JobProcessingTotals | null;
   elapsed_seconds: number | null;
   worker_cpu_seconds: number | null;
   max_sampled_worker_rss_bytes: number | null;
@@ -44,6 +46,26 @@ export type AttemptMeasurement = {
     { model_id: string; model_version: string; prompt_version: string | null }
   >;
   stages: StageMeasurement[];
+};
+export type JobProcessingTotals = {
+  index_revision_id: string;
+  status: string;
+  attempt_count: number;
+  measured_attempt_count: number;
+  measurement_state: "complete" | "in_progress" | "partial" | "unavailable";
+  measured_processing_seconds: number | null;
+  measured_worker_cpu_seconds: number | null;
+  max_sampled_worker_rss_bytes: number | null;
+  queue_wait_seconds: number | null;
+  queue_wait_measured_attempts: number;
+  pending_queue_wait_seconds: number | null;
+  turnaround_seconds: number | null;
+  stages: {
+    name: string;
+    measured_attempts: number;
+    elapsed_seconds: number | null;
+    worker_cpu_seconds: number | null;
+  }[];
 };
 type ProcessingHistory = {
   items: AttemptMeasurement[];

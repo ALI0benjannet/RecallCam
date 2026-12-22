@@ -97,7 +97,7 @@ The overview combines a sage orientation banner, a real active-camera preview, p
 
 Login uses a forest identity panel and a focused white credential panel. The diagram is conceptual timeline geometry. On small screens, retain compact branding and prioritize the sign-in form. No public signup, fake password recovery or unimplemented OAuth buttons.
 
-Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation pairs a conversation with an evidence panel (player, clip cards, timeline per camera). It says when questions are unavailable; its sample is always labelled **Sample data** and uses a test pattern, never footage. Cited clips are solid, uncited ones dashed, and the selected clip has the same highlight in the text, cards and timeline. Administrators can select Process and [track their requests](docs/Indexing_Queue.md). Show waiting position separately from measured stage progress. Reuse the existing status pills and top-right notifications. The upload progress percentage measures bytes sent, not completed storage or indexing.
+Camera, user and audit lists share one bordered panel: panel heading/count, integrated search/filter toolbar, table, pagination. Account and camera edits retain focused dialogs; account settings use profile and password panels. Upload and library pages use real APIs and preserve their distinct form/table/player layouts. Investigation uses a full-width conversation while empty, generating or without returned clips. A completed answer with clips adds the existing-width right-hand player/cited-evidence panel, whose height follows its content rather than the viewport. Camera/period search context opens in a modal; the required search reason stays below the question in the composer; additional matches form a full-width grid below both columns, with full captions and explicitly labelled recording previews. A collapsed full-width timeline provides per-camera navigation. It says when questions are unavailable; its sample is always labelled **Sample data** and uses a test pattern, never footage. Cited timeline markers are numbered and solid, additional markers are dashed with a play icon, and selected clips share the existing green/sage treatment in text, cards and timeline. Administrators can select Process and [track their requests](docs/Indexing_Queue.md). Show waiting position separately from measured stage progress. Reuse the existing status pills and top-right notifications. The upload progress percentage measures bytes sent, not completed storage or indexing.
 
 ## Elevation & Depth
 
@@ -168,7 +168,7 @@ tool activity cards (running/completed/failed/cancelled) and concise working ind
 Use shared forest/sage tokens, semantic statuses and accessible labels/reduced motion.
 Show completion, interruption and correction/reset distinctly; preserve clickable
 citations, evidence cards and RTL text. Keep private reasoning and raw tool arguments
-off the UI. This target is pending implementation, extending the existing chat.
+off the UI. Checked text/tool streaming and the refined conversation layout are implemented. Keep verification scoped to [Team testing](docs/Team_Testing.md).
 
 
 ## Model service indicators
@@ -183,3 +183,43 @@ manual-refresh toasts and the distinction between Playback presence and indexing
 ## Shared shell refinement (UI01)
 
 [The shared-layout guide](docs/Shared_Layout.md) records the layout-only refinements. Preserve its central route metadata, collapsible desktop icon rail, sidebar scroll/footer separation, Radix account menu, confirmed sign-out dialog and responsive service-details popover. Palette, Manrope, content widths and page components retain their existing rules. Desktop header is 82px; the compact mobile header is 76px. Use these shell components rather than duplicating navigation inside pages.
+
+## Investigation conversation layout
+
+Follow [R12 interface refinement](docs/Investigation_Interface.md): a wider conversation
+with a question composer containing the visible required reason, a camera/period modal, a right-hand player/cited-evidence
+viewer and full-width additional-match cards below. Additional cards use one/two/three/four
+columns at base/sm/xl/2xl, wrapping descriptions and explicit recording-preview labels.
+Live and saved questions reuse the same adaptive workspace: the right column exists only
+for completed answers with clips, evidence height follows content, and additional matches
+remain below. Hide evidence during generation; retain full-width chat for empty/no-evidence
+states.
+Keep the existing conversation width, collapsible timeline and public Activity log per response. Reuse forest/sage tokens, existing controls
+and top-right notifications. Keep readable prose, RTL/citations and independent-message
+semantics. Never display private model reasoning as activity. This refinement awaits the
+user’s rendered review.
+
+## Model indicators: last observed response
+
+[Manual model health](docs/Manual_Model_Health.md) replaces automated model probing.
+Use neutral Not checked before an observation, then green/red with last observed time
+and source. Keep model results independent of worker-snapshot age. Per-model check
+buttons and Refresh models explicitly send tiny prompts; Refresh metrics and passive
+page polling only read cached state. Preserve the palette, accessible status words and
+top-right notifications. This refinement is integrated into the consolidated team-testing release; rendered acceptance remains pending.
+
+Clickable clocks in checked answers use underlined forest text buttons, with keyboard
+focus and a shared source-choice dropdown when ambiguous. Reuse private player seeks
+and preserve numeric citations. Unsupported clock/source associations stay plain text.
+
+## Watch rules and notifications
+
+R14 extends the existing Operate interface: a compact saved-rule list and an inline
+condition/schedule editor, using shared fields, buttons, confirmations and notification
+patterns. Camera line/zone choices show names. Keep the forest/sage palette and current
+menu structure. Supervisors/admins see Watch rules, Notifications and a header bell.
+The bell has a counter only for unread items; its latest-five menu retains read items.
+The inbox includes clear read/unread and email states, mark-read actions and private
+source-time playback. Reuse existing loading, empty, error/retry and top-right toast
+patterns. Opening the menu alone never marks all items read. No rendered verification
+was performed for this extension, as requested by the user.

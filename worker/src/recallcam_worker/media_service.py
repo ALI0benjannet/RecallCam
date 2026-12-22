@@ -27,6 +27,7 @@ from recallcam_worker.index_cleanup import run_index_cleanup
 from recallcam_worker.indexing_outbox import run_indexing_outbox
 from recallcam_worker.indexing_service import run_indexing_consumer
 from recallcam_worker.retention import run_retention
+from recallcam_worker.standing_queries import run_standing_queries
 from recallcam_worker.system_health import run_system_health
 
 
@@ -132,6 +133,13 @@ def run_media_worker(settings: Settings) -> None:
         name="index-cleanup",
         daemon=True,
     )
+    watches = Thread(
+        target=run_standing_queries,
+        args=(factory, settings, stopped),
+        name="standing-queries",
+        daemon=True,
+    )
+    watches.start()
     cleanup.start()
     telemetry.start()
     consumer.start()
@@ -147,8 +155,8 @@ def run_media_worker(settings: Settings) -> None:
                 name=f"recallcam-media-{identity}",
             )
             logging.warning(
-                "Worker active: playback, retention and indexing dispatch. "
-                "Indexing waits for registered stages and a publishable revision."
+                "Worker active: playback, retention and sequential video indexing. "
+                "Explicitly queued videos run when their captured configuration is ready."
             )
             worker.work(logging_level="WARNING")
     finally:
@@ -159,4 +167,5 @@ def run_media_worker(settings: Settings) -> None:
         consumer.join(timeout=15)
         telemetry.join(timeout=15)
         cleanup.join(timeout=15)
+        watches.join(timeout=15)
         engine.dispose()

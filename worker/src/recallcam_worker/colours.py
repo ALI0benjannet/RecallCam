@@ -22,6 +22,13 @@ WHOLE_OBJECT: Box = (0.2, 0.2, 0.8, 0.8)
 
 PIXEL_ORDER = {"rgb24": (0, 1, 2), "bgr24": (2, 1, 0)}
 
+# Faded denim under CCTV light: a clearly blue hue at low saturation, which the achromatic
+# rule below would call grey or black. Measured on CITIC-MTMC jeans (hue 205-223 degrees,
+# saturation 0.05-0.25, value 0.2-0.5); black trousers and charcoal tops stayed under 0.08.
+DENIM_HUE = (195.0, 250.0)
+DENIM_SATURATION = (0.08, 0.3)
+DENIM_VALUE = (0.2, 0.7)
+
 
 def name_colour(red: int, green: int, blue: int) -> Colour:
     """Map one 8-bit RGB pixel to the nearest P01 colour name."""
@@ -29,6 +36,12 @@ def name_colour(red: int, green: int, blue: int) -> Colour:
     hue *= 360
     if value < 0.2:
         return Colour.BLACK
+    if (
+        DENIM_HUE[0] <= hue < DENIM_HUE[1]
+        and DENIM_SATURATION[0] <= saturation < DENIM_SATURATION[1]
+        and DENIM_VALUE[0] <= value <= DENIM_VALUE[1]
+    ):
+        return Colour.BLUE
     if saturation < 0.18 or (saturation < 0.3 and value < 0.35):
         if value > 0.8:
             return Colour.WHITE

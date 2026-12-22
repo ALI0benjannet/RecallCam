@@ -1,4 +1,4 @@
-"""R10 inspection of supplied candidate frames. Live retrieval wiring is pending."""
+"""R10 inspection of supplied candidate frames, connected by query.runtime."""
 
 import json
 import math

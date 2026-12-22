@@ -6,6 +6,7 @@ with small jitter, a missed frame and a spurious one-frame detection.
 """
 
 import json
+import math
 import random
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -116,12 +117,13 @@ class OracleDetector:
         return results
 
 
-def engine(state=None, detector=None):
+def engine(state=None, detector=None, recording_end=TOTAL / FPS):
     return PerceptionEngine(
         video_id=VIDEO,
         camera_id=CAMERA,
         index_revision_id=REVISION,
         cv_fps=FPS,
+        recording_end=recording_end,
         keyframe_interval=2,
         cv_model=MODEL,
         detector=detector or OracleDetector(),
@@ -259,9 +261,40 @@ def test_checkpoint_from_other_settings_is_rejected():
             camera_id=CAMERA,
             index_revision_id=REVISION,
             cv_fps=FPS,
+            recording_end=TOTAL / FPS,
             keyframe_interval=2,
             cv_model=ModelSettings(model_id="other", model_version="2"),
             detector=OracleDetector(),
             settings=SETTINGS,
             state=state,
         )
+
+
+@pytest.mark.parametrize("duration", [0.136, 1.936, 11.936])
+def test_final_partial_sample_is_clipped_and_resumes_identically(duration):
+    count = math.ceil(duration * FPS)
+    whole = engine(recording_end=duration)
+    output = whole.process(frame(k) for k in range(count))
+    expected = [*output.tracks, *whole.finish()]
+    assert expected and all(track.t_end <= duration for track in expected)
+    car = next(track for track in expected if track.object_class == ObjectClass.CAR)
+    assert car.t_end == duration
+    assert car.t_end_abs == START + timedelta(seconds=duration)
+    resumed = engine(recording_end=duration)
+    split = max(0, count - 1)
+    before = resumed.process(frame(k) for k in range(split))
+    resumed = engine(recording_end=duration, state=json.loads(json.dumps(resumed.to_state())))
+    after = resumed.process(frame(k) for k in range(split, count))
+    actual = [*before.tracks, *after.tracks, *resumed.finish()]
+    assert [t.model_dump() for t in actual] == [t.model_dump() for t in expected]
+
+
+def test_recording_bound_changes_and_outside_frames_fail_closed():
+    state = engine(recording_end=12).to_state()
+    with pytest.raises(PerceptionError):
+        engine(recording_end=11.936, state=state)
+    with pytest.raises(PerceptionError, match="outside"):
+        engine(recording_end=0.2).process([frame(1)])
+    for invalid in (0, -1, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError):
+            engine(recording_end=invalid)

@@ -4,9 +4,9 @@
 
 This delivers staged revision metadata, a transactional publisher and a PostgreSQL implementation of R04's existing `Catalogue` interface. It uses the unchanged P01 `IndexValidationResult` and P03 publication callback. It introduces no public publish endpoint, provider requests, model inference, scheduler or environment flag for bypassing validation.
 
-**Live publication integration remains pending.** Gheith Mahmoud’s [P14 validator](Index_Validation.md) now checks stored P13 entries, source records, summaries and evidence. The publisher itself checks the supplied result, identities, source snapshot, job claim and stage state; it does not inspect Qdrant/BM25. All production factories, upload fences, effective settings and the real validator still need to be registered and accepted together before activation.
+**Production integration is implemented; real acceptance is pending.** Gheith Mahmoud’s [P14 validator](Index_Validation.md) checks stored P13 entries, source records, summaries and evidence. The [full runtime](Full_Processing_Pipeline.md) registers its finalize factory and all preceding stages, and the consumer binds `ValidatedRevisionPublisher` to each admitted claim. All configured uploads are fenced. A configuration-ready, explicitly queued recording can now execute this path; no live recording was processed for this change.
 
-`PUBLISH_REVISION` stays `None` in the [consumer](../worker/src/recallcam_worker/indexing_service.py), and the [finalize stage](../worker/src/recallcam_worker/stages/finalize.py) remains unregistered. The API's investigator remains unavailable until live indexes, the authorized catalogue and the LLM are wired together. Test validation receipts and output manifests are synthetic and never installed into an application database by the tests.
+The publisher checks validation, identities, source snapshot, claim and stage state inside the completion transaction; it does not itself inspect Qdrant/BM25. Standalone runner defaults remain inert. The [normal investigator](Investigation_Runtime.md) is already wired and can report unavailable data before publication; real archive evidence requires a successfully published revision. Synthetic test receipts are never installed as application indexes.
 
 ## Durable metadata
 
@@ -21,7 +21,7 @@ A revision is `staged` until publication. Staged describes visibility, independe
 
 The database enforces one published revision per recording, consistent recording/revision ownership, and a positive matching validation record before a published or superseded state. Application publication also revalidates all P01 checks. Source hash, bucket/key, camera, timeline and configuration revision are captured without credentials. The existing job retains the effective configuration snapshot.
 
-[Explicit Process registration](../backend/src/recallcam_backend/services/indexing_jobs.py) stages the revision in the same transaction as the job, stages, outbox and audit. Duplicate Process requests keep their existing behavior. Existing jobs are backfilled as staged metadata only. A legacy `succeeded` job does not automatically acquire a published pointer. Retry retains the same revision, and a new reprocess creates a separate job/revision. Historical rows remain until recording deletion; automatic cleanup of superseded external index artifacts is pending the P13/P14 integration.
+[Explicit Process registration](../backend/src/recallcam_backend/services/indexing_jobs.py) stages the revision in the same transaction as the job, stages, outbox and audit. Duplicate Process requests keep their existing behavior. Existing jobs are backfilled as staged metadata only. A legacy `succeeded` job does not automatically acquire a published pointer. Retry retains the same revision, and a new reprocess creates a separate job/revision. Historical rows remain until recording deletion; [worker cleanup](Index_Cleanup.md) removes inventoried superseded artifacts.
 
 Apply the migration through the normal Compose migration service before running the new application code. It is additive and does not publish or re-index existing recordings. Downgrading drops the new catalogue metadata and pointers while retaining the existing jobs and recordings. Treat a downgrade as loss of publication history, requiring deliberate migration handling once real publication is enabled.
 
@@ -58,7 +58,7 @@ A recording is searchable only when it is ready and has a published revision who
 
 The [shared deletion path](../shared/src/recallcam_shared/recording_deletion.py) revokes publication while holding the recording lock, in the same transaction as deletion intent. This applies to manual deletion and worker retention. Storage failure cannot make the recording searchable again after that intent commits. Removing the recording cascades through jobs, revision metadata and publication pointers.
 
-The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. Remaining production factories need upload fencing when registered. Live validation/publication registration stays pending; a revoked pointer alone never counts as physical cleanup.
+The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. Remaining production factories need upload fencing when registered. [Production registration](Full_Processing_Pipeline.md) is now implemented, with manual acceptance pending; a revoked pointer alone never counts as physical cleanup.
 
 ## Verification
 

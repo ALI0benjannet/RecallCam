@@ -10,7 +10,7 @@ Implemented foundations:
 
 - Next.js/TypeScript pages and a browser-to-backend liveness check.
 - FastAPI process-liveness route and an explicit HTTP 501 query placeholder.
-- A neutral seven-stage sequential runner and unimplemented stage boundaries.
+- A seven-stage sequential runner with a [configured production runtime](Full_Processing_Pipeline.md).
 - A PostgreSQL checkpoint adapter and worker-only lease recovery.
 - Shared typed environment settings and an initial execution context.
 - Compose infrastructure with persistent PostgreSQL, Redis, Qdrant, and SILO volumes.
@@ -23,7 +23,7 @@ The [recording-library slice](Recording_Library.md) now adds uploads/library/pla
 
 [Recording retention](Recording_Retention.md) adds migration 0004, administrator policy/preview endpoints and a worker-only sweep. Automatic deletion defaults to off; verification is manual.
 
-Line/zone configuration and [effective processing snapshots](Processing_Configuration.md) are available. Remaining work includes full stage registration/publication, live retrieval and answering, and end-to-end acceptance. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
+Line/zone configuration and [effective processing snapshots](Processing_Configuration.md) are available. Full stage registration/publication is now implemented in source. Real artifact/profile provisioning, live indexing, retrieval-service deployment and end-to-end acceptance remain pending. See [Feature status](Feature_Status.md) for the retrieval modules available with fixtures. Placeholder pages and TODO handlers must not be represented as working product features.
 
 ## Sources of requirements and choices
 
@@ -37,7 +37,7 @@ Image versions and credentials/ports are documented in the root `.env.example`. 
 
 ## Setup and daily commands
 
-Follow the [root README](../README.md): `docker compose up --build -d` starts application and infrastructure. Stop native frontend/backend servers if they hold the published ports. Inspect the worker with `docker compose exec worker python -m recallcam_worker --show-pipeline`; Compose uses `--media` for explicit playback preparation; AI stages remain unavailable.
+Follow the [root README](../README.md): `docker compose up --build -d` starts application and infrastructure. Stop native frontend/backend servers if they hold the published ports. Inspect the worker with `docker compose exec worker python -m recallcam_worker --show-pipeline`; Compose uses `--media` for explicit playback preparation; the production indexing consumer uses all seven real handlers and waits for complete captured configuration.
 
 Run Compose commands from the repository root. Root `.env` supplies selected environment settings; frontend does not receive backend/model secrets and does not mount `front/.env.local`. Browser calls use the frontend origin and its server-side backend proxy. Backend/worker share `/app/data` scratch storage and a cache volume; object data remains in its separate persistent storage volume. Host `.venv`, `node_modules` and `.next` are excluded from image contexts.
 
@@ -49,7 +49,7 @@ Add stage work behind `worker/src/recallcam_worker/stages/`. Each stage runs acr
 
 Place online agent and retrieval work under `backend/src/recallcam_backend/query/`. Tool functions expose typed application operations; model calls use HTTP adapters in `shared/`, and model weights must not be loaded by the API or worker. A provider URL alone is not sufficient if its protocol differs from the selected adapter.
 
-Processing settings are versioned in `configs/pipeline.yaml`. These values are a draft policy and are not yet consumed by TODO handlers. Use the [P01 contracts and fixtures](Processing_Contracts.md) for processing records. The effective configuration snapshot travels with a revision so a future worker can reject stale checkpoints. The contract suite runs without a database, model server or footage.
+The draft `configs/pipeline.yaml` records policy choices; execution consumes the captured JSON [processing profile](Processing_Configuration.md), not that YAML. Use the [P01 contracts and fixtures](Processing_Contracts.md) for processing records. The effective configuration snapshot travels with a revision so a future worker can reject stale checkpoints. The contract suite runs without a database, model server or footage.
 
 ## Dependency maintenance
 
@@ -123,11 +123,60 @@ ignored; synchronize missing keys without replacing existing secrets or model ch
 
 Remaining configuration decisions follow their feature owners: P03/P08 wiring still
 needs CV weight locations and complete immutable effective model versions/settings;
-P13 needs its actual index/encoder adapters, P16 its RTSP sources and scheduling,
+P13 has configured index/encoder adapters; actual model artifacts and compatible spaces must be provisioned. P16 needs its RTSP sources and scheduling,
 and R14 its standing-query policy. Some settings belong in versioned job or database
 records rather than environment variables. An up-to-date `.env` does not unlock those
 unimplemented integrations.
 
 ### Processing profiles
 
-Follow [effective processing configuration](Processing_Configuration.md) for the optional `PROCESSING_CONFIG_PATH`. Leave it blank until model versions/spaces are agreed. Configure on the host or through the existing config mount; never copy credentials or local profiles into committed files.
+Use the tracked [shared baseline](../configs/processing.baseline.json), selected by Compose and `.env.example` through `PROCESSING_CONFIG_PATH=/app/configs/processing.baseline.json`. Model identities, versions, spaces and sampling are team choices; credentials, URLs, devices and filesystem paths remain private deployment settings. Alternate secret-free profiles can be committed. An explicitly blank path still pauses configuration readiness. See [effective configuration](Processing_Configuration.md); weights are not downloaded by committing a profile. Never copy credentials or local profiles into committed files.
+
+
+## Full processing integration
+
+[Production assembly](Full_Processing_Pipeline.md) connects the seven real factories,
+the P12 stored-input/HTTP adapter and per-claim P15 publication. It retains original
+footage, explicit enqueueing, FIFO, stage checkpoints and deletion fences. Summary
+and validation windows both use `Video.recording_timezone` (`Africa/Tunis` locally).
+No new migration or environment variable is required. The shared baseline supplies
+model pins and policy; private deployment settings and model artifacts remain
+required before real processing.
+
+The shared baseline from `origin/main` is merged on
+`feat/p03-full-processing-pipeline`, and the Compose worker and backend were rebuilt
+and recreated from that branch on 21 December 2026. The full local gate and live
+recording acceptance are left to the user's testing; see
+[Full processing integration](Full_Processing_Pipeline.md).
+
+
+## Consolidated team-testing release
+
+[Team testing](Team_Testing.md) records the real successful job/publication receipt,
+user-reported chat questions and the latest verification result. The newer conversation
+layout, manual model health and caption fixes are reconciled in one release branch.
+HTTP model IDs/versions and endpoints are environment inputs; their concrete provenance
+is captured per job. `.env.example` is committed, private `.env` and cached weights are
+not. Shared Impeccable source/provenance is tracked without hooks or delegation.
+
+## Temporal grounding serving
+
+See [the grounding guide](Temporal_Grounding_Service.md) for startup, environment
+keys, private frame transport and cache-only defaults. Existing locked dependencies
+are reused; no migration or public processing/answer contract change is introduced.
+
+## Online query encoders
+
+The [query encoder services](Query_Embedding_Services.md) use the existing locked
+CPU runtime, outside the application backend. Build/start the two services with
+Compose; recreate backend after `.env` changes. Cached-model checks are separate
+from the model-free local validation gate. No new Python dependency or migration
+is introduced.
+
+## R14 watch-rule implementation
+
+[Standing queries](Standing_Queries.md) adds migration 0015, owner-scoped management,
+worker-only evaluation/delivery and an unread notification experience. The full local
+gate passed with 1,375 Python tests, 3 skipped and 10 frontend tests; all builds and
+isolated cleanup passed. No graphical checks or real model/SMTP requests were made.
+Both deployment flags remain off until the documented activation/configuration steps.
