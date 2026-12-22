@@ -23,6 +23,16 @@ docker compose exec backend python -m recallcam_backend.query.evaluation planner
 
 Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_retrieval`, `run_ablations`) once real indexes exist.
 
+### Search diagnostic (R02–R05 on the local index)
+
+```sh
+docker compose exec backend python -m recallcam_backend.query.evaluation search \
+  "When did a person in a red jacket enter?" "Combien de personnes sont entrées ?" \
+  [--email you@example.tn] [--now 2026-12-21T16:00:00+01:00]
+```
+
+For each question it prints the plan (R02), the authorized scope (R04: cameras, published revisions, period), each retriever's own top hits with local times, or why it was skipped (R03: dense caption, summary and visual in Qdrant, BM25, PostgreSQL events), and the fused ranking with the retrievers that found each candidate (R05). It uses the same index and settings as the chat but writes nothing, generates no answer and sends no frame: only the planner calls the LLM and the query encoders encode the search text. The account's access is used (`--email`, default the first active administrator). Without a published recording it stops at the scope with `INDEX_UNAVAILABLE`. Use `--now` to ask "today" about a recording made on another day. It shows what the search does; it is not a Recall@k figure, which needs R15 labels.
+
 ## Seed case files (v0.1)
 
 - [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 157 questions (113 block, 44 allow) in English, French, Arabic and Tunisian dialect, including 74 adversarial block questions (22 `adv-*`, 32 `adv2-*`, 20 `adv3-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`). Tunisian dialect written in Latin letters ("chkoun", "9adech") is labelled with the language the planner detects (English or French), since the contracts only have en/fr/ar.

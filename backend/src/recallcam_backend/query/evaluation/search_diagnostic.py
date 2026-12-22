@@ -1,0 +1,147 @@
+"""R16 search diagnostic: what R02-R05 do with one question on the local index.
+
+    python -m recallcam_backend.query.evaluation search "When did someone enter?"
+
+For each question it reports the plan (R02), the authorized scope (R04), what every
+retriever returned on its own (R03) and the fused ranking (R05). Nothing is written,
+no answer is generated and no frame is sent to a model; only the planner calls the
+LLM, and the query encoders encode the search text. It reads the same index as the chat.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from recallcam_backend.query.authorization import (
+    AccessDenied,
+    Caller,
+    Catalogue,
+    build_scope,
+    check_caller,
+)
+from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
+from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
+from recallcam_backend.query.retrieval.hybrid import HybridSearch
+from recallcam_shared.contracts.query import QueryRejection
+
+TOP_HITS = 5  # per retriever: enough to see what it found, short enough to read
+
+
+@dataclass
+class SearchDiagnostic:
+    planner: QueryPlanner
+    search: HybridSearch
+    ranker: Ranker
+    cameras: Callable[[], Mapping[UUID, CameraInfo]]
+    catalogue: Callable[[], Catalogue]
+    default_timezone: str
+    top_ranked: int = 10
+
+    def run(self, question: str, caller: Caller, now: datetime | None = None) -> dict:
+        check_caller(caller)
+        known = self.cameras()
+        names = {cid: info.name for cid, info in known.items()}
+        zone = ZoneInfo(self.default_timezone)
+
+        def local(moment: datetime) -> str:
+            return moment.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S")
+
+        def camera(cid: UUID) -> str:
+            return names.get(cid, str(cid))
+
+        now = now or datetime.now(UTC)
+        plan = self.planner.plan(
+            question,
+            PlanningContext(now=now, default_timezone=self.default_timezone, cameras=dict(known)),
+        )
+        report: dict = {"question": question, "now": local(now), "timezone": self.default_timezone}
+        if isinstance(plan, QueryRejection):
+            report["rejection"] = {"code": plan.code.value, "message": plan.message}
+            return report
+
+        window = plan.time_range
+        report["plan"] = {
+            "language": plan.language,
+            "question_type": plan.question_type.value,
+            "aggregation": plan.aggregation.value,
+            "cameras": [camera(c) for c in plan.camera_ids] or "all authorized",
+            "time": (
+                {"start": local(window.t_start_abs), "end": local(window.t_end_abs)}
+                if window
+                else None
+            ),
+            "subjects": [s.model_dump(by_alias=True, exclude_none=True) for s in plan.subjects],
+            "event_types": [e.value for e in plan.event_types],
+            "search_text": plan.search_text,
+            "routed_to": sorted(r.value for r in route(plan)),
+        }
+
+        catalogue = self.catalogue()
+        try:
+            scope = build_scope(caller, plan, catalogue)
+        except AccessDenied as error:
+            report["scope"] = {"error": error.code.value, "message": str(error)}
+            return report
+        report["scope"] = {
+            "cameras": sorted(camera(c) for c in scope.camera_ids),
+            "published_revisions": len(scope.revision_ids),
+            "time": (
+                {"start": local(scope.t_start_abs), "end": local(scope.t_end_abs)}
+                if scope.t_start_abs and scope.t_end_abs
+                else None
+            ),
+        }
+
+        # R03 alone: each retriever's own list for the first search text, before fusion.
+        run = self.search.run(plan, scope)
+        retrievers: dict[str, dict] = {}
+        for retriever, hits in run.hits.items():
+            retrievers[retriever.value] = {
+                "hits": len(hits),
+                "top": [
+                    {
+                        "rank": hit.rank,
+                        "score": round(hit.score, 4),
+                        "camera": camera(hit.camera_id),
+                        "start": local(hit.t_start_abs),
+                        "end": local(hit.t_end_abs),
+                        "chunks": hit.chunk_ids[:2],
+                        "events": len(hit.event_ids),
+                    }
+                    for hit in hits[:TOP_HITS]
+                ],
+            }
+        for retriever, reason in run.skipped.items():
+            retrievers.setdefault(retriever.value, {})["skipped"] = reason
+        report["retrievers"] = retrievers
+        if run.count is not None:
+            report["count"] = run.count
+
+        # R05: fusion over query variants, visibility filter, period overlap.
+        try:
+            ranked = self.ranker.rank(uuid4(), plan, scope, catalogue)
+        except RankingUnavailable as error:
+            report["ranking"] = {"unavailable": str(error)}
+            return report
+        results = ranked.results
+        report["ranking"] = {
+            "candidates": len(results.candidates),
+            "low_confidence": results.low_confidence,
+            "count": results.count,
+            "dropped_by_visibility": len(ranked.dropped),
+            "top": [
+                {
+                    "rank": c.rank,
+                    "score": round(c.score, 4),
+                    "camera": camera(c.clip.camera_id),
+                    "start": local(c.t_start_abs),
+                    "end": local(c.t_end_abs),
+                    "found_by": sorted(hit.retriever.value for hit in c.found_by),
+                    "events": len(c.event_ids),
+                }
+                for c in results.candidates[: self.top_ranked]
+            ],
+        }
+        return report
