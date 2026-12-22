@@ -30,6 +30,7 @@ The model now receives times on the camera's clock. Before, times read from the 
 ## Abstention and confidence
 
 - A SQL count of zero gives `NOT_FOUND` without a model call. The model cannot reply `NOT_FOUND` when the question's count is positive.
+- **One reread before abstaining.** If a tool returned clips with a caption (not refuted by verification) and the model replies `NOT_FOUND`, it is asked once to reread those captions; a second `NOT_FOUND` is accepted. This turn does not use the correction budget. Reason: on Gemini, a clip listed first without a caption kept the model on `NOT_FOUND` after a tool returned it with a matching caption ([finding](LLM_Router.md#status)).
 - Confidence is a logistic model over three signals of the cited clips: ranking score, number of retrievers, and verification. `fit()` learns it and its abstention threshold from labelled validation answers, at least 30. Below the threshold the answer becomes `NOT_FOUND`, and the clips stay in `other_evidence`.
 - **No calibration file exists yet**, so `confidence` is empty and no threshold applies. It needs the R15 validation split and a real ranker. Refit it when the ranker or reranker changes. Counts and answers based only on summaries have no confidence.
 
@@ -57,3 +58,4 @@ answer = agent.answer(
 - No real model was called. Answer accuracy, citation precision and abstention rates are not measured.
 - 19 December 2026 · `segment_ok` checks each streamed sentence with the same rules as the final answer (citations, numbers and times, language). Only accepted sentences are sent; the full answer is still checked at the end. See [Investigation chat](Investigation_Chat.md#stream).
 - The [R12 route](Investigation_Chat.md) returns HTTP 501 until an index is published.
+- 22 December 2026 · reread before abstaining: 4 new tests in `tests/test_answer_agent.py` (reread then answer, second abstention accepted, no reread without a usable caption, the correction stays available). Agent, streaming, grounded answers, investigation, tools and router tests: 217 passed, 2 skipped. On Gemini (`gemini-3.5-flash-lite`, the fixture case that failed 3 of 3): answered with its citation in 2 of 3 runs; in the third the answer named the camera by its identifier (the fixture has no camera name), was refused, and the model abstained. With an unrelated caption the model stayed on `NOT_FOUND` (2 of 2): the reread does not push it to invent.

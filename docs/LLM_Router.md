@@ -108,7 +108,9 @@ error body. Job snapshots are unchanged and hold no router setting.
   - **Finding:** when the question already carried clip `c1` without a caption and the tool
     returned the same `c1` with a matching caption, the model replied `NOT_FOUND` (3 of 3
     runs). Without the uncaptioned copy it answered. A clip met first without a caption can
-    therefore hide its later caption from this model; to check on real indexes.
+    therefore hide its later caption from this model; to check on real indexes. Addressed
+    the same day in R11 by one reread before abstaining (2 of 3 runs then answered; an
+    unrelated caption still gave `NOT_FOUND`): see [Grounded answers](Grounded_Answers.md).
   - **Real 429:** a burst of 20 tiny requests gave 15 × 200, 1 × 503 and 4 × 429. The free
     tier allows 15 requests per minute per project and model. The 429 body is wrapped in a
     list, has no `Retry-After` header, and carries `QuotaFailure`
