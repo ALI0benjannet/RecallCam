@@ -19,7 +19,9 @@ from pydantic import Field, ValidationError
 
 from recallcam_backend.query.planner.sensitive import REJECTION_MESSAGES, find_sensitive
 from recallcam_backend.query.planner.time_resolution import (
+    BEFORE_YESTERDAY,
     TODAY,
+    YESTERDAY,
     TimeContext,
     normalize,
     resolve_time_expression,
@@ -36,8 +38,8 @@ from recallcam_shared.contracts.query import (
     SubjectFilter,
 )
 
-PROMPT_VERSION = "query_planner.v0.2"
-PRODUCER_VERSION = "r02-planner/0.2"
+PROMPT_VERSION = "query_planner.v0.3"
+PRODUCER_VERSION = "r02-planner/0.3"
 PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 MESSAGES = {
@@ -188,11 +190,24 @@ class QueryPlanner:
             raise PlanError(QueryErrorCode.UNKNOWN_CAMERA)
         if previous is not None:
             draft = _inherit(draft, previous, context)
+        # Every authorized camera is the same scope as none named ("on all cameras").
+        # Q5 keeps its cameras: they say where to follow from and to.
+        if (
+            draft.question_type != QuestionType.CROSS_CAMERA
+            and len(context.cameras) > 1
+            and set(draft.camera_ids) == set(context.cameras)
+        ):
+            draft = draft.model_copy(update={"camera_ids": []})
 
         # Preserve an explicit day even when the structure-only model omits it.
         # Dates still come from the request clock and camera timezone, never the model.
-        if draft.time_expression is None and re.search(TODAY, normalize(question)):
-            draft = draft.model_copy(update={"time_expression": question})
+        normalized = normalize(question)
+        today = re.search(TODAY, normalized)
+        if draft.time_expression is None and today:
+            other_day = re.search(YESTERDAY, normalized) or re.search(BEFORE_YESTERDAY, normalized)
+            # "the car from yesterday came back today": keep only "today", not the first day named.
+            expression = today.group(0) if other_day else question
+            draft = draft.model_copy(update={"time_expression": expression})
 
         time_range = previous.time_range if previous and previous.time_range else context.period
         if draft.time_expression:

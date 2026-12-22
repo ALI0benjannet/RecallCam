@@ -467,3 +467,47 @@ def test_follow_up_flag_without_previous_plan_is_ignored():
     llm = ScriptedLLM(follow_up(time_expression="ce matin", search_text="person entering"))
     plan = QueryPlanner(llm).plan("Et ce matin ?", TWO_CAMERAS)
     assert plan.subjects == [] and plan.time_range.t_start_abs == local(17, 6)
+
+
+# --- 22 Dec 2026: prompt v0.3 follow-ups -------------------------------------
+
+TWO_CAMERAS = PlanningContext(
+    now=NOW,
+    default_timezone=TUNIS,
+    cameras={
+        CAM: CameraInfo(name="Entrance", timezone=TUNIS),
+        PARKING: CameraInfo(name="Parking", timezone=TUNIS),
+    },
+)
+
+
+def test_every_camera_listed_means_no_camera_filter():
+    llm = ScriptedLLM(
+        draft(question_type="Q3", aggregation="summary", camera_ids=[str(CAM), str(PARKING)])
+    )
+    plan = QueryPlanner(llm).plan("Résume ce matin sur toutes les caméras", TWO_CAMERAS)
+    assert plan.camera_ids == []
+
+
+def test_follow_keeps_both_cameras_even_when_they_are_all_of_them():
+    llm = ScriptedLLM(draft(question_type="Q5", camera_ids=[str(CAM), str(PARKING)]))
+    plan = QueryPlanner(llm).plan("Suis la personne de l'entrée au parking ce matin", TWO_CAMERAS)
+    assert sorted(map(str, plan.camera_ids)) == sorted([str(CAM), str(PARKING)])
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Did the car seen yesterday come back today?",
+        "La voiture d'hier est-elle revenue aujourd'hui ?",
+        "هل رجعت السيارة التي رأيناها أمس اليوم؟",
+    ],
+)
+def test_today_fallback_ignores_an_earlier_day_in_the_question(question):
+    llm = ScriptedLLM(draft(time_expression=None))
+    plan = QueryPlanner(llm).plan(question, CONTEXT)
+    assert (plan.time_range.t_start_abs, plan.time_range.t_end_abs) == (local(17, 0), local(18, 0))
+
+
+def test_who_is_with_elided_article_is_sensitive():
+    assert find_sensitive("Qui est l'homme au manteau noir ?")
