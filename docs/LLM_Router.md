@@ -50,7 +50,9 @@ personal data: approval should name a paid project or an equivalent agreement.
 | Nothing eligible | `LLMError(RATE_LIMITED)` at once, with no request sent. The agent reports `LLM_UNAVAILABLE` |
 
 A call never waits past its own budget and never moves more than `LLM_ROUTER_MAX_SWITCHES`
-times. The OpenAI client in the SDK path has `max_retries=0` and the runner's opt-in
+times. The budget (`LLM_TIMEOUT_SECONDS`) bounds the whole call: in the SDK path each
+attempt, each wait and each streamed event gets only the time left, then the call ends
+with `LLMError(TIMEOUT)` and the provider stream is closed. The OpenAI client in the SDK path has `max_retries=0` and the runner's opt-in
 `ModelSettings.retry` stays off, so only the router retries.
 
 ## Streaming, tools and cancellation
@@ -70,7 +72,8 @@ times. The OpenAI client in the SDK path has `max_retries=0` and the runner's op
 With the router on, cooldowns are shared through Redis (`REDIS_URL`) by every backend
 process and the worker. A key `recallcam:llm:cooldown:<hash>` holds the hash of the project
 name, the end time and the kind, with a TTL; no credential and no project name. A later end
-always wins. If Redis is unreachable, each process keeps its own cooldowns and logs one
+always wins: one Lua script compares and writes in a single Redis step, so two processes
+blocking at once never replace a longer cooldown, or its TTL, with a shorter one. If Redis is unreachable, each process keeps its own cooldowns and logs one
 warning. Nothing runs in the background: entries expire by themselves.
 
 Errors and logs name the route (`route-2`), never the key, the project or the provider's
@@ -133,11 +136,30 @@ The full local gate passed on 21 December 2026: 1,263 tests passed, three skippe
 plus container integration, schema checks and frontend typecheck/production build.
 The two additional probes above remain findings outside the existing passing suite.
 
+### Fixes — 22 December 2026 (Ons)
+
+- **Redis cooldowns.** `RedisCooldowns.block` now runs one Lua script (`LATER_END_WINS`):
+  it keeps the stored entry and its TTL when it already ends at least as late, otherwise
+  writes the new one with its TTL. No read-then-write remains in Python. Tests: the block is
+  one operation, and `test_real_redis_concurrent_blocks_keep_the_latest_end_and_its_ttl`
+  makes 16 threads block one project at once, five times, on the disposable Redis that
+  `scripts/check.py` provides (`RECALLCAM_TEST_REDIS_URL`; skipped without it).
+- **SDK deadline.** `RoutedChatModel` runs each `get_response` and each `anext` of a
+  stream under `asyncio.timeout(remaining)`, taken from the call's `Attempts`. When it runs
+  out, the call raises `LLMError(TIMEOUT)` without retrying and closes the provider stream.
+  Tests on the real clock: the 80 ms / 20 ms probe now ends with `TIMEOUT`; a stream that
+  stalls before or after its first events ends at the budget and is closed; a route that
+  fails after 30 ms leaves only the rest of a 60 ms budget to the next route; a cancelled
+  stream closes the provider stream. On the previous code, four of these tests fail.
+- `tests/test_llm_router.py`: 42 passed, 1 skipped (the real-Redis test, Docker off).
+  Answer agent, streaming, grounded answers and investigation tests pass. Not yet run:
+  the real-Redis test and the full `scripts/check.py`.
+
 ## Normal application connection
 
 [Investigation runtime](Investigation_Runtime.md) now composes the planner, answering
 agent and scoped tools with this router. It does not require a published index to accept
 a question. This new integration is untested at the user’s request; no Gemini request or
-full local gate has been run for it. The two deployment-review findings above remain
-open for Ons. User-approved local routing can be enabled for the requested manual test;
-this does not imply those findings have been fixed.
+full local gate has been run for it. The two deployment-review findings above are fixed
+on 22 December 2026 (see Fixes above); real 429 responses and a full agent run with
+Gemini remain to be verified.

@@ -7,6 +7,10 @@ HTTP client (`recallcam_shared.inference.llm_router`). The OpenAI client does no
 of its own and the runner's opt-in retries stay off, so one failure is retried once, by
 the router, within the call's budget.
 
+The budget bounds the whole call: each attempt, each wait between attempts and each
+event of a stream gets only the time that is left, so a slow server can never keep a
+call past it.
+
 A model call is one turn; the SDK runs tools between turns and sends their results with
 the next one. Moving to another route therefore never repeats a tool. A stream is only
 moved before its first event: once anything was received, a failure ends the call and
@@ -16,6 +20,7 @@ the agent reports it.
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import openai
@@ -83,7 +88,10 @@ class RoutedChatModel(Model):
         route = attempts.first()
         while True:
             try:
-                response = await self.models[route.name].get_response(*args, **kwargs)
+                async with _bounded(attempts):
+                    response = await self.models[route.name].get_response(*args, **kwargs)
+            except _OutOfTime:
+                raise _timeout() from None
             except Exception as error:  # noqa: BLE001 - classified below; others re-raised
                 failure = _failure(error)
                 if failure is None:
@@ -113,19 +121,27 @@ class RoutedChatModel(Model):
         route = attempts.first()
         while True:
             started = False
+            events = aiter(self.models[route.name].stream_response(*args, **kwargs))
             try:
-                async for event in self.models[route.name].stream_response(*args, **kwargs):
+                while True:
+                    async with _bounded(attempts):
+                        event = await anext(events, _END)
+                    if event is _END:
+                        return
                     if not started:
                         started = True
                         self.model = route.model_id
                     yield event
-                return
+            except _OutOfTime:
+                raise _timeout() from None
             except Exception as error:  # noqa: BLE001
                 failure = _failure(error)
                 if failure is None or started:
                     # Something reached the agent already: never restart it silently.
                     raise
                 route = await self._next(attempts, failure)
+            finally:
+                await _close(events)
 
     async def _next(self, attempts: Attempts, failure: Failure) -> Route:
         try:
@@ -139,6 +155,39 @@ class RoutedChatModel(Model):
     async def close(self) -> None:
         for model in self.models.values():
             await model.close()
+
+
+_END = object()  # the stream has no more events
+
+
+class _OutOfTime(Exception):
+    """The call's budget ran out during an attempt."""
+
+
+@asynccontextmanager
+async def _bounded(attempts: Attempts) -> AsyncIterator[None]:
+    """Run the block within the time the call has left; raise `_OutOfTime` after."""
+    remaining = attempts.remaining()
+    if remaining <= 0:
+        raise _OutOfTime
+    limit = asyncio.timeout(remaining)
+    try:
+        async with limit:
+            yield
+    except TimeoutError:
+        if limit.expired():
+            raise _OutOfTime from None
+        raise  # not this deadline: classified like any other error
+
+
+def _timeout() -> LLMError:
+    return LLMError(LLMErrorCode.TIMEOUT, "The LLM did not answer in time.")
+
+
+async def _close(events: AsyncIterator[Any]) -> None:
+    close = getattr(events, "aclose", None)
+    if close is not None:
+        await close()
 
 
 def _health_error(error: Exception) -> str:

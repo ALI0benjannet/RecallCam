@@ -8,9 +8,12 @@ real key is needed. The error bodies follow Google's documented google.rpc.Statu
 import asyncio
 import json
 import logging
+import os
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import openai
@@ -405,8 +408,11 @@ def test_concurrent_calls_share_one_cooldown():
 
 
 class FakeRedis:
+    """In-memory Redis: `eval` plays the router's script as one atomic step."""
+
     def __init__(self, broken=False):
-        self.data, self.broken = {}, broken
+        self.data, self.ttl, self.broken = {}, {}, broken
+        self.evals = 0
 
     def get(self, key):
         if self.broken:
@@ -414,9 +420,16 @@ class FakeRedis:
         return self.data.get(key)
 
     def set(self, key, value, px):
+        raise AssertionError("block() must not write outside its atomic script")
+
+    def eval(self, script, numkeys, key, value, until, ttl_ms):
         if self.broken:
             raise ConnectionError("down")
-        self.data[key] = value
+        assert numkeys == 1 and "redis.call('SET'" in script
+        self.evals += 1
+        current = self.data.get(key)
+        if current is None or json.loads(current)["until"] < float(until):
+            self.data[key], self.ttl[key] = value, ttl_ms
 
 
 def test_redis_shares_cooldowns_between_processes_without_credentials():
@@ -431,6 +444,48 @@ def test_redis_shares_cooldowns_between_processes_without_credentials():
     assert worker.until("team-a") == clock.now + 30
     clock.now += 31
     assert worker.until("team-a") is None
+
+
+def test_redis_block_is_one_atomic_operation():
+    clock, redis = Clock(), FakeRedis()
+    redis.get = lambda key: pytest.fail("block() must not read before it writes")
+    RedisCooldowns(redis, clock).block("a", clock.now + 30, FailureKind.RATE_LIMIT)
+    assert redis.evals == 1
+
+
+def test_real_redis_concurrent_blocks_keep_the_latest_end_and_its_ttl():
+    """Many processes block one project at once: the latest end and its TTL survive."""
+    from redis import Redis
+
+    url = os.environ.get("RECALLCAM_TEST_REDIS_URL")
+    if not url:
+        pytest.skip("Set RECALLCAM_TEST_REDIS_URL to a disposable Redis instance.")
+    project = f"test-{uuid4()}"
+    key = RedisCooldowns.PREFIX + project_key(project)
+    now = time.time()
+    ends = [now + seconds for seconds in range(5, 85, 5)]  # 16 writers, 5 s to 80 s
+    with Redis.from_url(url, socket_timeout=2) as redis:
+        try:
+            for _ in range(5):  # repeat to vary the interleaving
+                redis.delete(key)
+                start = threading.Barrier(len(ends))
+
+                def write(end, start):
+                    start.wait()
+                    RedisCooldowns(redis).block(project, end, FailureKind.RATE_LIMIT)
+
+                threads = [threading.Thread(target=write, args=(end, start)) for end in ends]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                assert json.loads(redis.get(key))["until"] == max(ends)
+                assert redis.pttl(key) > 70_000  # the longest TTL, never a shorter one
+            RedisCooldowns(redis).block(project, now + 5, FailureKind.RATE_LIMIT)
+            assert redis.pttl(key) > 70_000  # an earlier end changes nothing
+            assert RedisCooldowns(redis).until(project) == max(ends)
+        finally:
+            redis.delete(key)
 
 
 def test_redis_failure_falls_back_to_this_process(caplog):
@@ -569,6 +624,109 @@ def test_cancelling_a_call_does_not_retry_it():
 
     asyncio.run(main())
     assert hanging.calls == 1 and spare.calls == 0
+
+
+class Slow(Model):
+    """Sends `first` events at once, then waits `delay` seconds before the next one."""
+
+    model = "gemini-x"
+
+    def __init__(self, delay, first=0):
+        self.delay, self.first, self.calls, self.closed = delay, first, 0, False
+
+    async def get_response(self, *args, **kwargs):
+        self.calls += 1
+        await asyncio.sleep(self.delay)
+        return "late"
+
+    async def stream_response(self, *args, **kwargs):
+        self.calls += 1
+        try:
+            for n in range(self.first):
+                yield n
+            await asyncio.sleep(self.delay)
+            yield "late"
+        finally:
+            self.closed = True
+
+
+def timed(models, routes, budget):
+    """A routed model on the real clock, as in production."""
+    return RoutedChatModel(
+        policy(routes, time.time), budget_seconds=budget, models=models, clock=time.monotonic
+    )
+
+
+def collect(model):
+    async def run():
+        return [event async for event in model.stream_response(None, "q", None, [], None, [])]
+
+    return asyncio.run(run())
+
+
+def test_a_slow_call_ends_at_the_router_budget():
+    slow = Slow(delay=0.5)
+    model = timed({"route-1": slow}, [route(1, "a")], budget=0.02)
+    started = time.monotonic()
+    with pytest.raises(LLMError) as error:
+        asyncio.run(model.get_response())
+    assert error.value.code == LLMErrorCode.TIMEOUT
+    assert time.monotonic() - started < 0.3 and slow.calls == 1
+
+
+def test_a_slow_stream_ends_at_the_router_budget_and_is_closed():
+    for first in (0, 2):  # before any event, and after some were sent
+        slow = Slow(delay=0.5, first=first)
+        model = timed({"route-1": slow}, [route(1, "a")], budget=0.05)
+        started = time.monotonic()
+        with pytest.raises(LLMError) as error:
+            collect(model)
+        assert error.value.code == LLMErrorCode.TIMEOUT
+        assert time.monotonic() - started < 0.3
+        assert slow.closed  # the provider stream is not left open
+
+
+def test_the_budget_covers_every_attempt_and_wait():
+    # Route 1 is rate-limited after 30 ms; route 2 gets only what is left of 60 ms.
+    class LimitedLater(Slow):
+        async def stream_response(self, *args, **kwargs):
+            self.calls += 1
+            await asyncio.sleep(0.03)
+            raise sdk_error(429, rate_limit())
+            yield  # an async generator
+
+    first, second = LimitedLater(0), Slow(delay=0.5)
+    model = timed({"route-1": first, "route-2": second}, [route(1, "a"), route(2, "b")], 0.06)
+    started = time.monotonic()
+    with pytest.raises(LLMError) as error:
+        collect(model)
+    assert error.value.code == LLMErrorCode.TIMEOUT
+    assert (first.calls, second.calls) == (1, 1) and second.closed
+    assert time.monotonic() - started < 0.3
+
+
+def test_a_stream_within_budget_is_unchanged():
+    model = timed({"route-1": Slow(delay=0.0, first=3)}, [route(1, "a")], budget=5)
+    assert collect(model) == [0, 1, 2, "late"]
+
+
+def test_cancelling_a_stream_closes_the_provider_stream():
+    slow = Slow(delay=30, first=1)
+    model = timed({"route-1": slow}, [route(1, "a")], budget=60)
+
+    async def main():
+        async def consume():
+            async for _ in model.stream_response(None, "q", None, [], None, []):
+                pass
+
+        task = asyncio.create_task(consume())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert slow.calls == 1 and slow.closed
 
 
 def test_sdk_non_streaming_calls_use_the_same_policy():
