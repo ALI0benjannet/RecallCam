@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api-client";
 import {
   ask,
+  allClips,
   investigationStatus,
   type Limits,
   type Outcome,
@@ -130,6 +131,8 @@ export default function InvestigatePage() {
     pinned.current = true;
     setFollowing(true);
     setBusy(true);
+    setActiveTurn(id);
+    setSelection(null);
     setQuestion("");
     setLiveTurns((turns) => [
       ...turns,
@@ -211,6 +214,7 @@ export default function InvestigatePage() {
   const turns = sample ? sampleTurns : liveTurns;
   const active = turns.find((turn) => turn.id === activeTurn);
   const result = active?.outcome?.type === "answer" ? active.outcome : null;
+  const hasEvidence = !busy && !!result && allClips(result.answer).length > 0;
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -293,14 +297,30 @@ export default function InvestigatePage() {
         </div>
       )}
       <InvestigationWorkspace
+        evidence={
+          hasEvidence ? (
+            <EvidencePanel
+              turnId={activeTurn}
+              answer={result?.answer ?? null}
+              recordings={result?.recordings ?? {}}
+              selection={selection}
+              sample={sample}
+              separateAdditional
+              review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
+              onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+            />
+          ) : null
+        }
         additional={
-          <AdditionalEvidence
-            turnId={activeTurn}
-            answer={result?.answer ?? null}
-            recordings={result?.recordings ?? {}}
-            selection={selection}
-            onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
-          />
+          hasEvidence ? (
+            <AdditionalEvidence
+              turnId={activeTurn}
+              answer={result?.answer ?? null}
+              recordings={result?.recordings ?? {}}
+              selection={selection}
+              onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+            />
+          ) : null
         }
       >
         <InvestigationConversation label="Conversation">
@@ -433,18 +453,6 @@ export default function InvestigatePage() {
             />
           </div>
         </InvestigationConversation>
-        <div className="min-w-0">
-          <EvidencePanel
-            turnId={activeTurn}
-            answer={result?.answer ?? null}
-            recordings={result?.recordings ?? {}}
-            selection={selection}
-            sample={sample}
-            separateAdditional
-            review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
-            onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
-          />
-        </div>
       </InvestigationWorkspace>
     </>
   );

@@ -430,11 +430,7 @@ export function EvidencePanel({
   return (
     <section
       aria-labelledby="evidence-title"
-      className={cn(
-        "panel min-w-0",
-        separateAdditional &&
-          "flex flex-col overflow-hidden xl:h-[calc(100dvh-12rem)] xl:min-h-[34rem]",
-      )}
+      className={cn("panel min-w-0", separateAdditional && "flex flex-col overflow-hidden")}
     >
       <div className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4">
         <div className="min-w-0">
@@ -470,12 +466,7 @@ export function EvidencePanel({
           deleted={clips.every((item) => isDeleted(item.video_id))}
         />
       </div>
-      <div
-        className={cn(
-          "min-h-0",
-          separateAdditional && "flex-1 xl:overflow-y-auto xl:overscroll-contain",
-        )}
-      >
+      <div className="min-h-0">
         {separateAdditional && clip && selectedZone && (
           <div className="border-b px-5 py-4">
             <p className="text-xs font-semibold text-primary">

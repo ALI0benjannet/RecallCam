@@ -7,10 +7,14 @@ public answer/stream schemas, permissions and model responsibilities are unchang
 
 ## Layout and interaction
 
-- The conversation keeps the existing wide column (320px evidence column at xl,
-  360px at 2xl). The player and cited evidence occupy the right column at the same
-  desktop height; cited descriptions scroll inside it instead of extending an empty
-  page alongside the conversation.
+- The conversation uses the full workspace width until a completed selected answer
+  contains cited or additional clips. Evidence and its grid remain unmounted during
+  generation, on initial load, and for answers without clips. When evidence exists,
+  the existing 320px/360px right column returns at xl/2xl. The evidence panel has natural
+  content height, with no viewport height/minimum or forced inner scrolling; its size
+  follows the player, selected description and cited list. Conversation height and
+  scrolling stay independent. A new request selects the new turn and clears prior
+  evidence selection, so errors/cancellation do not automatically restore stale clips.
 - Search context is a shared Radix/shadcn modal, opened from the page header. Opening
   it never changes grid dimensions. Camera/period remain summarized above the chat.
   The modal contains camera and optional period only. Done, Escape, the close button
@@ -34,8 +38,8 @@ public answer/stream schemas, permissions and model responsibilities are unchang
   additional and selected markers; uncited markers display a play icon instead of an
   empty box, with camera/date/time/timezone in their hover title.
 - Live and saved questions use the same `InvestigationWorkspace` and
-  `InvestigationConversation`: matching conversation/evidence widths, bounded scrolling
-  and full-width additional-match grids. History retains its read-only saved question,
+  `InvestigationConversation`: matching adaptive widths, scrollable conversation,
+  natural-height evidence and full-width additional-match grids. History retains its read-only saved question,
   reason, metadata and authorized search steps. It does not ask the model again or
   expose a new-question composer. Deleted-recording guards remain enabled in both
   evidence sections. Permissions, playback, export and feedback endpoints are unchanged.
@@ -127,3 +131,21 @@ contracts, migrations/schema drift, container/service/storage checks, production
 build and disposable cleanup. Changed documentation links and Impeccable layout
 detection passed. Main remained at `39f45fd` before merge. User visual review remains
 pending; no graphical browser, real provider or developer-database checks were run.
+
+## Evidence-aware width and content height
+
+Follow-up on `feat/r12-adaptive-evidence-layout`, based on main `ba80fc8`:
+`InvestigationWorkspace` accepts an optional evidence pane and reserves the right column
+only when that pane exists. Live chat requires a completed selected answer with at least
+one clip and no running request; history applies the same clip requirement. Additional
+matches and the timeline share this visibility gate. Empty/failed/stopped/no-evidence
+responses remain readable in the full-width conversation. Viewing a previous completed
+answer can show its clips again after generation ends. The reason field, context modal,
+playback callbacks, exports and deleted-recording guards are retained. No backend,
+environment, provider call or schema change is needed. TypeScript and all 10 existing
+timestamp regressions passed. Full `python scripts/check.py` passed: 1,392 Python
+tests passed, 3 skipped, 10 frontend tests, lint/format, frozen contracts, migration
+and schema checks, container/service/storage checks, frontend production build and
+disposable cleanup. Documentation links and Impeccable layout detection passed; main
+remained at `ba80fc8` before merge. No graphical/browser review was
+performed; user visual acceptance remains pending.

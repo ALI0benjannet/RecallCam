@@ -24,7 +24,7 @@ import {
 } from "@/components/investigation/workspace";
 import { useReviews } from "@/components/investigation/review";
 import { errorMessage } from "@/lib/api-client";
-import { statusLabels, storedQuestion, type QuestionDetail } from "@/lib/investigation";
+import { allClips, statusLabels, storedQuestion, type QuestionDetail } from "@/lib/investigation";
 
 function StoredQuestion({ detail }: { detail: QuestionDetail }) {
   const id = detail.query_id;
@@ -32,6 +32,7 @@ function StoredQuestion({ detail }: { detail: QuestionDetail }) {
   const reviewOf = useReviews({ [id]: detail.feedback });
   const result = detail.outcome?.type === "answer" ? detail.outcome : null;
   const review = result ? reviewOf(id) : undefined;
+  const hasEvidence = !!result && allClips(result.answer).length > 0;
   const selectClip = (clipId: string, time?: number) =>
     setSelection((previous) => ({
       turnId: id,
@@ -47,15 +48,32 @@ function StoredQuestion({ detail }: { detail: QuestionDetail }) {
   ];
   return (
     <InvestigationWorkspace
+      evidence={
+        hasEvidence ? (
+          <EvidencePanel
+            turnId={id}
+            answer={result?.answer ?? null}
+            recordings={result?.recordings ?? {}}
+            selection={selection}
+            sample={false}
+            separateAdditional
+            stored
+            review={review}
+            onClip={selectClip}
+          />
+        ) : null
+      }
       additional={
-        <AdditionalEvidence
-          turnId={id}
-          answer={result?.answer ?? null}
-          recordings={result?.recordings ?? {}}
-          selection={selection}
-          stored
-          onClip={selectClip}
-        />
+        hasEvidence ? (
+          <AdditionalEvidence
+            turnId={id}
+            answer={result?.answer ?? null}
+            recordings={result?.recordings ?? {}}
+            selection={selection}
+            stored
+            onClip={selectClip}
+          />
+        ) : null
       }
     >
       <InvestigationConversation label="Question and answer">
@@ -116,17 +134,6 @@ function StoredQuestion({ detail }: { detail: QuestionDetail }) {
           )}
         </div>
       </InvestigationConversation>
-      <EvidencePanel
-        turnId={id}
-        answer={result?.answer ?? null}
-        recordings={result?.recordings ?? {}}
-        selection={selection}
-        sample={false}
-        separateAdditional
-        stored
-        review={review}
-        onClip={selectClip}
-      />
     </InvestigationWorkspace>
   );
 }

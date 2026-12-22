@@ -1,17 +1,26 @@
 import type { ReactNode } from "react";
+import { cn } from "cn";
 
 /** Keep live and stored investigations on the same conversation/evidence geometry. */
 export function InvestigationWorkspace({
   children,
+  evidence = null,
   additional,
 }: {
   children: ReactNode;
+  evidence?: ReactNode;
   additional: ReactNode;
 }) {
   return (
     <>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div
+        className={cn(
+          "grid items-start gap-5",
+          evidence && "xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]",
+        )}
+      >
         {children}
+        {evidence}
       </div>
       {additional}
     </>
