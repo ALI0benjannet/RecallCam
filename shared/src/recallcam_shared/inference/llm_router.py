@@ -289,6 +289,23 @@ class MemoryCooldowns:
             self._ends[key] = max(until, self._ends.get(key, 0.0))
 
 
+# Runs inside Redis, so no other writer acts between the read and the write. Keeps the
+# stored cooldown, and its TTL, when it already ends at least as late as the new one.
+# `until` is a Lua keyword, hence the bracket access.
+LATER_END_WINS = """
+local current = redis.call('GET', KEYS[1])
+if current then
+  local ok, stored = pcall(cjson.decode, current)
+  if ok and type(stored) == 'table' and tonumber(stored['until'])
+      and tonumber(stored['until']) >= tonumber(ARGV[2]) then
+    return 0
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
+return 1
+"""
+
+
 class RedisCooldowns:
     """Cooldowns shared by every backend process and the worker. Stores no credential.
 
@@ -322,9 +339,10 @@ class RedisCooldowns:
         ttl_ms = max(1, math.ceil((until - self._clock()) * 1000))
         value = json.dumps({"until": until, "kind": kind.value})
         try:
-            current = self._shared(project)
-            if current is None or until > current:  # a later end always wins
-                self._redis.set(self.PREFIX + project_key(project), value, px=ttl_ms)
+            # One atomic step: two processes blocking at once never let the shorter end win.
+            self._redis.eval(
+                LATER_END_WINS, 1, self.PREFIX + project_key(project), value, repr(until), ttl_ms
+            )
         except Exception:  # noqa: BLE001
             self._warn()
 
