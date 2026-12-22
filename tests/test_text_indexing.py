@@ -34,6 +34,7 @@ from recallcam_shared.indexes.qdrant import (
     QdrantError,
     QdrantIndex,
     QdrantLexicalIndex,
+    qdrant_chunk_lookup,
     scope_filter,
 )
 from recallcam_worker.pipeline import STAGES
@@ -491,6 +492,43 @@ def test_qdrant_round_trip_through_the_r03_retrievers(qdrant):
     index.delete(lexical, video_id=VIDEO, revision_id=REVISION)
     assert index.count(lexical, REVISION) == 0
     assert index.count(caption, REVISION) == 1  # other collections are untouched
+
+
+def test_chunk_lookup_reads_p13_chunk_points_in_collection_order(qdrant):
+    index, names = qdrant
+    suffix = uuid4().hex[:8]
+    visual, caption = f"test_p13_vis_{suffix}", f"test_p13_cap_{suffix}"
+    names += [visual, caption]
+    model = config().text_embedding_model
+    for name in (visual, caption):
+        index.ensure_dense(
+            name, embedding_space=model.embedding_space, dimensions=3,
+            model=model.model_id, version=model.model_version,
+        )  # fmt: skip
+    payloads = {s.chunk.chunk_id: chunk_payload(s) for s in sources()}
+    batch = index_chunks(sources(), FakeEncoder(), config())
+    index.upsert(caption, batch.points["caption_fixture_text_space_v1"])  # chunk 0 only
+    # The visual collection holds both chunks, and a summary point that cites chunk 1.
+    index.upsert(visual, batch.points["visual_fixture_visual_space_v1"])
+    summaries = index_summaries([SUMMARY], payloads, FakeEncoder(), config())
+    (summary_point,) = summaries.points["summary_fixture_text_space_v1"]
+    index.upsert(visual, [summary_point])
+
+    first, second = CHUNKS[0].chunk_id, CHUNKS[1].chunk_id
+    lookup = qdrant_chunk_lookup(index, [caption, visual])
+    assert lookup(VIDEO, REVISION, first) == payloads[first]
+    assert lookup(VIDEO, REVISION, second) == payloads[second]  # falls back to visual
+    assert lookup(VIDEO, uuid4(), first) is None  # another revision
+    assert lookup(uuid4(), REVISION, first) is None  # another recording
+    assert lookup(VIDEO, REVISION, f"{VIDEO}-999999") is None
+    absent = f"test_p13_absent_{suffix}"
+    assert qdrant_chunk_lookup(index, [absent])(VIDEO, REVISION, first) is None
+    assert index.chunk_payload(absent, VIDEO, REVISION, first) is None
+
+
+def test_chunk_lookup_needs_a_collection():
+    with pytest.raises(ValueError, match="at least one collection"):
+        qdrant_chunk_lookup(QdrantIndex(httpx.Client(base_url="http://127.0.0.1:9")), [])
 
 
 def test_unreachable_qdrant_fails_with_a_safe_message():
