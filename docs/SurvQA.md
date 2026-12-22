@@ -139,8 +139,10 @@ SurvQA labels do not depend on how an answer is shown. With the [agreed SDK and 
 
 18 December 2026. Merged with `main`: a camera-day written by the P05 tools loads in the SurvQA format (`tests/test_survqa.py`).
 
-20 December 2026. Pilot started on four [CITIC-MTMC development camera-days](CITIC_Development_Footage.md) (8 min 54 s each, outside the footage target): Ali's 10 questions pass `check` and wait for `assign`.
+20 December 2026. Pilot started on four (now five) [CITIC-MTMC development camera-days](CITIC_Development_Footage.md) (8 min 54 s each, outside the footage target): Ali's 10 questions pass `check` and wait for `assign`.
 
 20 December 2026. The four days are marked `development` (Ons): `split` and `freeze` ignore them, and `export --split development` gives their questions. Tested in `tests/test_survqa.py`.
+
+22 December 2026. Ons adds 10 draft questions on a fifth development day, `citic-dev-hallseg` (the glass entrance doors): English, French and Arabic, all six types, two unanswerable. Each row says `DRAFT` in its note until Ons checks the answer and times on the video and removes that word. `check`: 20 valid questions, 0 problems.
 
 Next: the first camera-day from P05 (Gheith Mahmoud), then a pilot of about ten questions per person to test this guide. Scoring the system's answers belongs to R17: see [Answer evaluation](Answer_Evaluation.md). For R16, retrieval cases must also compare the camera: `RetrievalCase.relevant_windows` holds only times, so a clip from another camera at the same time would count as right (Boutheina).
