@@ -28,7 +28,7 @@ export function QuestionForm({
   onQuestion: (value: string) => void;
   onAsk: (question: string, purpose: string, limits: Limits) => void;
   onStop: () => void;
-  onContextIssue: (field: string) => void;
+  onContextIssue: (field: string, message: string) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   function submit(event: FormEvent) {
@@ -39,7 +39,7 @@ export function QuestionForm({
       onAsk(question.trim(), purpose, limits);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Check your search context.");
-      if (error instanceof ContextIssue) onContextIssue(error.field);
+      if (error instanceof ContextIssue) onContextIssue(error.field, error.message);
     }
   }
   return (

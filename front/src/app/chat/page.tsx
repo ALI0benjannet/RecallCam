@@ -6,9 +6,17 @@ import { ArrowDown, FlaskConical, MessageSquareText, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { LoadError, LoadingRows, notifyError } from "@/components/feedback";
 import { ConversationTurn } from "@/components/investigation/conversation-turn";
-import { EvidencePanel, type ClipSelection } from "@/components/investigation/evidence-panel";
-import { SearchContextPanel } from "@/components/investigation/search-context";
-import { emptySearchContext, type SearchContext } from "@/lib/investigation-context";
+import {
+  AdditionalEvidence,
+  EvidencePanel,
+  type ClipSelection,
+} from "@/components/investigation/evidence-panel";
+import { SearchContextDialog } from "@/components/investigation/search-context";
+import {
+  contextTimezone,
+  emptySearchContext,
+  type SearchContext,
+} from "@/lib/investigation-context";
 import { QuestionForm } from "@/components/investigation/question-form";
 import { useReviews } from "@/components/investigation/review";
 import { Button } from "@/components/ui/button";
@@ -40,7 +48,8 @@ export default function InvestigatePage() {
   const [revision, setRevision] = useState(0);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [context, setContext] = useState<SearchContext>(() => ({ ...emptySearchContext }));
-  const [contextOpen, setContextOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(false);
+  const [contextIssue, setContextIssue] = useState<{ field: string; message: string } | null>(null);
   const [following, setFollowing] = useState(true);
   const scrollArea = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -80,6 +89,8 @@ export default function InvestigatePage() {
     setLiveTurns([]);
     setQuestion("");
     setContext({ ...emptySearchContext });
+    setContextOpen(false);
+    setContextIssue(null);
     setSample(false);
     setActiveTurn(null);
     setSelection(null);
@@ -87,7 +98,6 @@ export default function InvestigatePage() {
     setFollowing(true);
   }, [userId]);
   useEffect(() => () => running.current?.abort(), []);
-  useEffect(() => setContextOpen(window.matchMedia("(min-width: 1280px)").matches), []);
   useEffect(() => {
     if (scrollArea.current && sample) scrollArea.current.scrollTop = 0;
     else if (pinned.current && scrollArea.current)
@@ -98,9 +108,9 @@ export default function InvestigatePage() {
     setFollowing(true);
     if (scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
   }
-  function focusContext(field: string) {
+  function focusContext(field: string, message: string) {
+    setContextIssue({ field, message });
     setContextOpen(true);
-    requestAnimationFrame(() => document.getElementById(field)?.focus());
   }
 
   async function send(text: string, purpose: string, limits: Limits) {
@@ -206,21 +216,65 @@ export default function InvestigatePage() {
             Ask about your recordings. Follow the evidence.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || (!sample && !liveTurns.length)}
-          onClick={() => {
-            setLiveTurns([]);
-            setQuestion("");
-            showSample(false);
-            pinned.current = true;
-            setFollowing(true);
-          }}
-        >
-          <Plus className="size-4" aria-hidden />
-          New investigation
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchContextDialog
+            cameras={cameras}
+            value={context}
+            onChange={(value) => {
+              setContext(value);
+              setContextIssue(null);
+            }}
+            disabled={sample || busy || !status?.available}
+            open={contextOpen}
+            onOpenChange={(open) => {
+              setContextOpen(open);
+              if (!open) setContextIssue(null);
+            }}
+            issue={contextIssue}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || (!sample && !liveTurns.length)}
+            onClick={() => {
+              setLiveTurns([]);
+              setQuestion("");
+              showSample(false);
+              pinned.current = true;
+              setFollowing(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            New investigation
+          </Button>
+        </div>
+      </div>
+      <div
+        className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+        aria-label="Current search context"
+      >
+        <span className="font-medium text-foreground">
+          {sample
+            ? "Sample investigation"
+            : context.camera === "all"
+              ? "All cameras"
+              : (cameras.find((camera) => camera.camera_id === context.camera)?.name ??
+                "Choose a camera")}
+        </span>
+        <span aria-hidden>·</span>
+        <span>
+          {context.from && context.until
+            ? `${context.from.replace("T", " ")} – ${context.until.replace("T", " ")}`
+            : context.from || context.until
+              ? "Incomplete period"
+              : "Any time"}
+        </span>
+        {!sample && contextTimezone(cameras, context.camera) && (
+          <span>{contextTimezone(cameras, context.camera)}</span>
+        )}
+        {!sample && !context.purpose.trim() && (
+          <span className="text-muted-foreground">Add a search reason in Search context</span>
+        )}
       </div>
       {sample && (
         <div
@@ -238,19 +292,9 @@ export default function InvestigatePage() {
         </div>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 xl:col-start-2 xl:row-start-1">
-          <SearchContextPanel
-            cameras={cameras}
-            value={context}
-            onChange={setContext}
-            disabled={sample || busy || !status?.available}
-            expanded={contextOpen}
-            onExpand={setContextOpen}
-          />
-        </div>
         <section
           aria-label="Conversation"
-          className="panel relative flex h-[calc(100dvh-12rem)] min-h-[34rem] min-w-0 flex-col overflow-hidden xl:col-start-1 xl:row-start-1 xl:row-span-2"
+          className="panel relative flex h-[calc(100dvh-12rem)] min-h-[34rem] min-w-0 flex-col overflow-hidden"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5 sm:px-6">
             <span className="text-xs font-semibold">Conversation</span>
@@ -288,6 +332,7 @@ export default function InvestigatePage() {
                     : () => {
                         setQuestion(turn.question);
                         if (turn.context) setContext({ ...turn.context });
+                        setContextIssue(null);
                       }
                 }
                 review={
@@ -379,18 +424,26 @@ export default function InvestigatePage() {
             />
           </div>
         </section>
-        <div className="min-w-0 xl:col-start-2 xl:row-start-2">
+        <div className="min-w-0">
           <EvidencePanel
             turnId={activeTurn}
             answer={result?.answer ?? null}
             recordings={result?.recordings ?? {}}
             selection={selection}
             sample={sample}
+            separateAdditional
             review={result && !sample ? reviewOf(result.answer.query_id) : undefined}
             onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
           />
         </div>
       </div>
+      <AdditionalEvidence
+        turnId={activeTurn}
+        answer={result?.answer ?? null}
+        recordings={result?.recordings ?? {}}
+        selection={selection}
+        onClip={(clipId) => activeTurn && selectClip(activeTurn, clipId)}
+      />
     </>
   );
 }

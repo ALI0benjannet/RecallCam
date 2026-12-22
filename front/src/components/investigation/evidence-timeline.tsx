@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Play } from "lucide-react";
 import { cn } from "cn";
 import {
   allClips,
@@ -106,12 +107,12 @@ export function EvidenceTimeline({
                       key={clip.id}
                       type="button"
                       aria-label={`Play ${number ? `evidence ${number}` : "uncited clip"}, ${name}, from ${from}`}
-                      title={`${from}–${formatClock(clip.t_end_abs, timeZone)}`}
+                      title={`${name} · ${formatDay(clip.t_start_abs, timeZone)} · ${from}–${formatClock(clip.t_end_abs, timeZone)} · ${timeZone}`}
                       aria-pressed={selectedClip === clip.id}
                       disabled={isDeleted(clip.video_id)}
                       onClick={() => onClip(clip.id)}
                       className={cn(
-                        "absolute h-6 rounded border text-[11px] font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60",
+                        "absolute grid h-6 place-items-center rounded border text-[11px] font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60",
                         selectedClip === clip.id
                           ? "border-primary bg-primary text-primary-foreground"
                           : number
@@ -124,7 +125,7 @@ export function EvidenceTimeline({
                         width: `${width * 100}%`,
                       }}
                     >
-                      {number}
+                      {number ?? <Play className="size-3" aria-hidden />}
                     </button>
                   );
                 })}
