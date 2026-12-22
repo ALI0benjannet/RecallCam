@@ -61,6 +61,7 @@ PROMPT_VERSION = "answer_agent.v0.4"
 PRODUCER_VERSION = "r08-sdk-agent/0.3"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
+MAX_RECHECK_IDS = 8  # captioned clips named in the single reminder before abstaining
 MAX_TOOL_RESULT_CHARS = 12_000
 MAX_GAPS_SHOWN = 3
 EXTRA_TURNS = 2  # model turns beyond one per allowed tool call: the answer and a spare
@@ -173,6 +174,8 @@ class _Run:
     trace: list[ToolTrace] = field(default_factory=list)
     searched: bool = False  # something was really looked up, so abstaining is meaningful
     no_index: bool = False  # an authorized tool confirmed absent published data, not zero events
+    described: list[str] = field(default_factory=list)  # clips a tool returned with a caption
+    rechecked: bool = False  # the model was already asked to reread them before abstaining
     model: str | None = None
     emit: EventSink = lambda kind, fields: None
     cancel: threading.Event | None = None
@@ -416,7 +419,12 @@ class AnswerAgent:
             if _abstains(text):
                 problems = _abstention_problems(run)
                 if not problems:
-                    return AnswerStatus.NOT_FOUND, ""
+                    reminder = _recheck(run)
+                    if not reminder:
+                        return AnswerStatus.NOT_FOUND, ""
+                    # One extra turn of its own: the correction budget stays for the answer.
+                    items = [*result.to_input_list(), {"role": "user", "content": reminder}]
+                    continue
             else:
                 checked = review(text, run.facts())
                 if not checked.problems:
@@ -585,6 +593,11 @@ class AnswerAgent:
                 else:
                     run.searched = True
                 citations = run.add(result.evidence)
+                run.described += [
+                    c.id
+                    for c in citations
+                    if c.caption and c.verified is not False and c.id not in run.described
+                ]
                 if result.count is not None:
                     run.counts.append(CountFact(result.count, frozenset(c.id for c in citations)))
                 if observation := result.content.get("observation"):
@@ -778,6 +791,23 @@ def _abstention_problems(run: _Run) -> list[str]:
     if run.plan_count:
         return [f"The event count is {run.plan_count}. State it and cite the clips."]
     return []
+
+
+def _recheck(run: _Run) -> str:
+    """Once per question: a tool described clips, yet the model abstained.
+
+    Measured on Gemini (22 Dec 2026): a clip first listed without a caption kept the model
+    on NOT_FOUND after a tool returned the same id with a matching caption. One reminder
+    to reread those captions; abstaining again is accepted.
+    """
+    if run.rechecked or not run.described:
+        return ""
+    run.rechecked = True
+    ids = ", ".join(run.described[:MAX_RECHECK_IDS])
+    return (
+        f"Tool results gave captions for {ids}. Read them again: if one supports an "
+        f"answer, answer and cite it; otherwise reply {ABSTAIN} again."
+    )
 
 
 def _correction(problems: list[str]) -> str:
