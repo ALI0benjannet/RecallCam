@@ -23,8 +23,8 @@ from recallcam_backend.query.authorization import (
 )
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
-from recallcam_backend.query.retrieval.hybrid import HybridSearch
-from recallcam_shared.contracts.query import QueryRejection
+from recallcam_backend.query.retrieval.hybrid import HybridSearch, query_text
+from recallcam_shared.contracts.query import QueryRejection, Retriever
 
 TOP_HITS = 5  # per retriever: enough to see what it found, short enough to read
 
@@ -113,8 +113,23 @@ class SearchDiagnostic:
                     for hit in hits[:TOP_HITS]
                 ],
             }
+        components = {
+            Retriever.DENSE_VISUAL: self.search.visual,
+            Retriever.DENSE_CAPTION: self.search.caption,
+            Retriever.DENSE_SUMMARY: self.search.summary,
+            Retriever.BM25: self.search.lexical,
+        }
+        text = query_text(plan)
         for retriever, reason in run.skipped.items():
-            retrievers.setdefault(retriever.value, {})["skipped"] = reason
+            entry = retrievers.setdefault(retriever.value, {})
+            entry["skipped"] = reason
+            component = components.get(retriever)
+            if component is not None and text is not None and retriever not in run.hits:
+                # The search hides the cause on purpose; the diagnostic shows it.
+                try:
+                    component.search(text, scope, 1)
+                except Exception as error:  # noqa: BLE001 - reported, not handled
+                    entry["error"] = f"{type(error).__name__}: {error}"[:300]
         report["retrievers"] = retrievers
         if run.count is not None:
             report["count"] = run.count
