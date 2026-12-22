@@ -217,6 +217,8 @@ LLM_API_STYLE=openai-compatible
 LLM_BASE_URL=https://your-text-model-service.example/v1
 LLM_MODEL_ID=replace-with-served-model-id
 LLM_API_KEY=
+# Optional ordered failover keys; empty uses LLM_API_KEY (docs/LLM_Router.md).
+LLM_API_KEYS=
 LLM_TIMEOUT_SECONDS=120
 
 # Local processing configuration; choose supported devices per environment.
