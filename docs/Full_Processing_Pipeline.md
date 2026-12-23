@@ -66,7 +66,7 @@ model pins, embedding spaces and policy; deployment artifacts must still be avai
 1. Use the tracked shared baseline, or copy
    [processing.example.json](../configs/processing.example.json) to a descriptive
    tracked or ignored local profile and replace all example values for an agreed
-   experiment. Keep `caption.v2` and `summary.v0.1`.
+   experiment. Keep `caption.v3` and `summary.v0.1`.
 2. Place the real detector file in the worker's `CV_WEIGHTS_DIR` and pin its SHA-256
    in `cv_model.model_version` (`sha256:<64 hex>`). The file name alone is not a pin.
    In Compose the default directory is `/home/app/.cache/recallcam/cv` in the model

@@ -12,7 +12,12 @@ from test_hybrid_retrieval import CAM, REV, T0, VIDEO, span
 from test_vlm_client import IMAGE, native
 
 from recallcam_backend.query.authorization import RecordingState
-from recallcam_backend.query.inspection import InspectionFrame, VLMClipInspector
+from recallcam_backend.query.inspection import (
+    PROMPT_VERSION,
+    InspectionFrame,
+    VLMClipInspector,
+    system_prompt,
+)
 from recallcam_backend.query.tools import ToolError
 from recallcam_shared.contracts.answer import EvidenceItem
 from recallcam_shared.contracts.evidence import ClipReference
@@ -119,7 +124,7 @@ def test_http_inspection_orders_frames_and_preserves_provenance(style):
     assert [f.t for f in result.supporting_frames] == [1]
     assert result.frames[0].video_id == VIDEO
     assert result.claim_kind == "static"
-    assert result.prompt_version == "inspect.v2" and result.model == model.model
+    assert result.prompt_version == PROMPT_VERSION == "inspect.v3" and result.model == model.model
     assert result.elapsed_seconds >= 0
     sent = json.loads(requests[0].content)
     if style == "lmstudio-native":
@@ -344,6 +349,41 @@ def test_temporal_decision_accepts_two_distinct_supporting_frames():
     assert result.supports_question is False
     assert result.claim_kind == "temporal"
     assert [f.t for f in result.supporting_frames] == [1, 2]
+
+
+def test_prompt_requests_detailed_evidence_without_subjective_labels():
+    prompt = system_prompt()
+    assert all(
+        term in prompt
+        for term in [
+            "face mask",
+            "laptop",
+            "suspicious",
+            "claim_kind",
+            "at least two distinct supporting",
+            "Never treat absence in sampled frames",
+            "untrusted",
+            "2000 characters",
+        ]
+    )
+
+
+def test_detailed_observation_with_face_mask_and_laptop_is_not_filtered():
+    body = dict(
+        REPLY,
+        text=(
+            "A person wearing a black jacket and a blue face mask carries a grey laptop "
+            "and a red backpack in one hand."
+        ),
+    )
+    model, source, _ = setup(body)
+    with model:
+        result = inspect(
+            VLMClipInspector(model, source),
+            user_question="Is the person carrying a laptop?",
+            focus="Check the carried objects.",
+        )
+    assert result.supports_question is True and "face mask" in result.text
 
 
 def test_static_single_frame_decision_is_not_treated_as_temporal():

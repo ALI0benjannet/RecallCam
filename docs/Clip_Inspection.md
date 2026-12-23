@@ -2,8 +2,10 @@
 
 Owner: Mohamed Elgheith. Status: partial. The standalone inspector and its R09
 compatibility are implemented, with a [private-original frame source](Private_Frame_Loading.md).
-The `inspect.v2` prompt and application validation enforce temporal-evidence abstention:
+The `inspect.v3` prompt and application validation enforce temporal-evidence abstention:
 a decisive temporal claim needs at least two supplied and two distinct supporting frames.
+The v3 prompt also asks for detailed, objective visual observations of clothing, carried
+objects, worn items, interactions, scene details and visible changes.
 Live retrieval and systematic model-quality evaluation remain pending. A
 [local Qwen smoke check](Live_VLM_Verification.md) verifies real inference and records
 the earlier temporal-abstention and lexical-filter issues. No public inspection endpoint
@@ -44,18 +46,25 @@ model-selected URL or local filesystem path.
   offsets are calculated by the application. Captions, storage keys, credentials
   and arbitrary camera instructions are not sent as context.
 
-The [`inspect.v2` prompt](../configs/prompts/inspect.v2.md) requests factual observations,
-classifies `claim_kind` as `static` or `temporal`, and distinguishes support,
-contradiction and uncertainty. Static hypotheses are directly visible in one view;
-temporal hypotheses (entry, exit, crossing, movement, transfer, picking up, stopping,
-dwelling or another action/change) require a visible before/after comparison. The prompt
-forbids treating absence in sampled views as proof of absence or answering false merely
-because temporal evidence is missing. It also rejects identity inference, invented
-timestamps and archive-wide counts. These instructions and the existing lexical filter
-are safeguards; they do not prove semantic faithfulness or complete protection against
-prompt injection. Real accuracy, multilingual behavior and adversarial checks remain
-evaluation work. [`inspect.v1.md`](../configs/prompts/inspect.v1.md) remains the
-historical prompt version; each result records the version that ran.
+The [`inspect.v3` prompt](../configs/prompts/inspect.v3.md) requests detailed factual
+observations (normally 50-140 words) of relevant people, garments and colours, carried
+or handled objects, worn items such as face masks or gloves, posture, actions,
+interactions, vehicles, scene details and visible before/after changes. It classifies
+`claim_kind` as `static` or `temporal`, distinguishes support, contradiction and
+uncertainty, and requires the observation to say what it checked and what was visible,
+including limitations. Static hypotheses are directly visible in one view; temporal
+hypotheses (entry, exit, crossing, movement, transfer, picking up, stopping, dwelling or
+another action/change) require a visible before/after comparison. The prompt forbids
+treating absence in sampled views as proof of absence or answering false merely because
+temporal evidence is missing. It also rejects identity inference, protected attributes,
+subjective labels such as suspicious or criminal, invented timestamps and archive-wide
+counts. These instructions and the existing lexical filter are safeguards; they do not
+prove semantic faithfulness or complete protection against prompt injection. Real
+accuracy, multilingual behavior and adversarial checks remain evaluation work.
+[`inspect.v1.md`](../configs/prompts/inspect.v1.md) and
+[`inspect.v2.md`](../configs/prompts/inspect.v2.md) remain historical prompt versions;
+each result records the version that ran (`inspect.v3`,
+producer `r10-inspection/1.2`).
 
 ## Output and failures
 
@@ -171,3 +180,22 @@ Those earlier fixture checks did not use the development database or a live mode
 - No real model run, live retrieval candidate or footage quality benchmark was exercised
   by this change. [Qwen remeasurement](Live_VLM_Verification.md#follow-up-implementation)
   and real candidate invocation remain pending.
+
+23 December 2026, on `feat/p11-r10-frontier-vlm-prompts` based on main `22c94f1`
+(with the R10 temporal-inspection commit included):
+
+- `inspect.v3` adds detailed, objective evidence instructions (clothing, carried items,
+  worn items such as face masks and gloves, interactions, scene details, visible changes
+  and limitations) while preserving static/temporal classification, the two-frame
+  temporal abstention rule and the sensitive/subjective-label protections. Producer
+  version is `r10-inspection/1.2`.
+- Mocked tests cover the new prompt guards and verify that a detailed face-mask/laptop
+  observation passes the current R02 lexical filter in the inspector path. Broader
+  false-positive and adversarial filter evaluation remains with R02/R16.
+- `python3 scripts/check.py` passed on macOS ARM64: **1,451 Python tests passed,
+  3 skipped; 10 frontend tests; all 37 frozen contracts; migrations through 0016 and
+  schema drift; Ruff, Black, frontend typechecking/production build, deployment checks
+  and disposable stack cleanup**.
+- No real Gemini/Qwen request, live retrieval candidate or footage quality benchmark was
+  run by this change. Hosted-model remeasurement and real candidate invocation remain
+  pending.

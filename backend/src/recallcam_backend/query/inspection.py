@@ -18,8 +18,8 @@ from recallcam_shared.contracts.answer import EvidenceItem
 from recallcam_shared.contracts.preparation import FrameReference
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMError, VLMImage
 
-PROMPT_VERSION = "inspect.v2"
-PRODUCER_VERSION = "r10-inspection/1.1"
+PROMPT_VERSION = "inspect.v3"
+PRODUCER_VERSION = "r10-inspection/1.2"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 

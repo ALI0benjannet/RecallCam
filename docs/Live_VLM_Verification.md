@@ -95,7 +95,8 @@ false decision. Mocked regression cases cover the single-still entry question, t
 decisions with only one cited frame, valid two-frame temporal evidence and unchanged
 static single-frame decisions. This does not alter the historical smoke result and no
 new real model run was measured by this follow-up; remeasuring Qwen on these cases
-remains pending.
+remains pending. A later 23 December change added the detailed-evidence `inspect.v3`
+prompt (temporal validation retained); see [clip inspection](Clip_Inspection.md#verification).
 
 ## Readiness and verification limits
 

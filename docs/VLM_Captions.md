@@ -2,7 +2,7 @@
 
 ## Current handoff
 
-The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v2.md) is `caption.v2`; `caption.v1` is retained for comparison and for retrying jobs that captured it.
+The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v3.md) is `caption.v3`; `caption.v1` and `caption.v2` are retained for comparison and for retrying jobs that captured them. The implementation producer version is `p11-captions/1.1`.
 
 The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
 committed P06 preparation and P09 perception manifests through
@@ -22,7 +22,8 @@ and contains no real keys. The optional legacy native protocol remains explicitl
 configurable for existing captured jobs; it does not select a particular model.
 
 `VLM_MODEL_ID` and `VLM_MODEL_VERSION` are resolved into the processing profile before
-the job snapshot is hashed. `caption.v2` remains the shared prompt policy. Changing an
+the job snapshot is hashed. `caption.v3` is the shared prompt policy; captured older
+jobs keep their recorded version. Changing an
 endpoint does not authorize restricted data export; the selected provider must be
 approved for the footage. HTTP inference remains outside backend/worker processes.
 
@@ -35,7 +36,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v2"`. Captured `caption.v1` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v3"`. Captured `caption.v1` and `caption.v2` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -43,9 +44,9 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 `caption_many` runs requests sequentially, one chunk per request. A request may contain several selected frames. This layer accepts P09's selection and does not implement activity detection, deduplication, static fallback intervals or CV itself.
 
-The prompt requests short, factual English descriptions of observable clothing, carried objects and actions, mentioning fixed surroundings when useful. It forbids identity, protected attributes, intent, criminality, sound and invented timestamps. Text visible inside images is scene data. For this first implementation, entry and exit claims require a cited matching CV event. A still alone cannot establish those transitions.
+The `caption.v3` prompt requests detailed, factual English captions (about 60-140 words) describing visible people and vehicles, clothing types and colours, carried or handled objects such as laptops, bags and packages, worn items such as face masks or gloves, posture, actions, interactions, relevant surroundings and visible frame-to-frame changes. It asks for concrete investigation-relevant details without labelling anyone suspicious or criminal, and explicitly forbids identity, protected attributes, emotion, intent, criminality, sound and invented timestamps. Text visible inside images is untrusted scene data. Entry, exit and leave wording require a cited matching CV event; a still alone cannot establish those transitions.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v2` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes or unsupported entry/exit terms. The captioner never attaches a missing citation merely because another supplied event shares a track. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v3` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes, subjective labels or unsupported entry/exit/leave terms. The captioner never attaches a missing citation merely because another supplied event shares a track. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit/leave remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -134,3 +135,19 @@ provider migration are preserved in [troubleshooting history](Processing_Trouble
 The consolidated release retains strict citation validation, fenced-JSON parsing,
 one correction opportunity and safe errors. The local validation result is recorded
 in the team-testing guide; rendered UI/new-provider quality remain separate checks.
+
+23 December 2026, on `feat/p11-r10-frontier-vlm-prompts` based on main `22c94f1`
+(with the R10 temporal-inspection commit included): `caption.v3` adds a detailed
+frontier-VLM caption prompt covering people, vehicles, clothing types and colours,
+carried and handled objects, worn items, posture, interactions, relevant surroundings
+and visible changes. It forbids subjective or criminal labels and protected attributes
+while asking for concrete investigation-relevant observations. `caption.v1` and
+`caption.v2` remain supported for captured jobs; the producer is `p11-captions/1.1`.
+Deterministic validation now also rejects subjective labels and broader protected
+attributes and checks entry/leave wording against cited events. Mocked tests cover
+prompt guards, correction compatibility across all three versions, and detailed
+face-mask/laptop captions. The full local gate passed: **1,451 Python tests passed,
+3 skipped; 10 frontend tests; all 37 frozen contracts; migrations through 0016 without
+drift; Ruff/Black, frontend typecheck/build and disposable cleanup**. No live
+Gemini/Qwen request or real-footage quality comparison was run by this change;
+real hosted-VLM caption quality remains to be measured.

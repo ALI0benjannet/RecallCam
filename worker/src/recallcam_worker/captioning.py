@@ -18,9 +18,9 @@ from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.inference.vlm import VLMImage, VLMReply
 
-PROMPT_VERSION = "caption.v2"
-SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2")
-PRODUCER = "p11-captions/1.0"
+PROMPT_VERSION = "caption.v3"
+SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2", "caption.v3")
+PRODUCER = "p11-captions/1.1"
 PROMPT_DIR = Path(__file__).resolve().parents[3] / "configs" / "prompts"
 
 
@@ -155,20 +155,28 @@ def prepare(
     return request, frames, json.dumps(context, sort_keys=True)
 
 
-ENTRY_WORDING = re.compile(r"\benter(s|ed|ing)?\b", re.I)
-EXIT_WORDING = re.compile(r"\bexit(s|ed|ing)?\b", re.I)
+ENTRY_WORDING = re.compile(r"\b(?:enter(?:s|ed|ing)?|entr(?:y|ies))\b", re.I)
+EXIT_WORDING = re.compile(r"\b(?:exit(?:s|ed|ing)?|leave(?:s|ing)?)\b", re.I)
+FORBIDDEN_ATTRIBUTE = re.compile(
+    r"\b(?:man|men|woman|women|boy|girl|male|female|elderly|teenager|child|children"
+    r"|kid|kids|adult|adults|lady|ladies|gentleman|gentlemen|teen|teens|senior|seniors"
+    r"|infant|baby|babies|muslim\w*|christian\w*|jew(?:s|ish)?|hindu\w*|buddhist\w*"
+    r"|sikh\w*|asian\w*|african\w*|arab\w*|caucasian\w*|hijab\w*|niqab\w*|burqa\w*"
+    r"|disab\w*|handicap\w*|wheelchair\w*|pregnan\w*|ethnic\w*|religio\w*|gender|age"
+    r"|health|identity|sexual\w*|gay|lesbian|bisexual|transgender|homosexual|queer"
+    r"|lgbt\w*|politic\w*|intent\w*|suspicious|criminal\w*|guilty|threat\w*|aggress\w*)\b",
+    re.I,
+)
 
 
 def validate_text(text: str, cited: set[str], events: Sequence[Event]) -> None:
     # Conservative checks supplement the prompt. They do not establish semantic faithfulness.
     if re.search(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b", text):
         raise CaptionOutputError("Model-authored timestamps are not accepted.")
-    if re.search(
-        r"\b(man|men|woman|women|boy|girl|male|female|elderly|teenager|muslim|christian|asian|caucasian)\b",
-        text,
-        re.I,
-    ):
-        raise CaptionOutputError("Caption contains a forbidden personal attribute.")
+    if FORBIDDEN_ATTRIBUTE.search(text):
+        raise CaptionOutputError(
+            "Caption contains a forbidden personal attribute or subjective label."
+        )
     types = {event.event_type.value for event in events if str(event.event_id) in cited}
     if ENTRY_WORDING.search(text) and not types.intersection({"ENTRY", "ZONE_ENTER"}):
         raise CaptionOutputError("Entry needs a cited entry event.")
@@ -227,19 +235,23 @@ class Captioner:
                     f"{prompt}\n\n"
                     "Correction required: your previous response was rejected. "
                     f"{last_error} "
-                    "Return only a raw JSON object with exactly the keys 'text' and "
+                    "Return only one raw JSON object with exactly the keys 'text' and "
                     "'supporting_event_ids', with no Markdown fences or commentary, for the "
-                    "same supplied evidence. "
-                    'Use only event_id strings from the supplied "events" list in '
-                    '"supporting_event_ids"; never use track_id values or numbers. '
-                    "Describe people only as person or people; remove man, woman, boy, girl, "
-                    "male, female, elderly, teenager and any gender, age, ethnicity, religion "
-                    "or health wording. Do not write clock times or dates in text. "
-                    "If the caption uses entry or exit wording, cite the supplied matching "
-                    "ENTRY/ZONE_ENTER or EXIT/ZONE_EXIT event for the same track, or remove "
-                    "the entry/exit wording. "
-                    'If "events" is empty or no supplied event supports the caption, '
-                    'return "supporting_event_ids": [].'
+                    "same supplied evidence. Keep the caption detailed and factual, but fix "
+                    "the specific problem. Use only exact event_id strings from the supplied "
+                    '"events" list in "supporting_event_ids"; never use track_id values, '
+                    "frame numbers or numbers. Describe people only as person or people and "
+                    "remove man, woman, boy, girl, male, female, child, elderly, teenager and "
+                    "any gender, age, ethnicity, religion, health, disability, identity, "
+                    "sexual-orientation, political, emotional, intent or subjective-label "
+                    "wording such as suspicious, criminal, guilty or threatening. Do not "
+                    "write clock times, dates or durations in text. If the caption uses "
+                    "entry, exit or leave wording, cite a supplied matching "
+                    "ENTRY/ZONE_ENTER or EXIT/ZONE_EXIT event for the same track, or rewrite "
+                    "the claim as a visible position or movement without entry, exit or leave "
+                    "wording. Cite a supplied event only when it supports the caption; if no "
+                    'supplied event supports the caption or "events" is empty, return '
+                    '"supporting_event_ids": [].'
                 )
             reply = self.client.describe(system=system, prompt=request_prompt, images=images)
             if reply.model != self.model.model_id:

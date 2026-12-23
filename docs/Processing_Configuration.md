@@ -25,7 +25,7 @@ For an agreed experiment or deployment-specific profile:
    selection policy and embedding space. Confirm both embedding dimensions with
    their encoder owners; the example dimensions are illustrative. Served VLM and
    LLM IDs must match `VLM_MODEL_ID` and the selected LLM model. When `LLM_MODEL_ID` is blank, one unambiguous model shared by all valid router routes can supply that identity; otherwise set `LLM_MODEL_ID` explicitly. Current prompts are
-   `caption.v2` and `summary.v0.1`; never invent versions or use fixture models
+   `caption.v3` and `summary.v0.1`; never invent versions or use fixture models
    to make a production job appear ready.
 3. Set `PROCESSING_CONFIG_PATH` in the root `.env` to the profile's container path
    (or a path readable by a native process). Compose uses the shared baseline when
@@ -46,7 +46,7 @@ For an agreed experiment or deployment-specific profile:
 | Tracker | RecallCam's existing ByteTrack implementation, identified by its source SHA-256. |
 | Visual embeddings | `google/siglip-base-patch16-256-multilingual`, pinned revision, 768 dimensions. |
 | Text embeddings | `intfloat/multilingual-e5-base`, pinned revision, 768 dimensions. |
-| Captions | `env:VLM_MODEL_ID` / `env:VLM_MODEL_VERSION`, `caption.v2`. |
+| Captions | `env:VLM_MODEL_ID` / `env:VLM_MODEL_VERSION`, `caption.v3`. |
 | Summaries | `env:LLM_MODEL_ID` / `env:LLM_MODEL_VERSION`, `summary.v0.1`. |
 | Sampling/chunking | 5 CV FPS; 10-second chunks, 2-second overlap, candidate keyframe every 2 seconds. |
 | Selection/batching | Existing activity and redundancy policies, source-versioned; batch size one. |
