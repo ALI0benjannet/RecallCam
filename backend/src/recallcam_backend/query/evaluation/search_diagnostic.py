@@ -23,8 +23,9 @@ from recallcam_backend.query.authorization import (
 )
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
-from recallcam_backend.query.retrieval import EventQuery
+from recallcam_backend.query.retrieval import EventQuery, TrackQuery
 from recallcam_backend.query.retrieval.hybrid import HybridSearch, query_text
+from recallcam_backend.query.retrieval.postgres import PostgresTrackStore
 from recallcam_shared.contracts.query import QueryRejection, Retriever
 
 TOP_HITS = 5  # per retriever: enough to see what it found, short enough to read
@@ -108,6 +109,26 @@ class SearchDiagnostic:
                 "distinct_tracks": store.count_tracks(events, scope),
                 "by_event_type": store.count_by(events, scope, "event_type", self.default_timezone),
             }
+            sessions = getattr(store, "sessions", None)
+            if sessions is not None and plan.subjects:
+                # R03 search_tracks: P08 tracks matching the plan's subjects, events or not.
+                tracks = PostgresTrackStore(sessions)
+                found = TrackQuery(subjects=tuple(plan.subjects))
+                report["structured"]["tracks"] = {
+                    "count": tracks.count(found, scope),
+                    "top": [
+                        {
+                            "track_id": m.track.track_id,
+                            "camera": camera(m.track.camera_id),
+                            "class": m.track.object_class.value,
+                            "start": local(m.track.t_start_abs),
+                            "end": local(m.track.t_end_abs),
+                            "events": len(m.event_ids),
+                            "chunks": list(m.chunk_ids[:3]),
+                        }
+                        for m in tracks.search(found, scope, TOP_HITS)
+                    ],
+                }
 
         # R03 alone: each retriever's own list for the first search text, before fusion.
         run = self.search.run(plan, scope)

@@ -58,6 +58,22 @@ Tests: `tests/test_event_query_v2.py` (11 queries on the fixture store, the same
 
 Proposed tool arguments for R09, to agree with Ons: `line`, `zone` (names), `track` (`{video_id, track_id}` from a clip), `min_duration_seconds`, `min_confidence`, `count: "events" | "tracks"`, `group_by: "camera" | "event_type" | "hour"`, and a `list_areas` tool. Not exposed to the agent yet.
 
+## Track search (search_tracks and get_track, R03 layer)
+
+Priority 1 and 2 of the same proposal, over the P08 `tracks` table: find people or vehicles by visible appearance with exact filters, then follow one of them. No new model; no identification (principle P1: appearance only).
+
+`TrackQuery` (all optional): `subjects` (same `SubjectFilter` and rules as events: every requested colour and carried object; an unset colour never matches), `min_duration_seconds` (the track's own span), `min_confidence`.
+
+`TrackStore` methods, implemented by `PostgresTrackStore` and `InMemoryTrackStore` with the shared rules in `matching.py`:
+
+- `search(query, scope, limit)`: tracks of authorized cameras and published revisions whose span overlaps the scope window, earliest first. Each `TrackMatch` carries the track (class, span, attributes) and, as evidence, the IDs of its events and their chunks;
+- `count(query, scope)`: matching tracks (one person seen on two cameras, or re-tracked, counts more than once);
+- `get(TrackRef, scope)`: one track and its events in scope, earliest first (`TrackTimeline`), or None outside the caller's scope.
+
+Limits: P08 tracks cite no chunks, so a track with no event has its span but no cited chunk yet; mapping a span to the chunk windows that cover it needs a chunk table or chunk-by-time lookup. Trajectory boxes (`TrackObservation`) stay in object-storage manifests and are not read.
+
+Tests: `tests/test_track_search.py` (10 queries on the fixture store, the same on PostgreSQL; scope window, limit, unauthorized scope, timelines). The search diagnostic shows `structured.tracks` (count and first tracks) when the plan has subjects. Not exposed to the agent yet (R09, Ons); proposed tools: `search_tracks(subjects, cameras, time, min_duration_seconds, min_confidence)` and `get_track(video_id, track_id)`.
+
 ## Fixture implementations
 
 [`memory.py`](../backend/src/recallcam_backend/query/retrieval/memory.py) provides a hashing encoder, an in-memory vector index, BM25 and an event store over P01 records. They exist for integration and tests only. The hashing encoder shares words, not meaning: no retrieval quality can be measured with it.

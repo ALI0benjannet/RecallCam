@@ -63,6 +63,7 @@ def test_reports_plan_scope_each_retriever_and_ranking():
     assert structured["events"] >= structured["distinct_tracks"] >= 1
     assert set(structured["by_event_type"]) <= {"ENTRY"}
     assert report["scope"]["areas"] == []  # the synthetic store has no configuration
+    assert "tracks" not in structured  # track search needs the PostgreSQL store
 
 
 def test_rejection_stops_before_search():

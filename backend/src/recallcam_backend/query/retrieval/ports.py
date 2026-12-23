@@ -13,6 +13,7 @@ from recallcam_backend.query.retrieval.models import PayloadFilter, SearchScope
 from recallcam_shared.contracts.common import TimeRange
 from recallcam_shared.contracts.enums import EventType
 from recallcam_shared.contracts.indexing import IndexPayload
+from recallcam_shared.contracts.perception import Event, Track
 from recallcam_shared.contracts.query import SubjectFilter
 
 
@@ -150,3 +151,54 @@ class EventStore(Protocol):
 
     def areas(self, scope: SearchScope) -> list[NamedArea]:
         """Named lines and zones of the latest configuration of each camera in scope."""
+
+
+@dataclass(frozen=True)
+class TrackQuery:
+    """Filters over P08 tracks. Every filter left empty or None does not restrict.
+
+    A track matches when it matches one of `subjects` (same rules as event subjects: every
+    requested colour and carried object; an unset colour never matches). The duration is
+    the track's own span, from first to last observation.
+    """
+
+    subjects: tuple[SubjectFilter, ...] = ()
+    min_duration_seconds: float | None = None
+    min_confidence: float | None = None
+
+
+@dataclass(frozen=True)
+class TrackMatch:
+    """A matching track and its evidence.
+
+    `event_ids` and `chunk_ids` come from the track's P09 events in scope, earliest first:
+    P08 tracks cite no chunks themselves, so a track with no event has no cited chunk yet,
+    only its span.
+    """
+
+    track: Track
+    event_ids: tuple[UUID, ...]
+    chunk_ids: tuple[str, ...]
+
+    @property
+    def ref(self) -> TrackRef:
+        return TrackRef(self.track.video_id, self.track.track_id)
+
+
+@dataclass(frozen=True)
+class TrackTimeline:
+    """One track and its events in scope, earliest first."""
+
+    track: Track
+    events: tuple[Event, ...]
+
+
+class TrackStore(Protocol):
+    def search(self, query: TrackQuery, scope: SearchScope, limit: int) -> list[TrackMatch]:
+        """Tracks whose span overlaps the scope window, earliest first."""
+
+    def count(self, query: TrackQuery, scope: SearchScope) -> int:
+        """Matching tracks: different people or vehicles as P08 tracked them on each camera."""
+
+    def get(self, ref: TrackRef, scope: SearchScope) -> TrackTimeline | None:
+        """The track in a published revision of an authorized camera, or None."""
