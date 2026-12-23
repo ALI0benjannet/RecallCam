@@ -82,7 +82,20 @@ batch speedup or extrapolate whole-video processing time. Accuracy was not measu
    No safeguard was loosened here.
 
 These findings need regression/evaluation cases and measured fixes. No application
-code, prompts, contracts, permissions, model settings or live registrations changed.
+code, prompts, contracts, permissions, model settings or live registrations changed
+by that 18 December smoke check.
+
+## Follow-up implementation
+
+23 December 2026: R10 added `inspect.v2` and application validation in
+[clip inspection](Clip_Inspection.md#output-and-failures). A decisive temporal claim now
+requires at least two supplied and two distinct supporting frames; otherwise the
+inspector returns `supports_question=null` abstention instead of accepting the model's
+false decision. Mocked regression cases cover the single-still entry question, temporal
+decisions with only one cited frame, valid two-frame temporal evidence and unchanged
+static single-frame decisions. This does not alter the historical smoke result and no
+new real model run was measured by this follow-up; remeasuring Qwen on these cases
+remains pending.
 
 ## Readiness and verification limits
 

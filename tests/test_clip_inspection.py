@@ -23,6 +23,7 @@ from recallcam_shared.settings import Settings
 QUESTION = "Is the backpack red?"
 REPLY = {
     "text": "A red backpack is visible.",
+    "claim_kind": "static",
     "supports_question": True,
     "supporting_frames": [1],
 }
@@ -117,7 +118,8 @@ def test_http_inspection_orders_frames_and_preserves_provenance(style):
     assert [f.t for f in result.frames] == [1, 8]
     assert [f.t for f in result.supporting_frames] == [1]
     assert result.frames[0].video_id == VIDEO
-    assert result.prompt_version == "inspect.v1" and result.model == model.model
+    assert result.claim_kind == "static"
+    assert result.prompt_version == "inspect.v2" and result.model == model.model
     assert result.elapsed_seconds >= 0
     sent = json.loads(requests[0].content)
     if style == "lmstudio-native":
@@ -145,6 +147,9 @@ def test_false_and_uncertain_are_preserved_without_turning_into_service_errors(s
     [
         "not json",
         "[]",
+        {key: value for key, value in REPLY.items() if key != "claim_kind"},
+        REPLY | {"claim_kind": "other"},
+        REPLY | {"claim_kind": None},
         REPLY | {"supports_question": "true"},
         REPLY | {"supports_question": 1},
         REPLY | {"text": "  "},
@@ -294,6 +299,62 @@ def test_uncertain_observation_can_have_no_supporting_frames():
     with model:
         result = inspect(VLMClipInspector(model, source))
     assert result.supports_question is None and result.supporting_frames == ()
+
+
+def test_single_still_temporal_claim_abstains_instead_of_deciding():
+    reply = REPLY | {
+        "text": "A person is standing inside near the glass doors.",
+        "claim_kind": "temporal",
+        "supports_question": False,
+        "supporting_frames": [1],
+    }
+    model, source, _ = setup(reply, frames=[frame(1)])
+    with model:
+        result = inspect(
+            VLMClipInspector(model, source),
+            user_question="Did the person enter through the glass doors?",
+            focus="Check the glass-door crossing.",
+        )
+    assert result.supports_question is None
+    assert result.claim_kind == "temporal"
+    assert result.text == "A person is standing inside near the glass doors."
+    assert [f.t for f in result.supporting_frames] == [1]
+
+
+def test_temporal_decision_needs_two_supporting_frames_even_with_a_sequence():
+    reply = REPLY | {
+        "claim_kind": "temporal",
+        "supports_question": True,
+        "supporting_frames": [1],
+    }
+    model, source, _ = setup(reply, frames=[frame(1), frame(2)])
+    with model:
+        assert inspect(VLMClipInspector(model, source)).supports_question is None
+
+
+def test_temporal_decision_accepts_two_distinct_supporting_frames():
+    reply = REPLY | {
+        "claim_kind": "temporal",
+        "supports_question": False,
+        "supporting_frames": [1, 2],
+    }
+    model, source, _ = setup(reply, frames=[frame(2), frame(1)])
+    with model:
+        result = inspect(VLMClipInspector(model, source))
+    assert result.supports_question is False
+    assert result.claim_kind == "temporal"
+    assert [f.t for f in result.supporting_frames] == [1, 2]
+
+
+def test_static_single_frame_decision_is_not_treated_as_temporal():
+    model, source, _ = setup(REPLY, frames=[frame(1)])
+    with model:
+        result = inspect(
+            VLMClipInspector(model, source),
+            user_question="Is the backpack red?",
+            focus="Check the bag colour.",
+        )
+    assert result.supports_question is True and result.claim_kind == "static"
 
 
 def test_a_late_vlm_response_is_discarded():
