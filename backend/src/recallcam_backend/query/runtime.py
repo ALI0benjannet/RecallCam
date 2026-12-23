@@ -6,6 +6,7 @@ question; the real catalogue is reread on every tool call. No weights load here.
 
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import lru_cache
 from threading import Lock
 from zoneinfo import ZoneInfo
 
@@ -37,7 +38,7 @@ from recallcam_backend.query.retrieval.postgres import PostgresEventStore
 from recallcam_backend.query.tools.stores import PostgresCaptions, PostgresSummaries
 from recallcam_shared.contracts.query import QueryPlan, Retriever
 from recallcam_shared.database.models import Camera
-from recallcam_shared.indexes.qdrant import QdrantIndex, QdrantLexicalIndex
+from recallcam_shared.indexes.qdrant import QdrantIndex, QdrantLexicalIndex, qdrant_chunk_lookup
 from recallcam_shared.inference.llm import HttpLLMClient, LLMError
 from recallcam_shared.inference.llm_router import RoutePolicy, policy_for, routes_from
 from recallcam_shared.inference.vlm import HttpVLMClient
@@ -205,12 +206,31 @@ def _http_client(resources, settings, key):
     )
 
 
+def chunk_lookup(index, settings):
+    """R03 chunk lookup over the P13 chunk points, or None without a chunk collection.
+
+    The visual collection holds every final chunk and captions only captioned ones, so
+    visual is tried first. Payloads of a published revision never change, so they are
+    cached for the life of the process.
+    """
+    collections = [
+        name
+        for name in (settings.query_visual_collection, settings.query_caption_collection)
+        if name
+    ]
+    if not collections:
+        return None
+    return lru_cache(maxsize=4096)(qdrant_chunk_lookup(index, collections))
+
+
 def configured_search(resources, factory, settings):
     """Shared HTTP/index assembly for online questions and worker-owned standing queries."""
     index = QdrantIndex.from_settings(settings, timeout=settings.query_service_timeout_seconds)
     resources.callback(index.close)
     search = HybridSearch(
-        events=EventRetriever(PostgresEventStore(factory)),
+        events=EventRetriever(
+            PostgresEventStore(factory, chunk_lookup=chunk_lookup(index, settings))
+        ),
         lexical=LexicalRetriever(QdrantLexicalIndex(index)),
     )
     for name, retriever, kind in (
