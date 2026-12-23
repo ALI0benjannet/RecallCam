@@ -2,10 +2,12 @@
 
 Owner: Mohamed Elgheith. Status: partial. The standalone inspector and its R09
 compatibility are implemented, with a [private-original frame source](Private_Frame_Loading.md).
+The `inspect.v2` prompt and application validation enforce temporal-evidence abstention:
+a decisive temporal claim needs at least two supplied and two distinct supporting frames.
 Live retrieval and systematic model-quality evaluation remain pending. A
 [local Qwen smoke check](Live_VLM_Verification.md) verifies real inference and records
-temporal-abstention and lexical-filter issues. No public inspection endpoint or live
-tool registration is added by this feature.
+the earlier temporal-abstention and lexical-filter issues. No public inspection endpoint
+or live tool registration is added by this feature.
 
 ## Purpose and boundary
 
@@ -42,27 +44,41 @@ model-selected URL or local filesystem path.
   offsets are calculated by the application. Captions, storage keys, credentials
   and arbitrary camera instructions are not sent as context.
 
-The [`inspect.v1` prompt](../configs/prompts/inspect.v1.md) requests factual observations
-and distinguishes support, contradiction and uncertainty. It forbids inferring an
-entry from a single still or treating absence in sampled views as proof of absence
-over the whole clip. It also rejects identity inference, invented timestamps and
-archive-wide counts. These instructions and the existing lexical filter are safeguards;
-they do not prove semantic faithfulness or complete protection against prompt injection.
-Real accuracy, multilingual behavior and adversarial checks remain evaluation work.
+The [`inspect.v2` prompt](../configs/prompts/inspect.v2.md) requests factual observations,
+classifies `claim_kind` as `static` or `temporal`, and distinguishes support,
+contradiction and uncertainty. Static hypotheses are directly visible in one view;
+temporal hypotheses (entry, exit, crossing, movement, transfer, picking up, stopping,
+dwelling or another action/change) require a visible before/after comparison. The prompt
+forbids treating absence in sampled views as proof of absence or answering false merely
+because temporal evidence is missing. It also rejects identity inference, invented
+timestamps and archive-wide counts. These instructions and the existing lexical filter
+are safeguards; they do not prove semantic faithfulness or complete protection against
+prompt injection. Real accuracy, multilingual behavior and adversarial checks remain
+evaluation work. [`inspect.v1.md`](../configs/prompts/inspect.v1.md) remains the
+historical prompt version; each result records the version that ran.
 
 ## Output and failures
 
-The VLM must return exactly `text`, `supports_question` (strict boolean or null), and
-`supporting_frames` (unique, valid 1-based image numbers). A true or false decision
-needs supporting frames; uncertainty can have none. Invalid JSON, unknown fields,
-invalid frame numbers and a mismatched served model fail as `ToolError`.
+The VLM must return exactly `text`, `claim_kind` (`static` or `temporal`),
+`supports_question` (strict boolean or null), and `supporting_frames` (unique, valid
+1-based image numbers). A true or false decision needs supporting frames; uncertainty
+can have none. Invalid JSON, unknown fields, an unknown `claim_kind`, invalid frame
+numbers and a mismatched served model fail as `ToolError`.
+
+Application validation enforces the temporal evidence requirement even if the model
+ignores its prompt: when `claim_kind` is `temporal` and `supports_question` is true or
+false, fewer than two supplied frames or fewer than two distinct supporting frames
+returns `supports_question=null` (abstention) while preserving the factual observation
+text and cited evidence. A single still therefore cannot become a false entry/exit
+decision. A static hypothesis can still be decided from one clearly visible frame.
 
 `InspectionResult` is an R09-compatible `Observation` with application-owned model,
-prompt and producer versions, all inspected frame references, cited frame references
-and elapsed time. Timestamps come from those references. These details are returned
-to the direct caller; R09 currently forwards only the observation and tri-state decision.
-Durable inspection provenance and query audit integration remain R13 work with Ons.
-No confidence score is invented, and VLM output does not replace SQL counts or grounding.
+prompt and producer versions, validated `claim_kind`, all inspected frame references,
+cited frame references and elapsed time. Timestamps come from those references. These
+details are returned to the direct caller; R09 currently forwards only the observation
+and tri-state decision. Durable inspection provenance and query audit integration remain
+R13 work with Ons. No confidence score is invented, and VLM output does not replace SQL
+counts or grounding.
 
 Storage and decoding adapters must normalize their expected failures to `ToolError`.
 HTTP errors are translated to safe classified tool errors. Failure is never a false
@@ -141,3 +157,17 @@ is covered by the [follow-up guide](Private_Frame_Loading.md). Live retrieval re
 systematic semantic accuracy and performance remain pending. Real local inference
 was subsequently checked in the [18 December smoke run](Live_VLM_Verification.md).
 Those earlier fixture checks did not use the development database or a live model.
+
+23 December 2026, on `feat/r10-temporal-inspection` based on main `22c94f1`:
+
+- `inspect.v2` and application-enforced temporal evidence validation were added. Mocked
+  regression cases cover the single-still entry question, temporal decisions citing fewer
+  than two frames, valid two-frame temporal evidence and unchanged static single-frame
+  decisions.
+- `python3 scripts/check.py` passed on macOS ARM64: 1,443 Python tests passed, 3 skipped;
+  10 frontend tests; all 37 frozen contracts; migrations through 0016 and schema drift;
+  Ruff, Black, frontend typechecking/production build, deployment checks and disposable
+  stack cleanup passed.
+- No real model run, live retrieval candidate or footage quality benchmark was exercised
+  by this change. [Qwen remeasurement](Live_VLM_Verification.md#follow-up-implementation)
+  and real candidate invocation remain pending.

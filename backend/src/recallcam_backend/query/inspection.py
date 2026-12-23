@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
@@ -18,8 +18,8 @@ from recallcam_shared.contracts.answer import EvidenceItem
 from recallcam_shared.contracts.preparation import FrameReference
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMError, VLMImage
 
-PROMPT_VERSION = "inspect.v1"
-PRODUCER_VERSION = "r10-inspection/1.0"
+PROMPT_VERSION = "inspect.v2"
+PRODUCER_VERSION = "r10-inspection/1.1"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 
@@ -46,6 +46,7 @@ class ClipFrameSource(Protocol):
 class InspectionResult(Observation):
     """R09-compatible observation with application-owned provenance for future R13 audit."""
 
+    claim_kind: Literal["static", "temporal"]
     model: str
     prompt_version: str
     producer_version: str
@@ -58,6 +59,7 @@ class _Response(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     text: str = Field(min_length=1, max_length=2000)
+    claim_kind: Literal["static", "temporal"]
     supports_question: StrictBool | None
     supporting_frames: list[StrictInt] = Field(max_length=64)
 
@@ -167,9 +169,16 @@ class VLMClipInspector:
             raise ToolError("The VLM returned an invalid inspection observation.") from None
         if find_sensitive(body.text):
             raise ToolError("The observation was withheld by the sensitive-attribute filter.")
+        decision = body.supports_question
+        if body.claim_kind == "temporal" and decision is not None:
+            # A temporal decision needs a visible comparison, not inference from absence
+            # or a single sampled view. Keep the factual observation as an abstention.
+            if len(frames) < 2 or len(indices) < 2:
+                decision = None
         return InspectionResult(
             text=body.text.strip(),
-            supports_question=body.supports_question,
+            supports_question=decision,
+            claim_kind=body.claim_kind,
             model=reply.model,
             prompt_version=PROMPT_VERSION,
             producer_version=PRODUCER_VERSION,
