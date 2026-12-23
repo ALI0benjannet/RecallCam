@@ -8,11 +8,23 @@ import math
 import re
 import zlib
 from collections import Counter, defaultdict
+from uuid import UUID
 
 from recallcam_backend.query.planner.time_resolution import normalize
-from recallcam_backend.query.retrieval.matching import subject_matches
+from recallcam_backend.query.retrieval.matching import (
+    area_ids,
+    event_filters_match,
+    group_key,
+    named_areas,
+    subject_matches,
+)
 from recallcam_backend.query.retrieval.models import PayloadFilter, SearchScope
-from recallcam_backend.query.retrieval.ports import EventMatch, EventQuery
+from recallcam_backend.query.retrieval.ports import (
+    EventMatch,
+    EventQuery,
+    NamedArea,
+    StoredConfiguration,
+)
 from recallcam_shared.contracts.indexing import IndexPayload
 from recallcam_shared.contracts.perception import Event, Track
 
@@ -100,13 +112,27 @@ class InMemoryBM25:
 class InMemoryEventStore:
     """P01 events and tracks joined to chunk payloads, as the SQL adapter will do."""
 
-    def __init__(self, chunks: list[IndexPayload], events: list[Event], tracks: list[Track]):
+    def __init__(
+        self,
+        chunks: list[IndexPayload],
+        events: list[Event],
+        tracks: list[Track],
+        configurations: list[StoredConfiguration] | None = None,
+    ):
         self._chunks = {(c.index_revision_id, c.chunk_id): c for c in chunks if c.chunk_id}
         self._events = events
         self._tracks = {(t.index_revision_id, t.video_id, t.track_id): t for t in tracks}
+        self._configurations = list(configurations or [])
+
+    def _areas(self, query: EventQuery, scope: SearchScope):
+        geometries = [c.geometry for c in self._configurations if c.camera_id in scope.camera_ids]
+        lines = area_ids(geometries, "line", query.line_names) if query.line_names else None
+        zones = area_ids(geometries, "zone", query.zone_names) if query.zone_names else None
+        return lines, zones
 
     def _matching(self, query: EventQuery, scope: SearchScope) -> list[tuple[Event, IndexPayload]]:
         found = []
+        lines, zones = self._areas(query, scope)
         for event in self._events:
             if (
                 event.camera_id not in scope.camera_ids
@@ -117,7 +143,7 @@ class InMemoryEventStore:
                 continue
             if scope.t_end_abs and event.t_abs >= scope.t_end_abs:
                 continue
-            if query.event_types and event.event_type not in query.event_types:
+            if not event_filters_match(event, query, lines, zones):
                 continue
             track = self._tracks.get((event.index_revision_id, event.video_id, event.track_id))
             if query.subjects and not (
@@ -155,3 +181,23 @@ class InMemoryEventStore:
 
     def count(self, query: EventQuery, scope: SearchScope) -> int:
         return len({event.event_id for event, _ in self._matching(query, scope)})
+
+    def count_tracks(self, query: EventQuery, scope: SearchScope) -> int:
+        return len({(e.camera_id, e.video_id, e.track_id) for e, _ in self._matching(query, scope)})
+
+    def count_by(
+        self, query: EventQuery, scope: SearchScope, by: str, timezone: str
+    ) -> dict[str, int]:
+        groups: dict[str, set] = defaultdict(set)
+        for event, _ in self._matching(query, scope):
+            groups[group_key(event, by, timezone)].add(event.event_id)
+        return {key: len(events) for key, events in sorted(groups.items())}
+
+    def areas(self, scope: SearchScope) -> list[NamedArea]:
+        latest: dict[UUID, StoredConfiguration] = {}
+        for config in self._configurations:
+            if config.camera_id in scope.camera_ids and (
+                config.camera_id not in latest or config.version > latest[config.camera_id].version
+            ):
+                latest[config.camera_id] = config
+        return named_areas(latest.values())

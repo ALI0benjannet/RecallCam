@@ -40,9 +40,50 @@ class LexicalIndex(Protocol):
 
 
 @dataclass(frozen=True)
+class TrackRef:
+    """One P08 track. Track numbers restart in every recording, so the video is part of it."""
+
+    video_id: UUID
+    track_id: int
+
+
+@dataclass(frozen=True)
 class EventQuery:
+    """Filters over P09 events. Every filter left empty or None does not restrict.
+
+    `line_names` and `zone_names` are the names an administrator gave in the camera's P07
+    configuration, matched case-insensitively against the configuration each event was
+    computed with. `min_duration_seconds` keeps only events with an end (STOP, DWELL,
+    LOITERING) lasting at least that long.
+    """
+
     event_types: tuple[EventType, ...] = ()
     subjects: tuple[SubjectFilter, ...] = ()
+    line_names: tuple[str, ...] = ()
+    zone_names: tuple[str, ...] = ()
+    tracks: tuple[TrackRef, ...] = ()
+    min_duration_seconds: float | None = None
+    min_confidence: float | None = None
+
+
+@dataclass(frozen=True)
+class StoredConfiguration:
+    """A P07 camera configuration version: `geometry` is `{"lines": [...], "zones": [...]}`."""
+
+    configuration_id: UUID
+    camera_id: UUID
+    version: int
+    geometry: dict
+
+
+@dataclass(frozen=True)
+class NamedArea:
+    """A named line or zone of a camera's latest configuration."""
+
+    camera_id: UUID
+    kind: str  # "line" or "zone"
+    area_id: UUID
+    name: str
 
 
 @dataclass(frozen=True)
@@ -96,3 +137,16 @@ class EventStore(Protocol):
 
     def count(self, query: EventQuery, scope: SearchScope) -> int:
         """Distinct matching events. Overlapping chunks never double-count."""
+
+    def count_tracks(self, query: EventQuery, scope: SearchScope) -> int:
+        """Distinct tracks with at least one matching event: different people or vehicles
+        as P08 tracked them on each camera (the same person on two cameras counts twice)."""
+
+    def count_by(
+        self, query: EventQuery, scope: SearchScope, by: str, timezone: str
+    ) -> dict[str, int]:
+        """Distinct matching events per `camera` (camera ID), `event_type`, or `hour`
+        (local `YYYY-MM-DD HH:00` in `timezone`). Groups with no event are absent."""
+
+    def areas(self, scope: SearchScope) -> list[NamedArea]:
+        """Named lines and zones of the latest configuration of each camera in scope."""

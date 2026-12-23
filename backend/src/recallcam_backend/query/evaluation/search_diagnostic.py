@@ -23,6 +23,7 @@ from recallcam_backend.query.authorization import (
 )
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
+from recallcam_backend.query.retrieval import EventQuery
 from recallcam_backend.query.retrieval.hybrid import HybridSearch, query_text
 from recallcam_shared.contracts.query import QueryRejection, Retriever
 
@@ -93,6 +94,20 @@ class SearchDiagnostic:
                 else None
             ),
         }
+
+        store = self.search.events.store if self.search.events else None
+        if store is not None and hasattr(store, "areas"):
+            report["scope"]["areas"] = [
+                {"camera": camera(a.camera_id), "kind": a.kind, "name": a.name}
+                for a in store.areas(scope)
+            ]
+            # Structured counts (query_events v2) for the plan's own event filters.
+            events = EventQuery(tuple(plan.event_types), tuple(plan.subjects))
+            report["structured"] = {
+                "events": store.count(events, scope),
+                "distinct_tracks": store.count_tracks(events, scope),
+                "by_event_type": store.count_by(events, scope, "event_type", self.default_timezone),
+            }
 
         # R03 alone: each retriever's own list for the first search text, before fusion.
         run = self.search.run(plan, scope)
