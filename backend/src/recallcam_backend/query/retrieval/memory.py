@@ -14,9 +14,13 @@ from recallcam_backend.query.planner.time_resolution import normalize
 from recallcam_backend.query.retrieval.matching import (
     area_ids,
     event_filters_match,
+    event_in_scope_time,
     group_key,
     named_areas,
     subject_matches,
+    track_filters_match,
+    track_in_scope,
+    track_key,
 )
 from recallcam_backend.query.retrieval.models import PayloadFilter, SearchScope
 from recallcam_backend.query.retrieval.ports import (
@@ -24,6 +28,10 @@ from recallcam_backend.query.retrieval.ports import (
     EventQuery,
     NamedArea,
     StoredConfiguration,
+    TrackMatch,
+    TrackQuery,
+    TrackRef,
+    TrackTimeline,
 )
 from recallcam_shared.contracts.indexing import IndexPayload
 from recallcam_shared.contracts.perception import Event, Track
@@ -201,3 +209,49 @@ class InMemoryEventStore:
             ):
                 latest[config.camera_id] = config
         return named_areas(latest.values())
+
+
+class InMemoryTrackStore:
+    """P08 tracks with their P09 events, as the SQL adapter does."""
+
+    def __init__(self, tracks: list[Track], events: list[Event]):
+        self._tracks = sorted(tracks, key=track_key)
+        self._events = sorted(events, key=lambda e: (e.t_abs, str(e.event_id)))
+
+    def _events_of(self, track: Track, scope: SearchScope) -> tuple[Event, ...]:
+        return tuple(
+            e
+            for e in self._events
+            if (e.index_revision_id, e.video_id, e.track_id)
+            == (track.index_revision_id, track.video_id, track.track_id)
+            and event_in_scope_time(e, scope)
+        )
+
+    def _matching(self, query: TrackQuery, scope: SearchScope) -> list[Track]:
+        return [
+            t for t in self._tracks if track_in_scope(t, scope) and track_filters_match(t, query)
+        ]
+
+    def search(self, query: TrackQuery, scope: SearchScope, limit: int) -> list[TrackMatch]:
+        matches = []
+        for track in self._matching(query, scope)[: max(limit, 0)]:
+            events = self._events_of(track, scope)
+            matches.append(
+                TrackMatch(
+                    track,
+                    tuple(e.event_id for e in events),
+                    tuple(dict.fromkeys(c for e in events for c in e.chunk_ids)),
+                )
+            )
+        return matches
+
+    def count(self, query: TrackQuery, scope: SearchScope) -> int:
+        return len(self._matching(query, scope))
+
+    def get(self, ref: TrackRef, scope: SearchScope) -> TrackTimeline | None:
+        for track in self._tracks:
+            if (track.video_id, track.track_id) == (ref.video_id, ref.track_id) and track_in_scope(
+                track, scope
+            ):
+                return TrackTimeline(track, self._events_of(track, scope))
+        return None

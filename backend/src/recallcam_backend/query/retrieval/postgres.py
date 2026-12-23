@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, distinct, false, func, or_, select
+from sqlalchemy import and_, distinct, false, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from recallcam_backend.query.retrieval.matching import (
@@ -35,6 +35,8 @@ from recallcam_backend.query.retrieval.matching import (
     group_key,
     named_areas,
     subject_matches,
+    track_filters_match,
+    track_key,
 )
 from recallcam_backend.query.retrieval.models import SearchScope
 from recallcam_backend.query.retrieval.ports import (
@@ -42,6 +44,10 @@ from recallcam_backend.query.retrieval.ports import (
     EventQuery,
     NamedArea,
     StoredConfiguration,
+    TrackMatch,
+    TrackQuery,
+    TrackRef,
+    TrackTimeline,
 )
 from recallcam_shared.contracts.common import TimeRange
 from recallcam_shared.contracts.indexing import IndexPayload
@@ -206,6 +212,102 @@ class PostgresEventStore:
             if chunk.t_start <= event.t < chunk.t_end:
                 return chunk
         return chunks[0] if chunks else None
+
+
+@dataclass
+class PostgresTrackStore:
+    """R03 track search over the P08 `tracks` table, with the fixture store's rules.
+
+    SQL narrows on scope, class and colour columns, confidence and duration; carried objects
+    (in the JSON record) are checked in Python with `matching.track_filters_match`. Evidence
+    events come from the `events` table, within the scope window.
+    """
+
+    sessions: SessionFactory
+
+    def _matching(self, query: TrackQuery, scope: SearchScope) -> list[Track]:
+        if scope.empty:
+            return []
+        statement = select(TrackRecord.record).where(
+            TrackRecord.camera_id.in_(scope.camera_ids),
+            TrackRecord.index_revision_id.in_(scope.revision_ids),
+        )
+        if scope.t_end_abs is not None:
+            statement = statement.where(TrackRecord.t_start_abs < scope.t_end_abs)
+        if scope.t_start_abs is not None:
+            statement = statement.where(TrackRecord.t_end_abs > scope.t_start_abs)
+        if query.subjects:
+            statement = statement.where(or_(*(_track_columns(s) for s in query.subjects)))
+        if query.min_confidence is not None:
+            statement = statement.where(TrackRecord.confidence >= query.min_confidence)
+        with self.sessions() as session:
+            rows = session.scalars(statement).all()
+        tracks = [Track.model_validate(row) for row in rows]
+        return sorted((t for t in tracks if track_filters_match(t, query)), key=track_key)
+
+    def _events_of(self, tracks: list[Track], scope: SearchScope) -> dict[tuple, list[Event]]:
+        found: dict[tuple, list[Event]] = defaultdict(list)
+        if not tracks:
+            return found
+        keys = [(t.index_revision_id, t.video_id, t.track_id) for t in tracks]
+        statement = select(EventRecord.record).where(
+            tuple_(EventRecord.index_revision_id, EventRecord.video_id, EventRecord.track_id).in_(
+                keys
+            )
+        )
+        if scope.t_start_abs is not None:
+            statement = statement.where(EventRecord.t_abs >= scope.t_start_abs)
+        if scope.t_end_abs is not None:
+            statement = statement.where(EventRecord.t_abs < scope.t_end_abs)
+        statement = statement.order_by(EventRecord.t_abs, EventRecord.event_id)
+        with self.sessions() as session:
+            for row in session.scalars(statement).all():
+                event = Event.model_validate(row)
+                found[(event.index_revision_id, event.video_id, event.track_id)].append(event)
+        return found
+
+    def search(self, query: TrackQuery, scope: SearchScope, limit: int) -> list[TrackMatch]:
+        tracks = self._matching(query, scope)[: max(limit, 0)]
+        events = self._events_of(tracks, scope)
+        matches = []
+        for track in tracks:
+            own = events[(track.index_revision_id, track.video_id, track.track_id)]
+            matches.append(
+                TrackMatch(
+                    track,
+                    tuple(e.event_id for e in own),
+                    tuple(dict.fromkeys(c for e in own for c in e.chunk_ids)),
+                )
+            )
+        return matches
+
+    def count(self, query: TrackQuery, scope: SearchScope) -> int:
+        return len(self._matching(query, scope))
+
+    def get(self, ref: TrackRef, scope: SearchScope) -> TrackTimeline | None:
+        if scope.empty:
+            return None
+        statement = select(TrackRecord.record).where(
+            TrackRecord.video_id == ref.video_id,
+            TrackRecord.track_id == ref.track_id,
+            TrackRecord.camera_id.in_(scope.camera_ids),
+            TrackRecord.index_revision_id.in_(scope.revision_ids),
+        )
+        if scope.t_end_abs is not None:
+            statement = statement.where(TrackRecord.t_start_abs < scope.t_end_abs)
+        if scope.t_start_abs is not None:
+            statement = statement.where(TrackRecord.t_end_abs > scope.t_start_abs)
+        with self.sessions() as session:
+            row = session.scalars(
+                statement.order_by(TrackRecord.index_revision_id).limit(1)
+            ).first()
+        if row is None:
+            return None
+        track = Track.model_validate(row)
+        events = self._events_of([track], scope)
+        return TrackTimeline(
+            track, tuple(events[(track.index_revision_id, track.video_id, track.track_id)])
+        )
 
 
 def _filtered(statement, query: EventQuery, scope: SearchScope, resolved=None):

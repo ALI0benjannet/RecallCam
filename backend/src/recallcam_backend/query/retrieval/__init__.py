@@ -10,7 +10,7 @@ from recallcam_backend.query.retrieval.hybrid import (
     query_text,
 )
 from recallcam_backend.query.retrieval.models import PayloadFilter, RetrievalHit, SearchScope
-from recallcam_backend.query.retrieval.ports import EventQuery
+from recallcam_backend.query.retrieval.ports import EventQuery, TrackQuery, TrackRef
 
 __all__ = [
     "DenseRetriever",
@@ -23,5 +23,7 @@ __all__ = [
     "RetrievalHit",
     "RetrievalResults",
     "SearchScope",
+    "TrackQuery",
+    "TrackRef",
     "query_text",
 ]

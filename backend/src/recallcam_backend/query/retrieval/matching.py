@@ -9,7 +9,8 @@ from collections.abc import Iterable, Mapping
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from recallcam_backend.query.retrieval.ports import NamedArea, StoredConfiguration
+from recallcam_backend.query.retrieval.models import SearchScope
+from recallcam_backend.query.retrieval.ports import NamedArea, StoredConfiguration, TrackQuery
 from recallcam_shared.contracts.perception import Event, Track
 from recallcam_shared.contracts.query import SubjectFilter
 
@@ -88,3 +89,36 @@ def named_areas(configurations: Iterable[StoredConfiguration]) -> list[NamedArea
         for area in config.geometry.get(f"{kind}s", [])
     ]
     return sorted(found, key=lambda a: (str(a.camera_id), a.kind, a.name.casefold()))
+
+
+def track_in_scope(track: Track, scope: SearchScope) -> bool:
+    """Authorized camera, published revision, and a span overlapping the scope window."""
+    return (
+        track.camera_id in scope.camera_ids
+        and track.index_revision_id in scope.revision_ids
+        and (scope.t_end_abs is None or track.t_start_abs < scope.t_end_abs)
+        and (scope.t_start_abs is None or track.t_end_abs > scope.t_start_abs)
+    )
+
+
+def track_filters_match(track: Track, query: TrackQuery) -> bool:
+    if query.subjects and not any(subject_matches(s, track) for s in query.subjects):
+        return False
+    if query.min_confidence is not None and track.confidence < query.min_confidence:
+        return False
+    if (
+        query.min_duration_seconds is not None
+        and track.t_end - track.t_start < query.min_duration_seconds
+    ):
+        return False
+    return True
+
+
+def event_in_scope_time(event: Event, scope: SearchScope) -> bool:
+    return (scope.t_start_abs is None or event.t_abs >= scope.t_start_abs) and (
+        scope.t_end_abs is None or event.t_abs < scope.t_end_abs
+    )
+
+
+def track_key(track: Track) -> tuple:
+    return (track.t_start_abs, str(track.video_id), track.track_id)
