@@ -33,6 +33,31 @@ The adapters these components call are the protocols in [`ports.py`](../backend/
 
 The port's `EventMatch` now carries the cited chunks and a window instead of a chunk payload, so both stores fit it.
 
+## Structured event queries (query_events v2, R03 layer)
+
+Mohamed Elgheith's tools proposal (shared with the team on 23 December 2026) asks for exact queries over the P09 events, P08 tracks and P07 lines and zones we already store. This is the R03 part; exposing it to the agent is R09 (Ons, [Agent tools](Agent_Tools.md)).
+
+`EventQuery` (all optional; empty means no filter):
+
+| Field | Meaning |
+| --- | --- |
+| `event_types`, `subjects` | as before |
+| `line_names`, `zone_names` | names given in the camera's P07 configuration, case-insensitive; any version of the camera's configuration (a renamed line keeps its ID); an unknown name matches nothing |
+| `tracks` | `TrackRef(video_id, track_id)`: track numbers restart in every recording |
+| `min_duration_seconds` | events with an end (STOP, DWELL, LOITERING) lasting at least that long |
+| `min_confidence` | P09 event confidence |
+
+`EventStore` methods, implemented by the PostgreSQL and fixture stores with the same rules (`matching.py`):
+
+- `count`: distinct events, as before, now with the new filters;
+- `count_tracks`: distinct P08 tracks with a matching event, "how many different people". The same person on two cameras, or re-tracked after an occlusion, counts more than once;
+- `count_by(query, scope, by, timezone)`: distinct events per `camera`, `event_type` or local `hour`;
+- `areas(scope)`: named lines and zones of each camera's latest configuration, for the agent to offer valid names.
+
+Tests: `tests/test_event_query_v2.py` (11 queries on the fixture store, the same on PostgreSQL, distinct tracks, groups and areas). The [search diagnostic](Retrieval_Evaluation.md#search-diagnostic-r02r05-on-the-local-index) now shows the scope's areas and the structured counts of the plan's event filters.
+
+Proposed tool arguments for R09, to agree with Ons: `line`, `zone` (names), `track` (`{video_id, track_id}` from a clip), `min_duration_seconds`, `min_confidence`, `count: "events" | "tracks"`, `group_by: "camera" | "event_type" | "hour"`, and a `list_areas` tool. Not exposed to the agent yet.
+
 ## Fixture implementations
 
 [`memory.py`](../backend/src/recallcam_backend/query/retrieval/memory.py) provides a hashing encoder, an in-memory vector index, BM25 and an event store over P01 records. They exist for integration and tests only. The hashing encoder shares words, not meaning: no retrieval quality can be measured with it.

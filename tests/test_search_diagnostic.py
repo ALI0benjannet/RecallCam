@@ -59,6 +59,10 @@ def test_reports_plan_scope_each_retriever_and_ranking():
     assert top["rank"] == 1 and top["camera"] == "Entrance"
     assert {"sql_events", "bm25"} <= set(top["found_by"])
     assert report["ranking"]["dropped_by_visibility"] == 0
+    structured = report["structured"]  # plan: person ENTRY in the synthetic corpus
+    assert structured["events"] >= structured["distinct_tracks"] >= 1
+    assert set(structured["by_event_type"]) <= {"ENTRY"}
+    assert report["scope"]["areas"] == []  # the synthetic store has no configuration
 
 
 def test_rejection_stops_before_search():
