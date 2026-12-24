@@ -27,8 +27,9 @@ from recallcam_backend.query.planner.time_resolution import (
     resolve_time_expression,
 )
 from recallcam_shared.contracts.common import Contract, NonEmptyStr
-from recallcam_shared.contracts.enums import EventType
+from recallcam_shared.contracts.enums import EventType, ObjectClass
 from recallcam_shared.contracts.query import (
+    CARRIED_CLASSES,
     Aggregation,
     QueryErrorCode,
     QueryPlan,
@@ -39,7 +40,7 @@ from recallcam_shared.contracts.query import (
 )
 
 PROMPT_VERSION = "query_planner.v0.3"
-PRODUCER_VERSION = "r02-planner/0.3"
+PRODUCER_VERSION = "r02-planner/0.3.1"
 PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 MESSAGES = {
@@ -113,6 +114,41 @@ class PlanError(ValueError):
     def __init__(self, code: QueryErrorCode, detail: str = "") -> None:
         super().__init__(detail or code.value)
         self.code = code
+
+
+# A bag named without its kind ("un sac", "a bag", Tunisian "ساك") may be any carried class.
+GENERIC_BAG = re.compile(r"\b(sacs?|sacoches?|bags?)\b|(?<![\u0600-\u06ff])ساك(?![\u0600-\u06ff])")
+SPECIFIC_BAG = re.compile(
+    r"\bsacs? a (dos|main)\b|\b(valises?|cartables?|backpacks?|rucksacks?|handbags?|purses?"
+    r"|suitcases?|luggage|school ?bags?|hand ?bags?|back ?packs?)\b"
+)
+
+
+def any_bag(question: str, subjects: list[SubjectFilter]) -> list[SubjectFilter]:
+    """A generic bag means backpack OR handbag OR suitcase: one subject per class.
+
+    The model picks one class for "un sac" (usually backpack), which would miss people with a
+    handbag or a suitcase. Only a person subject with a single carried object is widened, and
+    only when the question names no specific bag. Arabic "حقيبة" alone stays as planned
+    (handbag in the annotated cases).
+    """
+    normalized = normalize(question)
+    if not GENERIC_BAG.search(normalized) or SPECIFIC_BAG.search(normalized):
+        return subjects
+    widened: list[SubjectFilter] = []
+    for subject in subjects:
+        if subject.object_class != ObjectClass.PERSON or len(subject.carried) != 1:
+            widened.append(subject)
+            continue
+        carried = subject.carried[0]
+        for cls in CARRIED_CLASSES:
+            item = carried.model_copy(update={"object_class": cls})
+            widened.append(subject.model_copy(update={"carried": [item]}))
+    unique: list[SubjectFilter] = []
+    for subject in widened:
+        if subject not in unique:
+            unique.append(subject)
+    return unique
 
 
 @cache
@@ -230,7 +266,7 @@ class QueryPlanner:
             question_type=draft.question_type,
             camera_ids=draft.camera_ids,
             time_range=time_range,
-            subjects=draft.subjects,
+            subjects=any_bag(question, draft.subjects),
             event_types=draft.event_types,
             actions=draft.actions,
             aggregation=draft.aggregation,

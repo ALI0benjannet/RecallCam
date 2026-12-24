@@ -511,3 +511,43 @@ def test_today_fallback_ignores_an_earlier_day_in_the_question(question):
 
 def test_who_is_with_elided_article_is_sensitive():
     assert find_sensitive("Qui est l'homme au manteau noir ?")
+
+
+# --- a bag named without its kind (R02, 0.3.1) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "classes"),
+    [
+        ("Quand est-ce qu'une personne avec un sac rouge est entrée ce matin ?", 3),
+        ("When did someone with a red bag enter this morning?", 3),
+        ("chkoun dkhal b sac a7mar el sbe7?", 3),
+        ("شكون دخل بساك أحمر الصباح؟", 1),  # attached prefix: the word is not alone
+        ("شكون دخل ب ساك أحمر الصباح؟", 3),
+        (QUESTION, 1),  # "sac à dos": the kind is named
+        ("Quand une personne avec une valise rouge est-elle entrée ce matin ?", 1),
+        ("When did a person with a red backpack enter this morning?", 1),
+        ("متى دخل شخص يحمل حقيبة حمراء هذا الصباح؟", 1),  # stays as planned (ar-01)
+    ],
+)
+def test_generic_bag_means_any_carried_class(question, classes):
+    plan = QueryPlanner(ScriptedLLM(draft())).plan(question, CONTEXT)
+    assert isinstance(plan, QueryPlan)
+    carried = [(s.carried[0].object_class.value, s.carried[0].colour.value) for s in plan.subjects]
+    if classes == 3:
+        assert carried == [("backpack", "red"), ("handbag", "red"), ("suitcase", "red")]
+    else:
+        assert carried == [("backpack", "red")]  # what the model planned
+
+
+def test_generic_bag_leaves_other_subjects_and_two_bags_alone():
+    subjects = [
+        {"class": "car", "colour": "white"},
+        {"class": "person", "carried": [{"class": "backpack"}, {"class": "suitcase"}]},
+    ]
+    plan = QueryPlanner(ScriptedLLM(draft(subjects=subjects))).plan(
+        "Une voiture blanche ou une personne avec deux sacs ce matin ?", CONTEXT
+    )
+    assert [
+        s.model_dump(mode="json", by_alias=True, exclude_defaults=True) for s in plan.subjects
+    ] == subjects
