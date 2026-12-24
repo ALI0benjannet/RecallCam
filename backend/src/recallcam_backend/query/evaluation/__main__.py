@@ -26,6 +26,7 @@ CONFIG = Path(__file__).resolve().parents[5] / "configs" / "evaluation"
 DEFAULTS = {
     "sensitive": CONFIG / "sensitive_queries.v0.1.jsonl",
     "planner": CONFIG / "planner_cases.v0.1.jsonl",
+    "followups": CONFIG / "planner_followups.v0.1.jsonl",
 }
 
 

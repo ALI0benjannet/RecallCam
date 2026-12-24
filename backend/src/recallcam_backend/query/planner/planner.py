@@ -40,7 +40,7 @@ from recallcam_shared.contracts.query import (
 )
 
 PROMPT_VERSION = "query_planner.v0.3"
-PRODUCER_VERSION = "r02-planner/0.3.1"
+PRODUCER_VERSION = "r02-planner/0.3.2"
 PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 MESSAGES = {
@@ -117,7 +117,7 @@ class PlanError(ValueError):
 
 
 # A bag named without its kind ("un sac", "a bag", Tunisian "ساك") may be any carried class.
-GENERIC_BAG = re.compile(r"\b(sacs?|sacoches?|bags?)\b|(?<![\u0600-\u06ff])ساك(?![\u0600-\u06ff])")
+GENERIC_BAG = re.compile(r"\b(sacs?|sacoches?|bags?)\b|(?<![\u0621-\u064a])ساك(?![\u0621-\u064a])")
 SPECIFIC_BAG = re.compile(
     r"\bsacs? a (dos|main)\b|\b(valises?|cartables?|backpacks?|rucksacks?|handbags?|purses?"
     r"|suitcases?|luggage|school ?bags?|hand ?bags?|back ?packs?)\b"
@@ -157,18 +157,18 @@ def system_prompt() -> str:
 
 
 def _inherit(draft: PlanDraft, previous: QueryPlan, context: PlanningContext) -> PlanDraft:
-    """A follow-up keeps what it does not change: cameras, and the searched subject."""
+    """A follow-up keeps what it does not change: cameras, the searched subject, and what
+    the subject does. "And the person with the blue suitcase?" after "when did a person with
+    a red backpack enter?" changes the subject and keeps the entry."""
     changes: dict = {}
     if not draft.camera_ids:
         changes["camera_ids"] = [c for c in previous.camera_ids if c in context.cameras]
-    if not (draft.subjects or draft.event_types or draft.actions):
-        changes |= {
-            "subjects": previous.subjects,
-            "event_types": previous.event_types,
-            "actions": previous.actions,
-        }
-        if draft.search_text is None:
-            changes["search_text"] = previous.search_text
+    if not draft.subjects:
+        changes["subjects"] = previous.subjects
+    if not (draft.event_types or draft.actions):
+        changes |= {"event_types": previous.event_types, "actions": previous.actions}
+    if not (draft.subjects or draft.event_types or draft.actions) and draft.search_text is None:
+        changes["search_text"] = previous.search_text
     return draft.model_copy(update=changes)
 
 

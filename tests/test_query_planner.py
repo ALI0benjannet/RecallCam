@@ -39,6 +39,8 @@ def local(day: int, hour: int, minute: int = 0) -> datetime:
         ("aujourd'hui", local(17, 0), local(18, 0)),
         ("اليوم", local(17, 0), local(18, 0)),
         ("yesterday", local(16, 0), local(17, 0)),
+        ("البارح", local(16, 0), local(17, 0)),  # Tunisian
+        ("دخلت للبارك البارح؟", local(16, 0), local(17, 0)),
         ("hier", local(16, 0), local(17, 0)),
         ("أمس", local(16, 0), local(17, 0)),
         ("ce matin", local(17, 6), local(17, 12)),
@@ -498,6 +500,24 @@ def test_follow_up_can_change_question_type():
     assert plan.aggregation == "count" and plan.subjects == previous.subjects
 
 
+def test_follow_up_changing_the_subject_keeps_the_action():
+    previous = first_plan()  # a person with a red backpack, ENTRY, yesterday morning
+    suitcase = [{"class": "person", "carried": [{"class": "suitcase", "colour": "blue"}]}]
+    llm = ScriptedLLM(follow_up(subjects=suitcase))
+    plan = QueryPlanner(llm).plan("Et la personne à la valise bleue ?", with_previous(previous))
+    assert plan.subjects[0].carried[0].object_class == "suitcase"
+    assert plan.event_types == previous.event_types and plan.camera_ids == [CAM]
+    assert plan.time_range == previous.time_range
+
+
+def test_follow_up_changing_the_action_keeps_the_subject():
+    previous = first_plan()
+    llm = ScriptedLLM(follow_up(event_types=["EXIT"]))
+    plan = QueryPlanner(llm).plan("Et quand est-elle sortie ?", with_previous(previous))
+    assert [e.value for e in plan.event_types] == ["EXIT"]
+    assert plan.subjects == previous.subjects
+
+
 def test_new_question_ignores_previous_plan():
     previous = first_plan()
     llm = ScriptedLLM(
@@ -574,6 +594,7 @@ def test_who_is_with_elided_article_is_sensitive():
         ("chkoun dkhal b sac a7mar el sbe7?", 3),
         ("شكون دخل بساك أحمر الصباح؟", 1),  # attached prefix: the word is not alone
         ("شكون دخل ب ساك أحمر الصباح؟", 3),
+        ("شكون عندو ساك؟", 3),  # Arabic question mark right after the word
         (QUESTION, 1),  # "sac à dos": the kind is named
         ("Quand une personne avec une valise rouge est-elle entrée ce matin ?", 1),
         ("When did a person with a red backpack enter this morning?", 1),
