@@ -4,6 +4,7 @@
                                                  [--name-from stem|path]
     python -m recallcam_shared.camera_days check [--specs DIR]
     python -m recallcam_shared.camera_days build --spec FILE --footage-root DIR --output DIR
+                                                 [--uca F] [--citic-gt DIR] [--allow-short]
 
 Paths default to the repository's configs/footage/ files. Footage and built videos stay
 outside the repository.
@@ -18,6 +19,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from recallcam_shared.camera_days.build import build_camera_day, probe_sources, sha256_file
+from recallcam_shared.camera_days.citic import load_presence
 from recallcam_shared.camera_days.models import CameraDaySpec, FootageManifest, FootageSource
 from recallcam_shared.camera_days.timeline import (
     MAX_SECONDS,
@@ -145,7 +147,10 @@ def build(args) -> int:
     )
     plan = plan_camera_day(spec, manifest, durations, allow_short=args.allow_short)
     uca = json.loads(args.uca.read_text(encoding="utf-8")) if args.uca else None
-    folder = build_camera_day(plan, manifest, args.footage_root, args.output, settings, uca=uca)
+    presence = load_presence(args.citic_gt) if args.citic_gt else None
+    folder = build_camera_day(
+        plan, manifest, args.footage_root, args.output, settings, uca=uca, presence=presence
+    )
     print(f"{spec.camera_day_id}: {plan.duration / 3600:.2f} h written to {folder}")
     return 0
 
@@ -174,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--footage-root", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--uca", type=Path, help="UCA JSON to retime onto the camera-day")
+    p.add_argument(
+        "--citic-gt",
+        type=Path,
+        help="CITIC-MTMC folder with capture<n>_gt.mot.txt and map_config/: presence annotations",
+    )
     p.add_argument("--allow-short", action="store_true", help="development builds under 2 h")
     p.set_defaults(run=build)
     args = parser.parse_args(argv)
