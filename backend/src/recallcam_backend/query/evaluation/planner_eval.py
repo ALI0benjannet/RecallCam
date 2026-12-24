@@ -1,8 +1,10 @@
 """R16 planner evaluation: field accuracy of R02 plans against annotated cases.
 
 A case gives a question and either the expected plan fields or the expected
-rejection code. The planner runs with a fixed clock and camera list so time
-expressions and camera choices are reproducible.
+rejection code. A follow-up case also gives `previous`, the question asked just
+before: it is planned first and passed as `previous_plan`, as the chat does.
+The planner runs with a fixed clock and camera list so time expressions and
+camera choices are reproducible.
 
 Scored fields: question_type, aggregation, cameras, time_range, subjects and
 event_types for answerable cases; the rejection code for refusals. Field accuracy
@@ -14,7 +16,7 @@ on 150 questions (R02).
 import json
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
@@ -32,6 +34,7 @@ class PlannerCase:
     question: str
     expected: dict | None  # None when a rejection is expected
     reject: str | None = None
+    previous: str | None = None  # follow-up: the question asked just before
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,9 @@ def load_cases(path: Path) -> tuple[EvaluationSetup, list[PlannerCase]]:
         cameras={name: UUID(value) for name, value in head["cameras"].items()},
     )
     cases = [
-        PlannerCase(row["id"], row["question"], row.get("expected"), row.get("reject"))
+        PlannerCase(
+            row["id"], row["question"], row.get("expected"), row.get("reject"), row.get("previous")
+        )
         for row in rows
     ]
     ids = Counter(case.case_id for case in cases)
@@ -152,7 +157,13 @@ def evaluate_planner(
     context = setup.context()
     for case in cases:
         try:
-            plan = planner.plan(case.question, context)
+            asked = context
+            if case.previous is not None:
+                first = planner.plan(case.previous, context)
+                if not isinstance(first, QueryPlan):
+                    raise ValueError(f"previous question not planned: {first.code.value}")
+                asked = replace(context, previous_plan=first)
+            plan = planner.plan(case.question, asked)
         except Exception as error:  # an LLM or transport failure counts as a wrong plan
             failed = CaseResult(case.case_id, error=f"{type(error).__name__}: {error}")
             failed.fields = (

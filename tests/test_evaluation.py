@@ -112,6 +112,38 @@ def test_seed_planner_cases_load():
     assert all((c.expected is None) == (c.reject is not None) for c in cases)
 
 
+def test_followup_cases_load_and_plan_the_previous_question_first():
+    setup, cases = load_cases(ROOT / "planner_followups.v0.1.jsonl")
+    assert len(cases) >= 10 and all(c.previous and c.expected for c in cases)
+    by_id = {c.case_id: c for c in cases}
+    entrance = str(setup.cameras["entrance"])
+    first = draft(
+        question_type="Q1",
+        camera_ids=[entrance],
+        time_expression="yesterday morning",
+        subjects=[{"class": "person", "carried": [{"class": "backpack", "colour": "red"}]}],
+        event_types=["ENTRY"],
+        search_text="person with a red backpack entering",
+    )
+    # "And in the afternoon?": the model gives only the new time; the rest is inherited.
+    follow = draft(question_type="Q1", time_expression="in the afternoon", follows_previous=True)
+    llm = Scripted([first, follow])
+    summary, results = evaluate_planner(
+        QueryPlanner(llm, max_attempts=1), [by_id["f-en-01"]], setup
+    )
+    assert results[0].exact, results[0]
+    assert results[0].actual["time"] == {"start": "2026-12-16T12:00", "end": "2026-12-16T18:00"}
+
+    # A previous question the planner refuses fails the follow-up, with the reason.
+    refused = by_id["f-en-01"].__class__(
+        "x", "And in the afternoon?", by_id["f-en-01"].expected, None, "Find women wearing a hijab"
+    )
+    summary, results = evaluate_planner(
+        QueryPlanner(Scripted([]), max_attempts=1), [refused], setup
+    )
+    assert not results[0].exact and "previous question not planned" in results[0].error
+
+
 def test_summary_requires_cases():
     with pytest.raises(ValueError):
         summarize([])

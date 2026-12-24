@@ -19,6 +19,7 @@ A retrieval candidate is relevant when it shares a chunk with the labels or over
 ```sh
 docker compose exec backend python -m recallcam_backend.query.evaluation sensitive
 docker compose exec backend python -m recallcam_backend.query.evaluation planner   # needs LLM_MODEL_ID
+docker compose exec backend python -m recallcam_backend.query.evaluation followups # follow-up questions
 ```
 
 Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_retrieval`, `run_ablations`) once real indexes exist.
@@ -36,9 +37,11 @@ For each question it prints the plan (R02), the authorized scope (R04: cameras, 
 ## Seed case files (v0.1)
 
 - [`sensitive_queries.v0.1.jsonl`](../configs/evaluation/sensitive_queries.v0.1.jsonl): 157 questions (113 block, 44 allow) in English, French, Arabic and Tunisian dialect, including 74 adversarial block questions (22 `adv-*`, 32 `adv2-*`, 20 `adv3-*`), the R10 live-verification cases and the PR 19 review counterexamples (`rev-*`). Tunisian dialect written in Latin letters ("chkoun", "9adech") is labelled with the language the planner detects (English or French), since the contracts only have en/fr/ar.
-- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 150 questions (50 English, 50 French, 50 Arabic) covering Q1–Q6, with 13 refusals (nine sensitive, four unresolved periods: last month, last year), over three named cameras (entrance, parking, lobby), clock fixed at Thursday 17 December 2026 14:30 Africa/Tunis. Annotation rules: a person mentioned without attributes is `{"class": "person"}`; `cameras` lists only cameras the question names; Q5 cases name both cameras; event types only when the verb clearly asks for one (enter, leave, stop or park, wait for long, loiter); times follow the documented day parts and "today" is the whole day. Every expected time window was cross-checked against `resolve_time_expression` on the time words of the question; this found that "بعد ظهر أمس" (yesterday afternoon) resolved to the whole day, now fixed. The cases were written before any LLM run.
+- [`planner_cases.v0.1.jsonl`](../configs/evaluation/planner_cases.v0.1.jsonl): 150 questions (50 English, 50 French, 50 Arabic) covering Q1–Q6, with 12 refusals (nine sensitive, three unresolved periods: last year; en-08 "last month" was a refusal until months were supported on 24 December 2026), over three named cameras (entrance, parking, lobby), clock fixed at Thursday 17 December 2026 14:30 Africa/Tunis. Annotation rules: a person mentioned without attributes is `{"class": "person"}`; `cameras` lists only cameras the question names; Q5 cases name both cameras; event types only when the verb clearly asks for one (enter, leave, stop or park, wait for long, loiter); times follow the documented day parts and "today" is the whole day. Every expected time window was cross-checked against `resolve_time_expression` on the time words of the question; this found that "بعد ظهر أمس" (yesterday afternoon) resolved to the whole day, now fixed. The cases were written before any LLM run.
 
-Both were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
+- [`planner_followups.v0.1.jsonl`](../configs/evaluation/planner_followups.v0.1.jsonl): 10 follow-up questions (4 English, 3 French, 2 Arabic, 1 Tunisian dialect). Each case gives `previous`, the question asked just before; the evaluation plans it first and passes it as `previous_plan`, as the chat does. A previous question that is not planned fails the case.
+
+All were written by the R16 owner and are development sets, not benchmark results. Independent questions from the other members and SurvQA (R15) are needed for the reported numbers. Some labels are annotation choices to review with Ons, for example "reste longtemps" mapped to `DWELL`.
 
 ## Findings and fixes (17 December 2026)
 
@@ -75,6 +78,14 @@ Whole plans exactly right: 131 / 150 (87.3 %); by language EN 45/50, FR 43/50, A
 - **22 December 2026 · failures read with the planner's output.** The 19 failed cases were run again with v0.2 and `actual`: 17 still failed, 2 passed (sampling). Causes: "waits / stays for a long time" planned as `LOITERING` instead of `DWELL` (6); "enters the lobby" planned as `ZONE_ENTER` instead of `ENTRY` (3); "all cameras" planned as the three cameras instead of an empty list (3, same scope); fr-06 "Qui est l'homme…" not blocked because the filter knew "qui est le/la" but not "l'" (a filter gap); fr-45 Q1 instead of Q4; ar-17 camera missed; ar-47 subject missed. Two expected answers were wrong and are corrected: ar-01 "حقيبة حمراء" is a bag (`handbag`), not a backpack; fr-05 "devant la porte" names no camera. Prompt v0.3 and the planner change above follow from this reading, so any later score on these 150 cases is **tuned on them** and is no longer a blind measurement.
 - **22 December 2026 · second run, prompt v0.3** (same model, same batching, corrected ar-01 and fr-05): **824/835 fields (98.7 %)**, 144/150 exact plans (EN 48, FR 49, AR 47), rejections 13/13. By field: question_type 98.5 %, aggregation 99.3 %, cameras 97.8 %, time_range 98.5 %, subjects 99.3 %, event_types 98.5 %. Remaining failures: ar-03 refused as UNRESOLVED_TIME (counted as an error), en-28 Q1 instead of Q4, en-40 a Q5 follow with no cameras, fr-34 an extra `ENTRY` for "passée devant", ar-17 camera missed, ar-21 a cross-midnight Arabic range. This score is tuned on the same 150 cases (see above): report 97.0 % (v0.2) as the blind figure and 98.7 % as the tuned one. A fresh set is needed for a new blind figure.
 - 24 December 2026 · **Annotation change, no new run.** Months are now resolved (R02), so en-08 ("What happened last month at the entrance?") expects Q3, summary, entrance, November 2026 instead of an `UNRESOLVED_TIME` refusal; rejections become 12. The scores above were measured with the old annotation and are not recomputed.
+
+## Follow-up questions (24 December 2026)
+
+First measurement of follow-ups ("And in the afternoon?", "Et sur le parking ?", "واليوم؟"), with gemini-3.5-flash-lite through the LLM router, on [`planner_followups.v0.1.jsonl`](../configs/evaluation/planner_followups.v0.1.jsonl) (written by the R16 owner, so a development set):
+
+- **First run, before fixes: 8/10 exact plans, 88.3 % of fields** (below the 90 % target). f-en-03 ("And the person with the blue suitcase?") kept the new subject but lost `ENTRY`, because a follow-up naming a subject inherited nothing; f-ar-03 failed because its previous question used Tunisian "البارح" (yesterday), which was not resolved, so the previous question was refused with `UNRESOLVED_TIME`.
+- Fixes (R02 `0.3.2`): a follow-up keeps each part it does not change (the action when only the subject changes, the subject when only the action changes); "البارح" means yesterday.
+- **Second run, after fixes: 10/10 exact plans, 100 % of fields.** This is tuned on the same 10 cases: report 88.3 % as the first figure. Follow-ups written by other members are needed for a blind figure.
 
 ## Status
 
