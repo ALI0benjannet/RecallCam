@@ -8,12 +8,13 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, tzinfo
+from itertools import pairwise
 from uuid import UUID
 
 from recallcam_backend.query.planner import find_sensitive
 from recallcam_backend.query.planner.time_resolution import YESTERDAY, normalize
 from recallcam_shared.contracts.answer import CITATION_MARKER, Citation
-from recallcam_shared.contracts.query import QueryPlan, QuestionType
+from recallcam_shared.contracts.query import QueryPlan, QuestionType, Retriever
 
 _MARKER_GROUP = re.compile(r"\[\s*(c\d+(?:\s*[,;]\s*c\d+)+)\s*\]")
 _LATE_MARKERS = re.compile(r"\s*([.!?؟]+)\s*((?:\[c\d+\]\s*)+)")
@@ -43,6 +44,8 @@ _RANGE_WORD = re.compile(
     r"(?:\b(?:after|before|since|until|apres|avant|depuis|jusqu a|a partir de)"
     r"|بعد|قبل|منذ|حتى)\s*(?:الساعة\s*)?$"
 )
+_RANGE_START = re.compile(r"(?:\b(?:between|from|entre|de)|بين|من)\s*(?:الساعة\s*)?$")
+_MAX_RANGE_GAP = 25  # characters from the first time of a period to the second
 _MONTHS = (
     ("january", "janvier", "يناير", "جانفي"),
     ("february", "fevrier", "فبراير", "فيفري"),
@@ -239,6 +242,11 @@ def _sentence_problems(body: str, cited: list[str], facts: Facts) -> list[str]:
     clips = [facts.evidence[cid] for cid in cited]
     if all(clip.verified is False for clip in clips):
         return ["Inspection found that these clips do not answer the question."]
+    if unread := [clip.id for clip in clips if not _shows_something(clip, facts)]:
+        return [
+            f"Nothing describes {', '.join(unread)}: looking similar to the question is not "
+            "a proof. Cite described clips only, or reply NOT_FOUND."
+        ]
 
     plain = CITATION_MARKER.sub(" ", body)
     if _UUID.search(plain):
@@ -259,7 +267,7 @@ def _sentence_problems(body: str, cited: list[str], facts: Facts) -> list[str]:
         if name := facts.cameras.get(clip.clip.camera_id):
             said = said.replace(normalize(name), " ")
 
-    said = _ISO_TIME.sub(r"\1 \2", _AFTERNOON.sub(r"\1 pm", said))
+    said = _clock_text(said)
     times, dates, numbers = _values(said)
     known_times, _, known_numbers = _values(source)
     wrong = _wrong_times(said, times, clips, known_times, facts)
@@ -278,6 +286,16 @@ def _sentence_problems(body: str, cited: list[str], facts: Facts) -> list[str]:
     return problems
 
 
+def _shows_something(clip: Citation, facts: Facts) -> bool:
+    """A clip found only by image similarity has no text, event or inspection to rely on."""
+    return bool(
+        clip.caption
+        or clip.verified
+        or facts.notes.get(clip.id)
+        or Retriever.SQL_EVENTS in clip.found_by
+    )
+
+
 def _answer_problems(text: str, facts: Facts) -> list[str]:
     problems = []
     plain = normalize(CITATION_MARKER.sub(" ", text))
@@ -291,13 +309,25 @@ def _answer_problems(text: str, facts: Facts) -> list[str]:
         if not expected:
             problems.append("No event count is available. Call query_events first.")
         elif 1 not in expected and not expected & set(_values(plain)[2]):
-            problems.append(f"State the event count: {' or '.join(map(str, sorted(expected)))}.")
+            stated = " or ".join(map(str, sorted(expected)))
+            if facts.plan_count is not None:
+                problems.append(f"State the event count: {stated}.")
+            else:  # the model chose what to count: it may not be what the question asks
+                problems.append(
+                    f"The events counted: {stated}. State this number only if those events are "
+                    "exactly what is asked, person and action included. Otherwise the answer "
+                    "is NOT_FOUND."
+                )
     return problems
 
 
 # --- values ----------------------------------------------------------------
 
 Clock = tuple[int, int, int | None]
+
+
+def _clock_text(text: str) -> str:
+    return _ISO_TIME.sub(r"\1 \2", _AFTERNOON.sub(r"\1 pm", text))
 
 
 def _values(text: str) -> tuple[list[tuple[Clock, int]], list[dict], list[float]]:
@@ -353,17 +383,33 @@ def _wrong_times(
             local = moment.astimezone(facts.zone) if facts.zone else moment
             bounds.add((local.hour, local.minute, local.second))
     both = bounds and all(any(_same(clock, b) for clock, _ in times) for b in bounds)
+    # The plan's period may be shorter than the one in the question: it stops with the
+    # recording. Restating the user's own words ("between 22:00 and 22:09") stays right.
+    asked = bounds | {clock for clock, _ in _values(_clock_text(normalize(facts.plan.question)))[0]}
+    ranges = _range_positions(said, [position for _, position in times])
 
     wrong = []
     for clock, position in times:
         if any(_same(clock, other) for other in known):
             continue
         # The asked period may be restated, but not given as the time of an observation.
-        if any(_same(clock, b) for b in bounds) and (both or _RANGE_WORD.search(said[:position])):
+        if both and any(_same(clock, b) for b in bounds):
+            continue
+        as_range = position in ranges or _RANGE_WORD.search(said[:position])
+        if as_range and any(_same(clock, a) for a in asked):
             continue
         hour, minute, second = clock
         wrong.append(f"{hour:02}:{minute:02}" + ("" if second is None else f":{second:02}"))
     return wrong
+
+
+def _range_positions(said: str, positions: list[int]) -> set[int]:
+    """Where the times written as a period start: "between X and Y", "de X à Y"."""
+    found = set()
+    for first, second in pairwise(positions):
+        if second - first <= _MAX_RANGE_GAP and _RANGE_START.search(said[:first]):
+            found |= {first, second}
+    return found
 
 
 def _same(said: Clock, known: Clock) -> bool:
@@ -395,8 +441,8 @@ def _wrong_dates(dates: list[dict], clips: list[Citation], facts: Facts) -> list
 
 def _in_language(text: str, language: str) -> bool:
     letters = [c for c in text if c.isalpha()]
-    if not letters:
-        return False
+    if not letters:  # a bare number or time ("6") reads the same in every language
+        return any(c.isdigit() for c in text)
     arabic = sum("؀" <= c <= "ۿ" for c in letters) / len(letters)
     if language == "ar":
         return arabic > 0.5

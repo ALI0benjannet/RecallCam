@@ -121,6 +121,22 @@ def test_counting_answer_keeps_the_count_it_states():
     assert [t.count for t in answer.tool_calls] == [3, 2]  # not simply the last one
 
 
+def test_a_count_of_one_event_type_replaces_a_mixed_total():
+    plan = QueryPlan.model_validate(
+        PLAN.model_dump(mode="json")
+        | dict(question_type="Q2", aggregation="count", event_types=[], actions=["walks past"])
+    )
+    ranked = RankedResults.model_validate(
+        RANKED.model_dump(mode="json") | dict(plan=plan.model_dump(mode="json"), count=19)
+    )
+    entries = FixtureSearch(ToolResult(evidence=(CLIP,), count=6))
+    entries.name = "query_events"
+    llm = FakeLLM([search(name="query_events")], "6 passages [c1].")
+    agent = AnswerAgent(llm, limits=AgentLimits(), clock=lambda: 0.0)
+    answer = agent.answer(QUERY_ID, plan, [entries], ranked)
+    assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 6)
+
+
 def test_same_clip_keeps_its_id_and_gains_verification():
     tool = FixtureSearch(ToolResult(evidence=(CLIP.model_copy(update={"verified": True}),)))
     answer = ask(FakeLLM([search()], "Entrée [c1]."), [tool], RANKED)
@@ -227,9 +243,48 @@ def test_deadline_stops_the_loop_and_keeps_evidence():
     tool = FixtureSearch(on_run=slow)
     llm = FakeLLM([search()], "Entrée [c1].")
     answer = ask(llm, [tool], clock=lambda: now[0], deadline_seconds=10)
-    assert tool.calls[0][1] == 10 and len(llm.seen) == 1
+    assert tool.calls[0][1] == 7.5 and len(llm.seen) == 1  # the last quarter is for the answer
     assert answer.status == AnswerStatus.EVIDENCE_ONLY
     assert answer.failure == AnswerFailure.DEADLINE_EXCEEDED and answer.latency_ms == 11000
+
+
+def test_a_slow_tool_leaves_time_to_answer_from_the_evidence():
+    """Measured on HallSeg (23 Dec 2026): an inspection used all the time left, so the
+    question ended without an answer although the search had found the right clip."""
+    now = [0.0]
+
+    class SlowInspection(FixtureSearch):
+        def run(self, arguments, *, evidence, timeout):
+            self.calls.append((arguments.text, timeout))
+            now[0] += timeout
+            raise ToolError("The clip inspection time budget expired.")
+
+    tool = SlowInspection()
+    llm = FakeLLM([search()], "Entrée [c1].")
+    answer = ask(llm, [tool], RANKED, clock=lambda: now[0], deadline_seconds=60)
+    assert tool.calls[0][1] == 45 and now[0] == 45
+    assert answer.status == AnswerStatus.ANSWERED and answer.failure is None
+    assert llm.seen[1][1] is None  # no tool is offered any more
+
+
+def test_no_tool_starts_in_the_time_kept_for_the_answer():
+    now = [0.0]
+
+    class ThinkingLLM(FakeLLM):
+        def chat(self, messages, *, tools=None, timeout=None):
+            now[0] += 46 if not self.seen else 0  # the first turn was slow
+            return super().chat(messages, tools=tools, timeout=timeout)
+
+    tool = FixtureSearch()
+    answer = ask(
+        ThinkingLLM([search()], "Entrée [c1]."),
+        [tool],
+        RANKED,
+        clock=lambda: now[0],
+        deadline_seconds=60,
+    )
+    assert tool.calls == [] and answer.status == AnswerStatus.ANSWERED
+    assert [t.outcome for t in answer.tool_calls] == [ToolOutcome.BUDGET_EXHAUSTED]
 
 
 def test_large_tool_result_is_bounded_valid_json():

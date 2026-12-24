@@ -178,10 +178,13 @@ class Investigator:
             scope = build_scope(caller, plan, catalogue)
             report = self.ranker.rank(query_id, plan, scope, catalogue)
             if all(retriever in report.skipped for retriever in route(plan)):
-                ranked, captions, overview = None, {}, None
+                ranked, captions = None, {}
             else:
                 ranked = report.results
-                captions, overview = toolkit.seed(ranked), toolkit.overview()
+                captions = toolkit.seed(ranked)
+            # A summary question usually has no search text, so every retriever is skipped:
+            # the stored summaries of the period are then its only first evidence.
+            overview = toolkit.overview()
         except AccessDenied as error:
             if error.code != QueryErrorCode.INDEX_UNAVAILABLE:
                 return _reject(plan, error.code, _REASONS.get(error.code, _NOT_INDEXED))

@@ -233,10 +233,11 @@ def test_count_keeps_the_question_filters():
         call(kit, "query_events", event_types=["EXIT"])
 
 
-def test_count_needs_something_to_count():
-    vague = plan(subjects=[], event_types=[])
-    with pytest.raises(ToolError, match="Give event_types"):
-        call(toolkit(vague), "query_events")
+def test_count_needs_one_kind_of_event():
+    """One passage records an entry, an exit and zone events: their total counts nothing."""
+    for vague in (plan(subjects=[], event_types=[]), plan(event_types=[])):
+        with pytest.raises(ToolError, match="Give event_types"):
+            call(toolkit(vague), "query_events")
 
 
 def test_count_is_refused_when_the_archive_changes():

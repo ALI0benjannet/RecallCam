@@ -57,8 +57,8 @@ from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "answer_agent.v0.4"
-PRODUCER_VERSION = "r08-sdk-agent/0.3"
+PROMPT_VERSION = "answer_agent.v0.5"
+PRODUCER_VERSION = "r08-sdk-agent/0.4"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
 MAX_RECHECK_IDS = 8  # captioned clips named in the single reminder before abstaining
@@ -138,10 +138,13 @@ class AgentLimits:
     max_tool_calls: int = 6
     deadline_seconds: float = 60.0
     max_corrections: int = 1  # extra turns granted to fix an invalid final answer
+    answer_share: float = 0.25  # last part of the deadline, kept from tools to write the answer
 
     def __post_init__(self) -> None:
         if self.max_tool_calls < 0 or self.max_corrections < 0 or self.deadline_seconds <= 0:
             raise ValueError("Agent limits must be non-negative, with a positive deadline.")
+        if not 0 <= self.answer_share < 1:
+            raise ValueError("The answer's share of the deadline must be in [0, 1).")
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -162,6 +165,7 @@ class _Run:
     """State of one question."""
 
     deadline: float
+    tools_until: float  # tools stop here: the rest of the time is for the answer
     plan: QueryPlan
     plan_count: int | None = None
     cameras: Mapping[UUID, str] = field(default_factory=dict)
@@ -172,6 +176,7 @@ class _Run:
     fallback: str | None = None  # supported part of a rejected text
     evidence: dict[tuple, Citation] = field(default_factory=dict)
     trace: list[ToolTrace] = field(default_factory=list)
+    out_of_time: bool = False  # `tools_until` passed; only a tool call sets it, see `enabled`
     searched: bool = False  # something was really looked up, so abstaining is meaningful
     no_index: bool = False  # an authorized tool confirmed absent published data, not zero events
     described: list[str] = field(default_factory=list)  # clips a tool returned with a caption
@@ -319,6 +324,7 @@ class AnswerAgent:
         zone = plan.time_range.timezone if plan.time_range else timezone
         run = _Run(
             deadline=started + self.limits.deadline_seconds,
+            tools_until=started + self.limits.deadline_seconds * (1 - self.limits.answer_share),
             plan=plan,
             cameras=cameras or {},
             progress=progress,
@@ -337,7 +343,7 @@ class AnswerAgent:
                 raise ValueError("Ranked results must belong to this query and plan.")
             run.searched = True
             found = run.add(evidence_from_ranked(ranked, captions))
-            if ranked.count is not None:
+            if ranked.count is not None and _counts_the_question(plan, ranked.count):
                 run.plan_count = ranked.count
                 run.counts.append(CountFact(ranked.count, frozenset(c.id for c in found)))
 
@@ -346,7 +352,7 @@ class AnswerAgent:
             if run.plan_count == 0:  # SQL already answered; a model could only add doubt
                 status, text = AnswerStatus.NOT_FOUND, ""
             else:
-                status, text = await self._loop(plan, by_name, ranked, run)
+                status, text = await self._loop(plan, by_name, run)
         except _Failure as error:
             if run.fallback is not None:
                 status, text = AnswerStatus.ANSWERED, run.fallback
@@ -401,7 +407,7 @@ class AnswerAgent:
         return None if signals is None else self.calibration.confidence(signals)
 
     async def _loop(
-        self, plan: QueryPlan, tools: dict[str, Tool], ranked: RankedResults | None, run: _Run
+        self, plan: QueryPlan, tools: dict[str, Tool], run: _Run
     ) -> tuple[AnswerStatus, str]:
         agent = Agent(
             name="recallcam-answer",
@@ -410,7 +416,7 @@ class AnswerAgent:
             model_settings=self.model_settings,
             tools=[self._sdk_tool(tool, tools, run) for tool in tools.values()],
         )
-        items: list = [{"role": "user", "content": _question_message(plan, ranked, run)}]
+        items: list = [{"role": "user", "content": _question_message(plan, run)}]
         corrections = 0
         run.progress(AgentStep.WRITING)
         while True:
@@ -562,8 +568,14 @@ class AnswerAgent:
                 return content
 
         def enabled(*_: object) -> bool:
-            # Tools are withdrawn once the budget is spent, so the model has to answer.
-            return len(run.trace) < self.limits.max_tool_calls and not run.cancelled()
+            # Tools are withdrawn once the budget is spent, so the model has to answer. The SDK
+            # asks again before running a call and fails the whole run if the reply changed
+            # since the model's turn began: never read the clock here.
+            return (
+                len(run.trace) < self.limits.max_tool_calls
+                and not run.out_of_time
+                and not run.cancelled()
+            )
 
         return FunctionTool(
             name=tool.name,
@@ -582,8 +594,10 @@ class AnswerAgent:
         result, citations = None, []
         if len(run.trace) >= self.limits.max_tool_calls:
             outcome, error = ToolOutcome.BUDGET_EXHAUSTED, "Tool budget exhausted. Answer now."
-        elif (remaining := run.deadline - started) <= 0:
+        elif started >= run.deadline:
             raise _Failure(AnswerFailure.DEADLINE_EXCEEDED)
+        elif (remaining := run.tools_until - started) <= 0:
+            outcome, error = ToolOutcome.BUDGET_EXHAUSTED, "No time left for tools. Answer now."
         else:
             outcome, error, result = self._execute(call, tools, run, remaining)
             if result is not None:
@@ -613,6 +627,7 @@ class AnswerAgent:
                 latency_ms=self._elapsed_ms(started),
             )
         )
+        run.out_of_time = self.clock() >= run.tools_until
         if result is None:
             return json.dumps({"error": error}, ensure_ascii=False), ToolState.FAILED, None
         if result.content.get("availability") == "no_index":
@@ -730,7 +745,7 @@ def _evidence_view(citation: Citation, run: _Run) -> dict:
     return {key: value for key, value in view.items() if value is not None}
 
 
-def _question_message(plan: QueryPlan, ranked: RankedResults | None, run: _Run) -> str:
+def _question_message(plan: QueryPlan, run: _Run) -> str:
     message: dict = {
         "question": plan.question,
         "language": plan.language,
@@ -741,9 +756,19 @@ def _question_message(plan: QueryPlan, ranked: RankedResults | None, run: _Run) 
         ),
         "evidence": [_evidence_view(c, run) for c in run.evidence.values()],
     }
-    if ranked is not None and ranked.count is not None:
-        message["sql_count"] = ranked.count
+    if run.plan_count is not None:
+        message["sql_count"] = run.plan_count
     return json.dumps(message, ensure_ascii=False)
+
+
+def _counts_the_question(plan: QueryPlan, count: int) -> bool:
+    """Whether the SQL count of the planned events is the number the question asks for.
+
+    Without an event type, one passage adds up an entry, an exit and zone events. An action
+    ("walks towards the camera") is not filtered by SQL. The agent then has to count one
+    event type with `query_events`. Zero stays zero: no recorded event matched at all.
+    """
+    return count == 0 or bool(plan.event_types and not plan.actions)
 
 
 def _answer_count(plan: QueryPlan, status: AnswerStatus, text: str, run: _Run) -> int | None:

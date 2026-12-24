@@ -96,7 +96,14 @@ class SearchChunksArguments(Narrowing):
 
 
 class QueryEventsArguments(Narrowing):
-    event_types: list[EventType] = Field(default_factory=list)
+    event_types: list[EventType] = Field(
+        default_factory=list,
+        description=(
+            "The one event type that means the same as the question. ENTRY, EXIT: someone "
+            "crosses the camera's line, in or out. ZONE_ENTER, ZONE_EXIT: a zone drawn on the "
+            "image. STOP, DWELL, LOITERING: someone stays. Empty: the question's own types."
+        ),
+    )
     subjects: list[SubjectFilter] = Field(
         default_factory=list, description="Only when the question itself names no subject."
     )
@@ -267,8 +274,11 @@ class Toolkit:
         if plan.subjects and arguments.subjects and arguments.subjects != plan.subjects:
             raise ToolError("The question's own subjects already apply. Leave subjects empty.")
         subjects = plan.subjects or arguments.subjects
-        if not (event_types or subjects):
-            raise ToolError("Give event_types or subjects.")
+        if not event_types:
+            raise ToolError(
+                "Give event_types. One passage can record an entry, an exit and zone events: "
+                "their total is not a number of people or passages."
+            )
         counting = _variant(
             plan,
             question_type=QuestionType.COUNTING,

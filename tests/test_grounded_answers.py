@@ -224,6 +224,77 @@ def test_count_must_be_the_sql_one(text):
     assert "State the event count: 4." in problems(text, counting())
 
 
+@pytest.mark.parametrize("language", ["en", "fr", "ar"])
+def test_a_bare_count_is_an_answer_in_every_language(language):
+    assert problems("4 [c1].", counting(language)) == []
+    assert problems("[c1].", facts(make_plan(language)))  # a citation alone says nothing
+
+
+ASKED = {
+    "en": "Who walks past between 14:00 and 16:30?",
+    "fr": "Qui passe entre 14h et 16h30 ?",
+    "ar": "من يمر بين الساعة 14:00 والساعة 16:30؟",
+}
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("en", "Two people talk between 14:00 and 16:30 [c1]."),
+        ("en", "Two people talk before 16:30 [c1]."),
+        ("fr", "Deux personnes discutent entre 14:00 et 16:30 [c1]."),
+        ("fr", "De 14 h à 16 h 30, deux personnes discutent [c1]."),
+        ("ar", "شخصان يتحدثان بين الساعة 14:00 والساعة 16:30 [c1]."),
+    ],
+)
+def test_the_asked_period_may_be_restated_when_the_recording_ends_earlier(language, text):
+    known = facts(make_plan(language, question=ASKED[language]))  # planned until 16:00
+    assert problems(text, known) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A person leaves at 16:30 [c2].",  # a time of the question is not an observation
+        "Two people talk between 14:00 and 17:30 [c1].",
+        "Two people talk at 14:00 and 16:30 [c1].",
+    ],
+)
+def test_a_time_of_the_question_is_not_the_time_of_an_event(text):
+    known = facts(make_plan(question=ASKED["en"]))
+    assert "Not found in the cited clips" in " ".join(problems(text, known))
+
+
+def test_a_clip_that_only_looks_similar_proves_nothing():
+    # Found by image similarity alone: no caption, no event, no inspection.
+    blank = clip(2, 60, None, found_by=["dense_visual"])
+    known = facts(clips=[clip(), blank])
+    assert "Nothing describes c2" in " ".join(problems("A person walks past [c2].", known))
+    assert "Nothing describes c2" in " ".join(problems("Two people talk [c1][c2].", known))
+    assert problems("Two people talk [c1].", known) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "notes"),
+    [
+        (dict(found_by=["dense_visual", "sql_events"]), {}),
+        (dict(found_by=["dense_visual"], verified=True), {}),
+        (dict(found_by=["dense_visual"]), {"c2": ["A person walks past the doors."]}),
+    ],
+)
+def test_an_event_or_an_inspection_is_enough_without_a_caption(changes, notes):
+    known = facts(clips=[clip(), clip(2, 60, None, **changes)], notes=notes)
+    assert problems("A person walks past [c2].", known) == []
+
+
+def test_a_count_the_model_chose_is_not_forced_on_the_question():
+    # Two people wear a dark top: a count of dark tops is not the count of one of them.
+    known = facts(make_plan(kind="Q2"), counts=[CountFact(6, frozenset({"c1"}))])
+    reasons = " ".join(problems("Two people talk [c1].", known))
+    assert "only if those events are exactly what is asked" in reasons
+    assert "State the event count" not in reasons
+
+
 def test_count_belongs_to_its_own_clips():
     known = facts(counts=[CountFact(7, frozenset({"c1"}))])
     assert problems("There were 7 entries [c1].", known) == []
@@ -314,6 +385,25 @@ def test_known_count_cannot_be_answered_not_found():
     assert (answer.status, answer.count) == (AnswerStatus.ANSWERED, 4)
     assert "count is 4" in llm.seen[1][-1].content
     assert answer.citations[0].candidate_id is not None  # linked to its R05 result
+
+
+ANY_PERSON = dict(event_types=[], subjects=[{"class": "person"}])
+
+
+@pytest.mark.parametrize("vague", [ANY_PERSON, dict(actions=["walks towards the camera"])])
+def test_a_total_of_other_events_is_never_the_answer(vague):
+    """Measured on HallSeg (23 Dec 2026): 19 events of four types for 6 passages."""
+    llm = ScriptedLLM("There were 19 entries [c1].", "NOT_FOUND")
+    answer = ask(llm, make_plan(kind="Q2", **vague), count=19)
+    assert (answer.status, answer.count) == (AnswerStatus.NOT_FOUND, None)
+    assert "sql_count" not in json.loads(llm.seen[0][1].content)
+    assert "Call query_events first" in llm.seen[1][-1].content
+
+
+def test_no_event_at_all_is_still_a_zero_count():
+    llm = ScriptedLLM()
+    answer = ask(llm, make_plan(kind="Q2", **ANY_PERSON), count=0)
+    assert (answer.status, answer.count, llm.seen) == (AnswerStatus.NOT_FOUND, 0, [])
 
 
 def test_only_counting_answers_carry_a_count():

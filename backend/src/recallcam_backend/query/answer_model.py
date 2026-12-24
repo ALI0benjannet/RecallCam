@@ -27,6 +27,7 @@ import openai
 from agents import ModelSettings, OpenAIChatCompletionsModel
 from agents.models.interface import Model
 from openai import AsyncOpenAI
+from openai.types.shared import Reasoning
 
 from recallcam_shared.inference.llm_router import (
     Attempts,
@@ -197,6 +198,46 @@ def _health_error(error: Exception) -> str:
     return failure.error.code.value if failure else "INVALID_RESPONSE"
 
 
+class ChatModel(OpenAIChatCompletionsModel):
+    """The SDK's chat model, able to read several tool calls in one streamed turn.
+
+    The SDK joins the pieces of a streamed call by `index`. Gemini sends whole calls with
+    no `index` and one shared `id`, even with `parallel_tool_calls=False` (measured on
+    23 December 2026): their arguments became one unreadable call and the question failed.
+    """
+
+    async def _fetch_response(self, *args: Any, **kwargs: Any) -> Any:
+        fetched = await super()._fetch_response(*args, **kwargs)
+        if isinstance(fetched, tuple):
+            response, stream = fetched
+            return response, _SeparateCalls(stream)
+        return fetched
+
+
+class _SeparateCalls:
+    """A provider stream where each unnumbered tool call gets its own index and id."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    def __getattr__(self, name: str) -> Any:  # the SDK also closes the stream
+        return getattr(self._stream, name)
+
+    async def __aiter__(self) -> AsyncIterator[Any]:
+        ids: list[str] = []
+        async for chunk in self._stream:
+            for choice in chunk.choices:
+                for call in (choice.delta and choice.delta.tool_calls) or []:
+                    if call.index is not None:
+                        continue  # numbered by the provider, as the protocol requires
+                    if call.function and call.function.name:  # a new call, not a next piece
+                        if not call.id or call.id in ids:
+                            call.id = f"{call.id or 'call'}-{len(ids) + 1}"
+                        ids.append(call.id)
+                    call.index = max(len(ids) - 1, 0)
+            yield chunk
+
+
 def _sdk_model(route: Route, budget: float) -> OpenAIChatCompletionsModel:
     client = AsyncOpenAI(
         base_url=route.base_url,
@@ -204,7 +245,7 @@ def _sdk_model(route: Route, budget: float) -> OpenAIChatCompletionsModel:
         timeout=budget,
         max_retries=0,  # the router retries; never multiply both
     )
-    return OpenAIChatCompletionsModel(model=route.model_id, openai_client=client)
+    return ChatModel(model=route.model_id, openai_client=client)
 
 
 def _failure(error: Exception) -> Failure | None:
@@ -235,10 +276,12 @@ def answer_model(
     except LLMError as error:  # the routes are incomplete or not approved
         raise AnswerModelUnavailable(str(error)) from None
     model = RoutedChatModel(policy, budget_seconds=settings.llm_timeout_seconds, settings=settings)
+    effort = settings.query_reasoning_effort
     model_settings = ModelSettings(
         temperature=0,
         max_tokens=settings.llm_max_output_tokens,
         parallel_tool_calls=False,
+        reasoning=Reasoning(effort=effort) if effort else None,
         # retry stays None: the runner's opt-in model retries would multiply the router's.
     )
     return model, model_settings
