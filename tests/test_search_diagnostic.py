@@ -64,6 +64,35 @@ def test_reports_plan_scope_each_retriever_and_ranking():
     assert set(structured["by_event_type"]) <= {"ENTRY"}
     assert report["scope"]["areas"] == []  # the synthetic store has no configuration
     assert "tracks" not in structured  # track search needs the PostgreSQL store
+    assert "sequence" not in structured  # only with --sequence
+
+
+def test_sequence_option_reports_occurrences():
+    from dataclasses import replace
+
+    from recallcam_backend.query.retrieval import EventQuery, SequenceQuery
+    from recallcam_shared.contracts.enums import EventType
+
+    entry = EventQuery(event_types=(EventType.ENTRY,))
+    exit_ = EventQuery(event_types=(EventType.EXIT,))
+    tool = replace(
+        diagnostic(FixedPlanner(plan())),
+        sequence=SequenceQuery((entry, exit_), 60, same_track=False),
+    )
+    now = datetime(2026, 12, 17, 14, 30, tzinfo=ZoneInfo("Africa/Tunis"))
+    sequence = tool.run("Entry then exit?", ADMIN, now)["structured"]["sequence"]
+    assert sequence["steps"] == [["ENTRY"], ["EXIT"]] and sequence["same_track"] is False
+    # Synthetic corpus: ENTRY 57 (3 s), ENTRY 58 (12 s), EXIT 59 (34 s), same camera.
+    assert [[e["track_id"] for e in m["events"]] for m in sequence["top"]] == [[57, 59], [58, 59]]
+
+
+def test_sequence_option_is_validated(capsys):
+    with pytest.raises(SystemExit):
+        main(["search", "q", "--sequence", "ENTRY"])
+    assert "2 to 4 steps" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["search", "q", "--sequence", "ENTRY,FLYING"])
+    assert "--sequence" in capsys.readouterr().err
 
 
 def test_rejection_stops_before_search():

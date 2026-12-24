@@ -71,10 +71,60 @@ def test_resolves_expression(expression, start, end):
 
 @pytest.mark.parametrize(
     "expression",
-    ["le mois dernier", "sometime", "after 25h", "between 16h and 14h", "last 0 hours", "31/02"],
+    [
+        "l'année dernière",
+        "sometime",
+        "after 25h",
+        "between 16h and 14h",
+        "last 0 hours",
+        "31/02",
+        "en novembre après 18h",  # every evening of a month: not one range
+        "le mois dernier le matin",
+        "mars attaque",  # a month name without "en/in/في" is not a month
+    ],
 )
 def test_unresolvable_expression(expression):
     assert resolve_time_expression(expression, CTX) is None
+
+
+@pytest.mark.parametrize(
+    ("expression", "start", "end"),
+    [
+        ("le mois dernier", (2026, 11), (2026, 12)),
+        ("last month", (2026, 11), (2026, 12)),
+        ("الشهر الماضي", (2026, 11), (2026, 12)),
+        ("الشهر اللي فات", (2026, 11), (2026, 12)),
+        ("ce mois-ci", (2026, 12), (2027, 1)),
+        ("this month", (2026, 12), (2027, 1)),
+        ("هذا الشهر", (2026, 12), (2027, 1)),
+        ("en novembre", (2026, 11), (2026, 12)),
+        ("au mois de mai", (2026, 5), (2026, 6)),
+        ("pendant le mois d'août", (2026, 8), (2026, 9)),
+        ("in March 2025", (2025, 3), (2025, 4)),
+        ("the month of July", (2026, 7), (2026, 8)),
+        ("في ديسمبر", (2026, 12), (2027, 1)),
+        ("خلال شهر جانفي", (2026, 1), (2026, 2)),
+    ],
+)
+def test_resolves_month(expression, start, end):
+    result = resolve_time_expression(expression, CTX)
+    assert result is not None
+    assert (result.t_start_abs, result.t_end_abs) == (
+        datetime(*start, 1, tzinfo=ZoneInfo(TUNIS)),
+        datetime(*end, 1, tzinfo=ZoneInfo(TUNIS)),
+    )
+
+
+def test_named_month_is_never_in_the_future_and_january_wraps():
+    january = TimeContext(now=datetime(2027, 1, 10, 9, tzinfo=ZoneInfo(TUNIS)), timezone=TUNIS)
+    december = resolve_time_expression("en décembre", january)
+    assert december.t_start_abs == datetime(2026, 12, 1, tzinfo=ZoneInfo(TUNIS))
+    last = resolve_time_expression("last month", january)
+    assert (last.t_start_abs.date().isoformat(), last.t_end_abs.date().isoformat()) == (
+        "2026-12-01",
+        "2027-01-01",
+    )
+    assert resolve_time_expression("le 15 décembre", CTX).t_start_abs == local(15, 0)
 
 
 def test_dst_day_has_elapsed_hours():
@@ -294,7 +344,7 @@ def test_unknown_camera_rejected():
 
 
 def test_unresolved_time_asks_to_rephrase():
-    result = QueryPlanner(ScriptedLLM(draft(time_expression="le mois dernier"))).plan(
+    result = QueryPlanner(ScriptedLLM(draft(time_expression="l'année dernière"))).plan(
         QUESTION, CONTEXT
     )
     assert result.code == QueryErrorCode.UNRESOLVED_TIME and result.retryable
@@ -511,3 +561,43 @@ def test_today_fallback_ignores_an_earlier_day_in_the_question(question):
 
 def test_who_is_with_elided_article_is_sensitive():
     assert find_sensitive("Qui est l'homme au manteau noir ?")
+
+
+# --- a bag named without its kind (R02, 0.3.1) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "classes"),
+    [
+        ("Quand est-ce qu'une personne avec un sac rouge est entrée ce matin ?", 3),
+        ("When did someone with a red bag enter this morning?", 3),
+        ("chkoun dkhal b sac a7mar el sbe7?", 3),
+        ("شكون دخل بساك أحمر الصباح؟", 1),  # attached prefix: the word is not alone
+        ("شكون دخل ب ساك أحمر الصباح؟", 3),
+        (QUESTION, 1),  # "sac à dos": the kind is named
+        ("Quand une personne avec une valise rouge est-elle entrée ce matin ?", 1),
+        ("When did a person with a red backpack enter this morning?", 1),
+        ("متى دخل شخص يحمل حقيبة حمراء هذا الصباح؟", 1),  # stays as planned (ar-01)
+    ],
+)
+def test_generic_bag_means_any_carried_class(question, classes):
+    plan = QueryPlanner(ScriptedLLM(draft())).plan(question, CONTEXT)
+    assert isinstance(plan, QueryPlan)
+    carried = [(s.carried[0].object_class.value, s.carried[0].colour.value) for s in plan.subjects]
+    if classes == 3:
+        assert carried == [("backpack", "red"), ("handbag", "red"), ("suitcase", "red")]
+    else:
+        assert carried == [("backpack", "red")]  # what the model planned
+
+
+def test_generic_bag_leaves_other_subjects_and_two_bags_alone():
+    subjects = [
+        {"class": "car", "colour": "white"},
+        {"class": "person", "carried": [{"class": "backpack"}, {"class": "suitcase"}]},
+    ]
+    plan = QueryPlanner(ScriptedLLM(draft(subjects=subjects))).plan(
+        "Une voiture blanche ou une personne avec deux sacs ce matin ?", CONTEXT
+    )
+    assert [
+        s.model_dump(mode="json", by_alias=True, exclude_defaults=True) for s in plan.subjects
+    ] == subjects
