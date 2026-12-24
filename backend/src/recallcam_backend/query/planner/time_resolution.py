@@ -8,6 +8,8 @@ English, French and Arabic:
 - day parts: morning 06–12, afternoon 12–18, evening 18–24, night 22–06;
 - clock times: after/before a time, around/at a time (±15 minutes), between two
   times, also across midnight or days ("entre hier 22h et ce matin 6h");
+- months: this month, last month, a named month ("en novembre", "in March 2026",
+  "في ديسمبر"), the most recent one when no year is given;
 - trailing durations: last 2 hours, les 30 dernières minutes, آخر 3 ساعات.
 
 A follow-up question may set `reference_day`, the day of the previous plan, so
@@ -35,6 +37,10 @@ YESTERDAY = r"\b(?:hier|yesterday)\b|أمس|امس|البارحة"
 TODAY = r"\b(?:aujourd ?hui|today)\b|اليوم"
 THIS_PART = r"\b(?:ce|cet|cette|this)\s+(?:matin|apres[- ]midi|soir|morning|afternoon|evening)\b"
 LAST_WEEK = r"\b(?:last\s+week|semaine\s+(?:derniere|passee))\b|الأسبوع\s*الماضي|الاسبوع\s*الماضي"
+LAST_MONTH = (
+    r"\b(?:last\s+month|mois\s+(?:dernier|passe))\b" r"|الشهر\s*الماضي|الشهر\s*(?:اللي|الي)\s*فات"
+)
+THIS_MONTH = r"\b(?:this\s+month|ce\s+mois(?:[- ]ci)?)\b|هذا\s*الشهر|الشهر\s*هذا"
 THIS_WEEK = r"\b(?:this\s+week|cette\s+semaine)\b|هذا\s*الأسبوع|هذا\s*الاسبوع"
 LAST_NIGHT = r"\b(?:last\s+night|nuit\s+derniere)\b|ليلة\s*(?:أمس|امس)|(?:أمس|امس|البارحة)\s*ليلا"
 THIS_NIGHT = r"\bcette\s+nuit\b|الليلة"
@@ -69,6 +75,12 @@ MONTHS = {
 }
 MONTH_NAMES = {name: number for number, names in MONTHS.items() for name in names}
 MONTH = "|".join(sorted(MONTH_NAMES, key=len, reverse=True))
+# A month without a day needs a word before it ("en mai", "in May", "في ماي"), so "may" or
+# "mars" inside a sentence is not read as a month.
+MONTH_ONLY = re.compile(
+    rf"(?:\b(?:en|in|during|durant|pendant|au|month\s+of)\s+|(?:في|خلال)\s*|(?<!\w)شهر\s*)"
+    rf"(?:(?:le\s+)?mois\s+d(?:e|u)?\s*|شهر\s*)?({MONTH})(?!\w)(?:\s+(\d{{4}}))?"
+)
 NUMERIC_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?\b")
 NAMED_DATE = re.compile(rf"\b(\d{{1,2}})\s+({MONTH})(?:\s+(\d{{4}}))?|\b({MONTH})\s+(\d{{1,2}})\b")
 
@@ -185,6 +197,24 @@ def _date(text: str, today: date) -> date | None:
     return None
 
 
+def _daily_detail(text: str) -> bool:
+    return bool(
+        ANY_CLOCK.search(text)
+        or AFTER.search(text)
+        or BEFORE.search(text)
+        or BETWEEN.search(text)
+        or _part(text)
+    )
+
+
+def _month_after(first: date) -> date:
+    return date(first.year + first.month // 12, first.month % 12 + 1, 1)
+
+
+def _month_before(first: date) -> date:
+    return date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
+
+
 def _part(text: str) -> tuple[int, int] | None:
     for pattern, first, last in DAY_PARTS:
         if re.search(pattern, text):
@@ -231,7 +261,23 @@ def _resolve(text, now, today, reference, zone) -> tuple[datetime, datetime] | N
     if re.search(THIS_WEEK, text):
         return _at(monday, 0, zone), _at(monday + timedelta(days=7), 0, zone)
 
+    first = today.replace(day=1)
     explicit = _explicit_day(text, today)
+    month_match = None if explicit else MONTH_ONLY.search(text)
+    if re.search(LAST_MONTH, text) or re.search(THIS_MONTH, text) or month_match:
+        if _daily_detail(text):  # "en novembre après 18h" is every evening: not one range
+            return None
+    if re.search(LAST_MONTH, text):
+        return _at(_month_before(first), 0, zone), _at(first, 0, zone)
+    if re.search(THIS_MONTH, text):
+        return _at(first, 0, zone), _at(_month_after(first), 0, zone)
+    if match := month_match:
+        month = MONTH_NAMES[match.group(1)]
+        year = int(match.group(2)) if match.group(2) else today.year
+        if not match.group(2) and month > today.month:  # never in the future
+            year -= 1
+        start = date(year, month, 1)
+        return _at(start, 0, zone), _at(_month_after(start), 0, zone)
     day = explicit or reference or today
 
     if match := BETWEEN.search(text):

@@ -20,13 +20,14 @@ English, French and Arabic (including Arabic-Indic digits), resolved in the came
 | --- | --- | --- |
 | Days | today, hier, أمس, avant-hier, أول أمس, lundi, يوم الاثنين, 15/12, le 15 décembre, December 15, 15 ديسمبر | That whole day. A weekday is the most recent one, today included. A date without a year is never in the future; dates are day/month. |
 | Weeks | this week, la semaine dernière, الأسبوع الماضي | Monday 00:00 to the next Monday |
+| Months | this month, le mois dernier, الشهر الماضي, الشهر اللي فات, en novembre, au mois de mai, in March 2025, في ديسمبر, خلال شهر جانفي | The 1st 00:00 to the next 1st. A named month needs a word before it ("en", "in", "في", "شهر"...) and is the most recent one when no year is given, never in the future. A month with a clock time or a day part ("en novembre après 18h") is refused: it means every evening, not one range. |
 | Day parts | morning, après-midi, soir, المساء, night, cette nuit, last night | 06–12, 12–18, 18–24, night 22–06. "Cette nuit" before noon means the night just ended. |
 | Clock | after 6 pm, avant 9h30, بعد الساعة 18 | Bound inside the day or day part |
 | Around a time | hier matin à 9h30, vers 15h, الساعة 15 | ±15 minutes |
 | Between | entre 14h et 16h, entre hier 22h et ce matin 6h, between monday 8am and tuesday 6pm | Each side keeps its own day. A range ending earlier crosses midnight when it lasts at most 12 hours ("22h et 6h"); otherwise it is refused. |
 | Durations | last 2 hours, les 30 dernières minutes, آخر 3 ساعات | Ending now |
 
-Unsupported expressions (for example "last month") return nothing; the user is asked to rephrase rather than given a guess. A bare Arabic "أحد" means "anyone", so only "الأحد" / "يوم الأحد" is Sunday.
+Unsupported expressions (for example "last year") return nothing; the user is asked to rephrase rather than given a guess. A bare Arabic "أحد" means "anyone", so only "الأحد" / "يوم الأحد" is Sunday.
 
 ## Follow-up questions
 
@@ -43,5 +44,6 @@ Rule-based lists for ethnicity/skin colour, religion (including religious clothi
 - 20 December 2026 · Arabic afternoon without the article ("بعد ظهر أمس") resolves to 12–18 instead of the whole day; found while annotating the 150 R16 planner cases.
 - 22 December 2026 · Prompt v0.3 after reading the planner's output on the 19 failures of the first measurement: event types are defined one by one (stay or wait → `DWELL`, loiter or prowl → `LOITERING`, enter a camera's area → `ENTRY`, `ZONE_ENTER` only for a named zone) and "all cameras" means an empty list. The filter now also blocks "qui est l'…". See [the second run](Retrieval_Evaluation.md#planner-measurement-20-december-2026).
 - 24 December 2026 · Producer `r02-planner/0.3.1`: a generic bag is backpack OR handbag OR suitcase. Found on the real HallWide run, where "les personnes qui portent un sac" was planned as backpack only. No annotated planner case names a generic bag, so the measured accuracy is unchanged; `tests/test_query_planner.py` covers French, English and Tunisian wording, the specific kinds and the Arabic case.
-- Not yet covered: months and other long periods, named camera matching beyond the LLM, follow-up cases in the R16 planner evaluation.
+- 24 December 2026 · Months (this month, last month, a named month) in English, French, Arabic and Tunisian dialect. R16 case en-08 ("What happened last month at the entrance?") was annotated as a refusal because months were unsupported; it now expects November 2026. See [the planner measurement](Retrieval_Evaluation.md#planner-measurement-20-december-2026).
+- Not yet covered: years and other long periods, named camera matching beyond the LLM, follow-up cases in the R16 planner evaluation.
 - 17 December 2026 · `tests/test_query_planner.py` passed (62 tests) with a scripted fake LLM, outside Docker. Ruff and Black passed for the planner files. Planner field accuracy (≥ 90 % on 150 questions) is not measured.
