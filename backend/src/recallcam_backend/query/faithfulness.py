@@ -21,6 +21,7 @@ _LATE_MARKERS = re.compile(r"\s*([.!?؟]+)\s*((?:\[c\d+\]\s*)+)")
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?؟])\s+")
 _YES_NO = re.compile(r"^(?:yes|no|oui|non|نعم|لا)\s*[.!]$", re.IGNORECASE)
+_INTERNAL = re.compile(r"\b[a-zA-Z]+(?:_[a-zA-Z]+)+\b")  # sql_count, query_events, NOT_FOUND
 _UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 
 # The patterns below run on normalize()d text: lowercase, unaccented, Western digits.
@@ -78,7 +79,7 @@ _NUMBER_WORDS = {
     word: value
     for value, words in {
         # "one" is left out: "une", "one" and "واحد" are mostly articles.
-        2: "two deux اثنان اثنين اثنتان اثنتين إثنان إثنين",
+        2: "two twice deux مرتان مرتين اثنان اثنين اثنتان اثنتين إثنان إثنين",
         3: "three trois ثلاثة ثلاث",
         4: "four quatre أربعة أربع اربعة اربع",
         5: "five cinq خمسة خمس",
@@ -117,6 +118,7 @@ class CountFact:
 
     value: int
     evidence_ids: frozenset[str]
+    refined: bool = False  # by a line, a zone or chosen tracks: more exact than the plan's own
 
 
 @dataclass(frozen=True)
@@ -127,8 +129,10 @@ class Facts:
     evidence: Mapping[str, Citation]
     counts: Sequence[CountFact] = ()
     plan_count: int | None = None  # SQL count of the question itself
-    notes: Mapping[str, Sequence[str]] = field(default_factory=dict)  # R10 observations
+    # R10 observations and tracking records (P08, P09) by clip id
+    notes: Mapping[str, Sequence[str]] = field(default_factory=dict)
     cameras: Mapping[UUID, str] = field(default_factory=dict)
+    areas: Sequence[str] = ()  # names of lines and zones
     zone: tzinfo | None = None  # clock shown to the user
 
 
@@ -262,10 +266,13 @@ def _sentence_problems(body: str, cited: list[str], facts: Facts) -> list[str]:
     if _ABSENCE.search(said) and not _ABSENCE.search(source):
         problems.append("A clip cannot show that something did not happen.")
 
-    # Camera names may hold numbers ("Entrance 2"); they are labels, not claims.
-    for clip in clips:
-        if name := facts.cameras.get(clip.clip.camera_id):
-            said = said.replace(normalize(name), " ")
+    # Names of cameras, lines and zones may hold numbers ("Entrance 2"): labels, not claims.
+    names = {facts.cameras.get(clip.clip.camera_id) for clip in clips} | {*facts.areas}
+    for name in sorted(filter(None, names), key=len, reverse=True):
+        said, source = whole_name(name).sub(" ", said), whole_name(name).sub(" ", source)
+
+    if (internal := _INTERNAL.search(said)) and internal[0] not in source:
+        problems.append(f"Do not write internal names such as {internal[0]}.")
 
     said = _clock_text(said)
     times, dates, numbers = _values(said)
@@ -302,13 +309,13 @@ def _answer_problems(text: str, facts: Facts) -> list[str]:
     if not _in_language(plain, facts.plan.language):
         problems.append(f"Write the whole answer in language '{facts.plan.language}'.")
     if facts.plan.question_type == QuestionType.COUNTING:
+        own = facts.plan_count is None
+        expected = {count.value for count in facts.counts if own or count.refined}
         if facts.plan_count is not None:
-            expected = {facts.plan_count}
-        else:
-            expected = {count.value for count in facts.counts}
+            expected.add(facts.plan_count)
         if not expected:
             problems.append("No event count is available. Call query_events first.")
-        elif 1 not in expected and not expected & set(_values(plain)[2]):
+        elif 1 not in expected and not expected & stated_numbers(text):
             stated = " or ".join(map(str, sorted(expected)))
             if facts.plan_count is not None:
                 problems.append(f"State the event count: {stated}.")
@@ -322,6 +329,20 @@ def _answer_problems(text: str, facts: Facts) -> list[str]:
 
 
 # --- values ----------------------------------------------------------------
+
+
+def whole_name(name: str) -> re.Pattern[str]:
+    """The name of a camera, a line or a zone in `normalize` text. A bare number is kept: it
+    could be a count."""
+    if not _WORD.search(name):
+        return re.compile(r"(?!)")
+    return re.compile(rf"(?<!\w){re.escape(normalize(name))}(?!\w)")
+
+
+def stated_numbers(text: str) -> set[float]:
+    """Numbers of an answer in digits or in words, without its times, dates and markers."""
+    return set(_values(normalize(CITATION_MARKER.sub(" ", text)))[2])
+
 
 Clock = tuple[int, int, int | None]
 

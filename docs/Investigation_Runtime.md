@@ -9,8 +9,9 @@ development switch, fixture archive or replacement for the specification.
 
 With a configured text LLM, Investigate accepts questions even if there are no cameras,
 no recordings or no published index. Missing indexed coverage reaches the LLM through
-the same typed tools as a populated archive. All five schemas are always offered:
-`search_chunks`, `query_events`, `get_summary`, `ground_moment`, `inspect_clip`.
+the same typed tools as a populated archive. All nine schemas are always offered:
+`search_chunks`, `query_events`, `find_sequence`, `search_tracks`, `count_chosen_tracks`,
+`get_track`, `get_summary`, `ground_moment`, `inspect_clip` ([R09 tools](Agent_Tools.md)).
 Schemas are function interfaces, not unrestricted database access or arbitrary SQL.
 
 The normal sequence is:
@@ -20,7 +21,7 @@ Authenticated Investigate form + required purpose
 → streamed question endpoint + durable question record
 → LLM query planner (real configured router)
 → authorized catalogue / first-pass retrieval where possible
-→ OpenAI Agents SDK with all five scoped tools
+→ OpenAI Agents SDK with all nine scoped tools
 → tool execution → result back to LLM → more tools or final answer
 → citation/number/language checks → streamed checked text + final outcome
 → question history, tool audit, feedback and evidence UI

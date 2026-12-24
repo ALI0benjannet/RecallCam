@@ -160,8 +160,15 @@ error body. Job snapshots are unchanged and hold no router setting.
 - 23-24 December 2026 · the agent answered questions on a real published index with live
   tools (development footage, router off, one key): see the
   [development pilot](Answer_Evaluation.md#development-pilot).
-- Not verified: a daily-quota 429 from Gemini, and `QUERY_REASONING_EFFORT` on a provider
-  other than Gemini (a route that refuses the field needs it blank).
+- 24 December 2026 · **real daily 429** from Gemini, met during replays with one key: 500
+  requests a day on the free tier, for each project and model. The body is a list with
+  `QuotaFailure` (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`) and `RetryInfo`
+  (`53231s`), without a `Retry-After` header. `failure_of_status` read it as `daily_quota`,
+  and `next_quota_day` with `LLM_QUOTA_TIMEZONE=America/Los_Angeles` gave the same moment as
+  Gemini: 09:00 in Tunis the next day. The move to another key was not tried: only one key
+  was configured.
+- Not verified: `QUERY_REASONING_EFFORT` on a provider other than Gemini (a route that
+  refuses the field needs it blank).
 - Historical limitation: the former readiness check only inspected `LLM_BASE_URL`. The new [manual model-health feature](Manual_Model_Health.md) is router-aware and event-driven; its verification remains pending.
 
 ## Deployment review — 21 December 2026

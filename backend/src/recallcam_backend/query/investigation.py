@@ -31,6 +31,7 @@ from recallcam_backend.query.tools import (
     Grounder,
     SummaryStore,
     Toolkit,
+    TrackStore,
 )
 from recallcam_shared.contracts.answer import Answer
 from recallcam_shared.contracts.query import (
@@ -105,6 +106,7 @@ class Investigator:
     cameras: Callable[[], Mapping[UUID, CameraInfo]]
     default_timezone: str
     captions: CaptionStore | None = None
+    tracks: TrackStore | None = None
     summaries: SummaryStore | None = None
     grounder: Grounder | None = None
     inspector: ClipInspector | None = None
@@ -165,6 +167,7 @@ class Investigator:
             ranker=self.ranker,
             default_timezone=self.default_timezone,
             captions=self.captions,
+            tracks=self.tracks,
             summaries=self.summaries,
             grounder=(
                 self.grounder_factory(caller, plan) if self.grounder_factory else self.grounder
@@ -185,12 +188,13 @@ class Investigator:
             # A summary question usually has no search text, so every retriever is skipped:
             # the stored summaries of the period are then its only first evidence.
             overview = toolkit.overview()
+            scene = toolkit.scene()
         except AccessDenied as error:
             if error.code != QueryErrorCode.INDEX_UNAVAILABLE:
                 return _reject(plan, error.code, _REASONS.get(error.code, _NOT_INDEXED))
-            ranked, captions, overview = None, {}, None
+            ranked, captions, overview, scene = None, {}, None, None
         except RankingUnavailable:
-            ranked, captions, overview = None, {}, None
+            ranked, captions, overview, scene = None, {}, None, None
 
         return self.agent.answer(
             query_id,
@@ -199,6 +203,7 @@ class Investigator:
             ranked,
             captions,
             overview=overview,
+            scene=scene,
             cameras={cid: info.name for cid, info in known.items()},
             timezone=self.default_timezone,
             progress=lambda step: progress(Step(step.value)),

@@ -74,8 +74,26 @@ Defects found and fixed, each with a test that fails on the previous code:
 What stays open:
 
 - **Answers vary between runs**, even at temperature 0. Identical runs made in the same minutes tend to agree with each other, so a few repeats say less than they seem. The agent alone was replayed on the clips already found, with the final prompt and `QUERY_REASONING_EFFORT=low`: `ons-002` answered 6 in 8 of 8 replays, `ons-010` "no" in 10 of 10, `ons-006` abstained in 4 of 4, `ons-009` never gave a number in 4, `ons-001`, `ons-003` and `ons-005` stayed right (2 or 3 each), and `ons-004` gave both passages in 3 of 9 and only the first in the others: the caption of the second does not mention the doors. Without the short reasoning, `ons-002` was right in 2 of 3 and `ons-010` in 2 of 5.
-- **Counting one described person** (`ons-009`) is not possible from events alone: the agent abstains. [Track search](Hybrid_Retrieval.md#track-search-search_tracks-and-get_track-r03-layer) may help once the agent can use it.
+- **Counting one described person** (`ons-009`) is not possible from events alone: the agent abstained in every run above. The track tools now answer it ([replays](#replays-with-the-track-tools)).
 - **Times mean nothing on this PC** (6 GB, swapping): 6 s to 4 min per question. A running search is not interrupted, so `ons-002` ended out of time after 4 minutes. With the grounding service stopped, `ground_moment` still spent 40 s reading the video before failing.
+
+### Replays with the track tools
+
+24 December 2026, after the pilot. The agent alone was run outside the application with prompt v0.6 and the [track tools](Agent_Tools.md#tracks-lines-and-zones), on the same published HallSeg index, starting from the clips of the last run. Its tools read the real events, tracks, captions, summaries and text index; dense search, grounding and inspection were off. **These are not results either**: same questions, same footage, few repeats.
+
+| Question | Replays | Answers |
+| --- | --- | --- |
+| `ons-001`, `ons-003`, `ons-004` | 2 each | right |
+| `ons-002` | 2 | 6, right |
+| `ons-005`, `ons-006` | 2 each | abstains, right |
+| `ons-007` | 2 | to judge |
+| `ons-009` | 4 | 3 with the right three passages, 27-47 s |
+| `ons-010` | 22 | "no" in 10, wrong "yes" in 12 |
+
+- `ons-009` needed code, not a better prompt. The caption of a scene describes everyone in it, so the model first chose the person standing next to the right one (4 passages, or 3 with a wrong one). It is right since the tool refuses tracks that cannot be one person and asks for a decision on every track with the event.
+- An invented question about anyone (passages of someone in a face mask, 6 expected) gave 6 in 4 of 5 replays and 5 in the other.
+- `ons-010` changes from one batch to the next, also with prompt v0.5: "no" in 10 of 10 [earlier replays](#development-pilot) with recorded tool results, then in 0 of 6 with the real tools. Do not read these figures as an effect of the track tools. See [what stays fragile](Grounded_Answers.md#status).
+- The free tier stops at 500 requests a day for each project and model: these replays reached it.
 
 ## Status
 

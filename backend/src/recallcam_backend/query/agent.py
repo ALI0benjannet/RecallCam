@@ -31,9 +31,20 @@ from agents.tool_context import ToolContext
 from pydantic import ValidationError
 
 from recallcam_backend.query.calibration import Calibration, Signals
-from recallcam_backend.query.faithfulness import CountFact, Facts, review, segment_ok, tidy
+from recallcam_backend.query.faithfulness import (
+    CountFact,
+    Facts,
+    review,
+    segment_ok,
+    stated_numbers,
+    tidy,
+    whole_name,
+)
+from recallcam_backend.query.planner.time_resolution import normalize
+from recallcam_backend.query.retrieval.ports import NamedArea
 from recallcam_backend.query.tools.base import (
     Overview,
+    Scene,
     Tool,
     ToolError,
     ToolResult,
@@ -57,12 +68,12 @@ from recallcam_shared.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "answer_agent.v0.5"
-PRODUCER_VERSION = "r08-sdk-agent/0.4"
+PROMPT_VERSION = "answer_agent.v0.7"
+PRODUCER_VERSION = "r08-sdk-agent/0.6"
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 ABSTAIN = "NOT_FOUND"
 MAX_RECHECK_IDS = 8  # captioned clips named in the single reminder before abstaining
-MAX_TOOL_RESULT_CHARS = 12_000
+MAX_TOOL_RESULT_CHARS = 20_000  # sixteen tracks with their captions
 MAX_GAPS_SHOWN = 3
 EXTRA_TURNS = 2  # model turns beyond one per allowed tool call: the answer and a spare
 
@@ -76,6 +87,11 @@ RUN_CONFIG = RunConfig(
 )
 # A sentence end, the citation markers after it, then a space: a segment can be checked.
 _SEGMENT_END = re.compile(r"(?:[.!?؟。](?:\s*\[c\d+\])*\s+|\n+)(?=[^\s\[]|$)")
+# In a `normalize`d question: "came in, then left", "entrées puis sorties", "دخل ثم خرج".
+_IN_ORDER = re.compile(
+    r"\b(?:then|after|afterwards?|before|followed by|puis|ensuite|apres|avant|suivie?s?)\b"
+    r"|(?<!\w)[وف]?(?:ثم|بعد|قبل)(?!\w)"
+)
 
 MESSAGES = {
     AnswerStatus.NOT_FOUND: {
@@ -172,6 +188,10 @@ class _Run:
     zone: tzinfo | None = None
     counts: list[CountFact] = field(default_factory=list)
     notes: dict[str, list[str]] = field(default_factory=dict)  # inspection results by clip id
+    records: dict[str, list[str]] = field(default_factory=dict)  # tracking facts by clip id
+    areas: Sequence[NamedArea] = ()
+    listed: set[str] | None = None  # tracks given with the question; None if there is no list
+    context: set[str] = field(default_factory=set)  # those that no search returned
     progress: Callable[[AgentStep], None] = lambda step: None
     fallback: str | None = None  # supported part of a rejected text
     evidence: dict[tuple, Citation] = field(default_factory=dict)
@@ -222,14 +242,26 @@ class _Run:
             added[known.id] = known
         return list(added.values())
 
+    def read(self, result: ToolResult) -> list[Citation]:
+        """Number the clips of a result and keep what tracking measured on each one."""
+        citations = self.add(result.evidence)
+        for item, facts in zip(result.evidence, result.records, strict=bool(result.records)):
+            known = self.records.setdefault(self.evidence[evidence_key(item)].id, [])
+            known += [fact for fact in facts if fact not in known]
+        return citations
+
     def facts(self) -> Facts:
         return Facts(
             plan=self.plan,
             evidence={c.id: c for c in self.evidence.values()},
             counts=self.counts,
             plan_count=self.plan_count,
-            notes=self.notes,
+            notes={
+                cid: [*self.notes.get(cid, ()), *self.records.get(cid, ())]
+                for cid in {*self.notes, *self.records}
+            },
             cameras=self.cameras,
+            areas=[area.name for area in self.areas],
             zone=self.zone,
         )
 
@@ -269,6 +301,7 @@ class AnswerAgent:
         captions: Mapping[UUID, str] | None = None,
         *,
         overview: Overview | None = None,
+        scene: Scene | None = None,
         cameras: Mapping[UUID, str] | None = None,
         timezone: str | None = None,
         progress: Callable[[AgentStep], None] = lambda step: None,
@@ -278,7 +311,8 @@ class AnswerAgent:
         """Answer from `ranked` (R05) and any extra evidence the model fetches with `tools`.
 
         `captions` maps candidate ids to text; `Toolkit.seed` supplies it.
-        `overview` is `Toolkit.overview()`, for long periods. `cameras` maps ids to names.
+        `overview` is `Toolkit.overview()`, for long periods. `scene` is `Toolkit.scene()`:
+        named areas and the tracks of a short period. `cameras` maps ids to names.
         `timezone` is the clock shown to the user when the plan has no period.
 
         With no tools this is the specification's single-call baseline.
@@ -294,6 +328,7 @@ class AnswerAgent:
                 ranked,
                 captions,
                 overview=overview,
+                scene=scene,
                 cameras=cameras,
                 timezone=timezone,
                 progress=progress,
@@ -311,6 +346,7 @@ class AnswerAgent:
         captions: Mapping[UUID, str] | None,
         *,
         overview: Overview | None,
+        scene: Scene | None,
         cameras: Mapping[UUID, str] | None,
         timezone: str | None,
         progress: Callable[[AgentStep], None],
@@ -338,14 +374,22 @@ class AnswerAgent:
         if overview is not None and overview.items:
             run.searched = True
             run.add(overview.items)
+        found = []
         if ranked is not None:
             if ranked.query_id != query_id or ranked.plan != plan:
                 raise ValueError("Ranked results must belong to this query and plan.")
             run.searched = True
             found = run.add(evidence_from_ranked(ranked, captions))
-            if ranked.count is not None and _counts_the_question(plan, ranked.count):
-                run.plan_count = ranked.count
-                run.counts.append(CountFact(ranked.count, frozenset(c.id for c in found)))
+        if scene is not None:
+            run.areas = scene.areas
+            if scene.tracks is not None:
+                before = {c.id for c in run.evidence.values()}
+                run.listed = {c.id for c in run.read(scene.tracks)}
+                run.context = run.listed - before
+                run.searched = run.searched or bool(run.listed)
+        if ranked is not None and _counts_the_question(ranked.count, run):
+            run.plan_count = ranked.count
+            run.counts.append(CountFact(ranked.count, frozenset(c.id for c in found)))
 
         failure = None
         try:
@@ -388,7 +432,7 @@ class AnswerAgent:
             status=status,
             text=text,
             citations=[c for c in evidence if c.id in cited],
-            other_evidence=[c for c in evidence if c.id not in cited],
+            other_evidence=[c for c in evidence if c.id not in cited | run.context],
             confidence=confidence,
             count=count,
             failure=failure,
@@ -606,14 +650,16 @@ class AnswerAgent:
                     outcome = ToolOutcome.FAILED
                 else:
                     run.searched = True
-                citations = run.add(result.evidence)
+                citations = run.read(result)
+                run.context -= {c.id for c in citations}
                 run.described += [
                     c.id
                     for c in citations
                     if c.caption and c.verified is not False and c.id not in run.described
                 ]
                 if result.count is not None:
-                    run.counts.append(CountFact(result.count, frozenset(c.id for c in citations)))
+                    shown = frozenset(c.id for c in citations)
+                    run.counts.append(CountFact(result.count, shown, refined=result.refined))
                 if observation := result.content.get("observation"):
                     for citation in citations:
                         run.notes.setdefault(citation.id, []).append(str(observation))
@@ -739,6 +785,7 @@ def _evidence_view(citation: Citation, run: _Run) -> dict:
         "t_start_abs": local(citation.t_start_abs),
         "t_end_abs": local(citation.t_end_abs),
         "score": None if citation.score is None else round(citation.score, 4),
+        "tracking": "; ".join(run.records.get(citation.id, ())) or None,
         "caption": citation.caption,
         "verified": citation.verified,
     }
@@ -754,37 +801,71 @@ def _question_message(plan: QueryPlan, run: _Run) -> str:
             exclude_none=True,
             exclude={"question", "language", "schema_version", "producer_version"},
         ),
-        "evidence": [_evidence_view(c, run) for c in run.evidence.values()],
     }
+    if run.areas:
+        message["areas"] = [
+            {"camera": run.cameras.get(a.camera_id), a.kind: a.name} for a in run.areas
+        ]
+    listed = run.listed or set()
+    if run.listed is not None:
+        message["tracks"] = [
+            {
+                key: value
+                for key, value in _evidence_view(c, run).items()
+                if key not in ("camera_id", "video_id")
+            }
+            for c in sorted(run.evidence.values(), key=lambda c: c.t_start_abs)
+            if c.id in listed
+        ]
+    message["evidence"] = [
+        _evidence_view(c, run) for c in run.evidence.values() if c.id not in listed
+    ]
     if run.plan_count is not None:
         message["sql_count"] = run.plan_count
     return json.dumps(message, ensure_ascii=False)
 
 
-def _counts_the_question(plan: QueryPlan, count: int) -> bool:
+def _counts_the_question(count: int | None, run: _Run) -> bool:
     """Whether the SQL count of the planned events is the number the question asks for.
 
-    Without an event type, one passage adds up an entry, an exit and zone events. An action
-    ("walks towards the camera") is not filtered by SQL. The agent then has to count one
-    event type with `query_events`. Zero stays zero: no recorded event matched at all.
+    Without an event type, one passage adds up an entry, an exit and zone events. SQL did not
+    filter an action ("walks towards the camera"), nor a line or zone named in the question,
+    nor an order: "came in, then left" is not the sum of entries and exits. The agent then has
+    to count with a tool. Zero stays zero: no recorded event matched at all, unless a listed
+    track may be the described person, with a colour that tracking could not read.
     """
-    return count == 0 or bool(plan.event_types and not plan.actions)
+    plan = run.plan
+    if count is None:
+        return False
+    if count == 0:
+        described = any(
+            s.upper_colour or s.lower_colour or s.colour or s.carried for s in plan.subjects
+        )
+        return not (described and run.listed)
+    question = normalize(plan.question)
+    named = any(whole_name(area.name).search(question) for area in run.areas)
+    if plan.time_range and plan.time_range.expression:  # "after 6 pm" orders no event
+        question = question.replace(normalize(plan.time_range.expression), " ")
+    ordered = len(plan.event_types) > 1 and _IN_ORDER.search(question)
+    return bool(plan.event_types and not plan.actions and not named and not ordered)
 
 
 def _answer_count(plan: QueryPlan, status: AnswerStatus, text: str, run: _Run) -> int | None:
-    """SQL count reported with a counting answer: the plan count, else the one the text states."""
+    """SQL count reported with a counting answer: the one the text states."""
     if plan.aggregation != Aggregation.COUNT:
         return None
     if status == AnswerStatus.NOT_FOUND:
         return 0 if run.plan_count == 0 else None
-    if run.plan_count is not None or status != AnswerStatus.ANSWERED:
+    if status != AnswerStatus.ANSWERED:
         return run.plan_count
-    if not run.counts:
+    counts = [c.value for c in run.counts if run.plan_count is None or c.refined]
+    if run.plan_count is not None:
+        counts.append(run.plan_count)
+    if not counts:
         return None
-    stated = {
-        int(n) for n in re.findall(r"(?<![\d.:])\d+(?![\d.:])", CITATION_MARKER.sub(" ", text))
-    }
-    return next((c.value for c in reversed(run.counts) if c.value in stated), run.counts[-1].value)
+    stated = stated_numbers(text)
+    # "One person" is not read as a number, because "one" is mostly an article.
+    return next((n for n in reversed(counts) if n in stated), 1 if 1 in counts else counts[-1])
 
 
 def _tool_message(result: ToolResult, citations: list[Citation], run: _Run) -> str:
@@ -813,7 +894,7 @@ def _abstains(text: str) -> bool:
 def _abstention_problems(run: _Run) -> list[str]:
     if not run.searched and not run.no_index:
         return [f"No search has succeeded yet, so {ABSTAIN} is not justified. Search first."]
-    if run.plan_count:
+    if run.plan_count and not any(count.refined for count in run.counts):
         return [f"The event count is {run.plan_count}. State it and cite the clips."]
     return []
 

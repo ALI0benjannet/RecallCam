@@ -13,13 +13,23 @@ import pytest
 from chat_model import chat_model
 from pydantic import ValidationError
 from test_agent_tools import CALLER, Captions, ScriptedLLM, Summaries, catalogue, summary
-from test_hybrid_retrieval import CAM, OTHER_CAM, T0, TZ, VIDEO, build_search
+from test_hybrid_retrieval import (
+    CAM,
+    EVENTS,
+    OTHER_CAM,
+    T0,
+    TRACKS,
+    TZ,
+    VIDEO,
+    build_search,
+)
 
 from recallcam_backend.main import create_app
 from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.query.planner import CameraInfo, QueryPlanner
 from recallcam_backend.query.ranking import Ranker
+from recallcam_backend.query.retrieval.memory import InMemoryTrackStore
 from recallcam_backend.security import TokenService
 from recallcam_backend.services import query_history as history
 from recallcam_shared.contracts.answer import Answer, AnswerStatus
@@ -155,6 +165,19 @@ def test_a_summary_question_starts_from_the_stored_summaries():
     evidence = json.loads(llm.seen[0][1].content)["evidence"]
     assert [clip["caption"] for clip in evidence] == ["One person entered and one left."]
     assert answer.status == AnswerStatus.ANSWERED and answer.tool_calls == []
+
+
+def test_a_short_period_comes_with_everyone_followed():
+    llm = ScriptedLLM(TEXT, TEXT)
+    service = investigator(llm=llm, tracks=InMemoryTrackStore(TRACKS, EVENTS))
+    minute = dict(t_start_abs=T0, t_end_abs=T0 + timedelta(minutes=1))
+    answer, _ = ask(service, **minute)
+    assert answer.status == AnswerStatus.ANSWERED
+    ask(service)  # without a period
+    shown, long = (json.loads(seen[1].content) for seen in llm.seen)
+    assert [t["tracking"].split(",")[0] for t in shown["tracks"]] == ["person", "car", "person"]
+    assert "10:00:03 ENTRY" in shown["tracks"][0]["tracking"]
+    assert "tracks" not in long
 
 
 def test_sensitive_question_never_reaches_a_model():

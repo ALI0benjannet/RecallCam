@@ -44,6 +44,7 @@ class ToolKey(StrEnum):
 
     SEARCH = "search"
     EVENTS = "events"
+    TRACKS = "tracks"
     SUMMARY = "summary"
     MOMENT = "moment"
     INSPECT = "inspect"
@@ -53,6 +54,10 @@ class ToolKey(StrEnum):
 TOOL_KEYS = {
     "search_chunks": ToolKey.SEARCH,
     "query_events": ToolKey.EVENTS,
+    "find_sequence": ToolKey.EVENTS,
+    "search_tracks": ToolKey.TRACKS,
+    "count_chosen_tracks": ToolKey.EVENTS,
+    "get_track": ToolKey.TRACKS,
     "get_summary": ToolKey.SUMMARY,
     "ground_moment": ToolKey.MOMENT,
     "inspect_clip": ToolKey.INSPECT,

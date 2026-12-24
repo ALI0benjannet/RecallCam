@@ -44,7 +44,7 @@ export type Outcome =
   | { type: "error"; code?: string; message: string }
   | { type: "stopped"; message?: string };
 export type Language = "en" | "fr" | "ar";
-export type ToolKey = "search" | "events" | "summary" | "moment" | "inspect" | "other";
+export type ToolKey = "search" | "events" | "tracks" | "summary" | "moment" | "inspect" | "other";
 export type ToolState = "running" | "completed" | "failed" | "cancelled";
 /** One tool card (stream 1.0). Completed means the call finished; `found` may be 0. */
 export type ToolCard = {
@@ -67,6 +67,7 @@ export const toolText: Record<
     labels: {
       search: "Searching recordings",
       events: "Checking events",
+      tracks: "Following people and vehicles",
       summary: "Reading summaries",
       moment: "Locating the moment",
       inspect: "Inspecting a clip",
@@ -79,6 +80,7 @@ export const toolText: Record<
     labels: {
       search: "Recherche dans les enregistrements",
       events: "Vérification des événements",
+      tracks: "Suivi des personnes et des véhicules",
       summary: "Lecture des résumés",
       moment: "Localisation du moment",
       inspect: "Examen d'un extrait",
@@ -91,6 +93,7 @@ export const toolText: Record<
     labels: {
       search: "البحث في التسجيلات",
       events: "التحقق من الأحداث",
+      tracks: "تتبع الأشخاص والمركبات",
       summary: "قراءة الملخصات",
       moment: "تحديد اللحظة",
       inspect: "فحص مقطع",

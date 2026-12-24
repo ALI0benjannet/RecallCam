@@ -13,11 +13,21 @@ from recallcam_shared.contracts.query import GroundedMoment, RankedCandidate
 from recallcam_shared.contracts.summaries import Summary
 
 
+@dataclass(frozen=True)
+class CaptionedChunk:
+    chunk_id: str
+    span: TimeRange
+    text: str | None  # None for a chunk that was not captioned
+
+
 class CaptionStore(Protocol):
     """P11 captions by chunk."""
 
     def captions(self, revision_id: UUID, chunk_ids: Sequence[str]) -> Mapping[str, str]:
         """Caption text per chunk id. Omit chunks without a caption."""
+
+    def during(self, revision_id: UUID, span: TimeRange) -> list[CaptionedChunk]:
+        """Final chunks of a recording that overlap `span`, in time order, captioned or not."""
 
 
 class SummaryStore(Protocol):

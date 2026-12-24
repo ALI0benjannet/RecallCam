@@ -24,9 +24,10 @@ from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.authorization import Caller, Catalogue, RecordingState
 from recallcam_backend.query.grounding import MomentPrediction, TrainedGrounder
 from recallcam_backend.query.ranking import Ranker
-from recallcam_backend.query.tools import Observation, ToolError, Toolkit
+from recallcam_backend.query.tools import CaptionedChunk, Observation, ToolError, Toolkit
 from recallcam_shared.contracts.access import Role
 from recallcam_shared.contracts.answer import AnswerStatus, Citation, ToolOutcome
+from recallcam_shared.contracts.common import TimeRange
 from recallcam_shared.contracts.summaries import Summary
 from recallcam_shared.inference.llm import LLMReply, ToolCall
 
@@ -45,9 +46,26 @@ def catalogue(state=READY):
 
 
 class Captions:
+    """P11 captions of the chunks. A text of None is a chunk that was not captioned."""
+
+    def __init__(self, chunks=CHUNKS, texts=TEXTS):
+        self.known = [
+            CaptionedChunk(c.chunk_id, TimeRange(**span(c.t_start, c.t_end)), text)
+            for c, text in zip(chunks, texts, strict=True)
+        ]
+
     def captions(self, revision_id, chunk_ids):
-        known = {c.chunk_id: text for c, text in zip(CHUNKS, TEXTS, strict=True)}
-        return {c: known[c] for c in chunk_ids if revision_id == REV and c in known}
+        found = [c for c in self.known if revision_id == REV and c.chunk_id in chunk_ids]
+        return {c.chunk_id: c.text for c in found if c.text}
+
+    def during(self, revision_id, wanted):
+        return [
+            c
+            for c in self.known
+            if revision_id == REV
+            and c.span.t_start < wanted.t_end
+            and c.span.t_end > wanted.t_start
+        ]
 
 
 def summary(start=0, end=40, level="HOUR", summary_id=SUMMARY):
@@ -98,6 +116,7 @@ class Inspector:
 
 
 def toolkit(current=None, read=None, search=None, **stores):
+    stores = {"captions": Captions()} | stores
     return Toolkit(
         query_id=QUERY,
         plan=current or plan(),
@@ -105,7 +124,6 @@ def toolkit(current=None, read=None, search=None, **stores):
         catalogue=read or catalogue,
         ranker=Ranker(search or build_search()),
         default_timezone="Africa/Tunis",
-        captions=Captions(),
         **stores,
     )
 
@@ -135,6 +153,10 @@ def test_all_tool_schemas_are_offered_even_without_optional_services():
     assert [t.name for t in toolkit().tools()] == [
         "search_chunks",
         "query_events",
+        "find_sequence",
+        "search_tracks",
+        "count_chosen_tracks",
+        "get_track",
         "get_summary",
         "ground_moment",
         "inspect_clip",
@@ -142,7 +164,7 @@ def test_all_tool_schemas_are_offered_even_without_optional_services():
     full = toolkit(
         summaries=Summaries(), grounder=TrainedGrounder(Predictor()), inspector=Inspector()
     )
-    assert [t.name for t in full.tools()][2:] == ["get_summary", "ground_moment", "inspect_clip"]
+    assert [t.name for t in full.tools()][6:] == ["get_summary", "ground_moment", "inspect_clip"]
     for tool in full.tools():
         json.dumps(tool.arguments.model_json_schema())
 

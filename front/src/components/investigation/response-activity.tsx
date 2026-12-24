@@ -18,6 +18,7 @@ import { stepLabels, toolText, type ToolCard, type Turn } from "@/lib/investigat
 const toolNames = {
   search: "search_chunks",
   events: "query_events",
+  tracks: "search_tracks",
   summary: "get_summary",
   moment: "ground_moment",
   inspect: "inspect_clip",
