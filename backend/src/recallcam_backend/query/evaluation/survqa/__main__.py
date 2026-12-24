@@ -36,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         "--split", choices=("validation", "test", "development"), default="validation"
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--unreviewed",
+        action="store_true",
+        help="development only: also export questions not reviewed yet (author's label)",
+    )
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -77,7 +82,8 @@ def _export(args: argparse.Namespace, data) -> int:
     if args.split == "test" and not (data.root / benchmark.LOCK).exists():
         raise benchmark.NotReady("Freeze the test split before using it.")
     lines = [
-        json.dumps(item, ensure_ascii=False) for item in benchmark.export_items(data, args.split)
+        json.dumps(item, ensure_ascii=False)
+        for item in benchmark.export_items(data, args.split, unreviewed=args.unreviewed)
     ]
     text = "".join(f"{line}\n" for line in lines)
     if args.output:

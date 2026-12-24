@@ -40,7 +40,7 @@ the interface and may change more often.
 | `type` | Fields | Meaning |
 | --- | --- | --- |
 | `progress` | `step`, `language` | `step` is one of `planning`, `searching`, `writing`, `looking_closer`, `correcting`. `language` (`en`, `fr`, `ar`) comes with `searching`, once the question is understood |
-| `tool` | `call_id`, `tool`, `state`, `found` | One lookup: `running`, then `completed`, `failed` or `cancelled`. `tool` is a stable key (`search`, `events`, `summary`, `moment`, `inspect`, `other`) that the page shows in the question's language. `found` (clips returned, possibly 0) is given only when `completed`. Never the arguments or results |
+| `tool` | `call_id`, `tool`, `state`, `found` | One lookup: `running`, then `completed`, `failed` or `cancelled`. `tool` is a stable key (`search`, `events`, `tracks` since 24 Dec 2026, `summary`, `moment`, `inspect`, `other`) that the page shows in the question's language. `found` (clips returned, possibly 0) is given only when `completed`. Never the arguments or results |
 | `text` | `version`, `delta`, `citations` | Checked text to add to answer `version`. `citations` are exactly the markers in `delta`, written `c1`, `c2`, … once each |
 | `reset` | `version` | Earlier text is withdrawn (the model called a tool or had to correct itself); later text belongs to this version, which is the previous one plus 1 |
 | `answer` | `answer`, `recordings` | Final. `answer` is the Answer 1.0 without the tool-call audit trace; `recordings` gives each recording's `title`, `camera_name`, `timezone` and `thumbnail_url` |

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from recallcam_backend.query.retrieval.ports import NamedArea
 from recallcam_shared.contracts.answer import Citation, EvidenceItem
 from recallcam_shared.contracts.common import TimeRange
 from recallcam_shared.contracts.query import RankedCandidate, RankedResults
@@ -24,6 +25,9 @@ class ToolResult:
     content: dict[str, Any] = field(default_factory=dict)  # JSON-serializable
     evidence: tuple[EvidenceItem, ...] = ()  # best first
     count: int | None = None  # SQL-derived counts only
+    # `count` uses a filter the plan cannot hold: a line, a zone, chosen tracks, an order
+    refined: bool = False
+    records: tuple[tuple[str, ...], ...] = ()  # tracking facts of each clip, in evidence order
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,14 @@ class Overview:
 
     items: tuple[EvidenceItem, ...]
     gaps: tuple[tuple[datetime, datetime], ...] = ()  # parts of the period without a summary
+
+
+@dataclass(frozen=True)
+class Scene:
+    """What is recorded for the asked cameras and period, read before any model call."""
+
+    areas: tuple[NamedArea, ...] = ()  # lines and zones the question may name
+    tracks: ToolResult | None = None  # everyone followed in a short period, if they all fit
 
 
 class Tool(Protocol):

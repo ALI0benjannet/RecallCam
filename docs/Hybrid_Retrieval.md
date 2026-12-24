@@ -56,7 +56,7 @@ Mohamed Elgheith's tools proposal (shared with the team on 23 December 2026) ask
 
 Tests: `tests/test_event_query_v2.py` (11 queries on the fixture store, the same on PostgreSQL, distinct tracks, groups and areas). The [search diagnostic](Retrieval_Evaluation.md#search-diagnostic-r02r05-on-the-local-index) now shows the scope's areas and the structured counts of the plan's event filters.
 
-Proposed tool arguments for R09, to agree with Ons: `line`, `zone` (names), `track` (`{video_id, track_id}` from a clip), `min_duration_seconds`, `min_confidence`, `count: "events" | "tracks"`, `group_by: "camera" | "event_type" | "hour"`, and a `list_areas` tool. Not exposed to the agent yet.
+Exposed to the agent since 24 December 2026 (R09, Ons: [tracks, lines and zones](Agent_Tools.md#tracks-lines-and-zones)): `query_events` takes `line`, `zone`, `min_duration_seconds` and `count: "events" | "tracks"`; `count_chosen_tracks` uses the `tracks` filter; the areas are given with the question. `min_confidence` and `group_by` are not offered to the model.
 
 ## Track search (search_tracks and get_track, R03 layer)
 
@@ -70,9 +70,9 @@ Priority 1 and 2 of the same proposal, over the P08 `tracks` table: find people 
 - `count(query, scope)`: matching tracks (one person seen on two cameras, or re-tracked, counts more than once);
 - `get(TrackRef, scope)`: one track and its events in scope, earliest first (`TrackTimeline`), or None outside the caller's scope.
 
-Limits: P08 tracks cite no chunks, so a track with no event has its span but no cited chunk yet; mapping a span to the chunk windows that cover it needs a chunk table or chunk-by-time lookup. Trajectory boxes (`TrackObservation`) stay in object-storage manifests and are not read.
+Limits: P08 tracks cite no chunks, so a track with no event has its span but no cited chunk in this layer. R09 finds the chunks of a span in the P11 caption rows, one per final chunk (`CaptionStore.during`). `PostgresTrackStore.search` reads every track of the period before it applies the filters and the limit, so R09 bounds the period. Trajectory boxes (`TrackObservation`) stay in object-storage manifests and are not read.
 
-Tests: `tests/test_track_search.py` (10 queries on the fixture store, the same on PostgreSQL; scope window, limit, unauthorized scope, timelines). The search diagnostic shows `structured.tracks` (count and first tracks) when the plan has subjects. Not exposed to the agent yet (R09, Ons); proposed tools: `search_tracks(subjects, cameras, time, min_duration_seconds, min_confidence)` and `get_track(video_id, track_id)`.
+Tests: `tests/test_track_search.py` (10 queries on the fixture store, the same on PostgreSQL; scope window, limit, unauthorized scope, timelines). The search diagnostic shows `structured.tracks` (count and first tracks) when the plan has subjects. Exposed to the agent as `search_tracks` and `get_track` since 24 December 2026 ([R09](Agent_Tools.md#tracks-lines-and-zones)); there, a colour that P08 left unset is possible instead of never matching.
 
 ## Event sequences (find_sequence, R03 layer)
 
@@ -85,7 +85,7 @@ Priority 3 of the same proposal: deterministic ordered event search, such as "EN
 - `same_track`: every event on the same P08 track (same recording); otherwise the same camera, any track. Following a person across cameras is Q5 (`follow_person`), not this;
 - each event of the first step starts at most one occurrence, completed with the earliest event of each next step. This is a bounded predicate list, not arbitrary SQL: each step is one filtered event query.
 
-Tests: `tests/test_find_sequence.py` (9 sequences on the `query_events` v2 corpus, the same on PostgreSQL; limit and bounds). The search diagnostic takes `--sequence ENTRY,DWELL [--within 600] [--any-track]` and shows `structured.sequence` within the question's scope. Not exposed to the agent yet (R09, Ons); proposed tool: `find_sequence(steps: [{event_type, line, zone, subjects, min_duration_seconds}], within_seconds, same_track)`.
+Tests: `tests/test_find_sequence.py` (9 sequences on the `query_events` v2 corpus, the same on PostgreSQL; limit and bounds). The search diagnostic takes `--sequence ENTRY,DWELL [--within 600] [--any-track]` and shows `structured.sequence` within the question's scope. Exposed to the agent since 24 December 2026 (R09, Ons: [event sequences](Agent_Tools.md#event-sequences)) as `find_sequence(steps: [{event_type, line, zone, subjects, min_duration_seconds}], within_seconds, same_track)`. R09 chooses the tracks of each step before the search, and on one track counts only occurrences that do not overlap.
 
 ## Fixture implementations
 

@@ -380,3 +380,27 @@ def test_a_p05_camera_day_is_accepted_as_written():
         None,
     )
     assert camera_day.end - camera_day.start == timedelta(hours=3)
+
+
+def test_unreviewed_pilot_questions_export_for_development_only(files, capsys):
+    """Trying the system on the pilot before review; never for validation or test."""
+    days = [day("hall-1", "a", "validation"), day("dev-1", "z", development=True)]
+    pilot = GOOD | {"id": "ons-002", "camera_days": "dev-1"}
+    pilot["evidence"] = "dev-1 10:00:20-10:00:30"
+    draft = pilot | {"id": "ons-003", "question": "When did someone leave?"}
+    data = files([GOOD, pilot, draft], [review(pilot)], camera_days=days)
+    assert [i["id"] for i in benchmark.export_items(data, "development")] == ["ons-002"]
+    items = benchmark.export_items(data, "development", unreviewed=True)
+    assert [(i["id"], i["reviewed"]) for i in items] == [("ons-002", True), ("ons-003", False)]
+    assert items[1]["cameras"] == ["dev"]
+    assert items[1]["period"] == {
+        "start": "2026-03-02T09:00:00+01:00",
+        "end": "2026-03-02T13:00:00+01:00",
+    }
+    with pytest.raises(benchmark.NotReady, match="development split"):
+        benchmark.export_items(data, "validation", unreviewed=True)
+    capsys.readouterr()
+    root = ["--root", str(files.root)]
+    assert main(["export", "--split", "development", "--unreviewed", *root]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 2
+    assert main(["export", "--split", "test", "--unreviewed", *root]) == 1

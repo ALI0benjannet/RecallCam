@@ -153,6 +153,8 @@ class Settings(BaseSettings):
     query_embedding_threads: int = Field(default=2, ge=1, le=16)
     query_embedding_offline: bool = True
     query_deadline_seconds: float = Field(default=60, gt=0, le=600)
+    # R08 answering agent only. Blank: the field is not sent, some providers refuse it.
+    query_reasoning_effort: Literal["", "minimal", "low", "medium", "high"] = ""
     cv_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     # P08 detector weights: `cv_model.model_id` names a file here, pinned by SHA-256.
     cv_weights_dir: Path = Path("models/cv")

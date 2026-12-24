@@ -34,7 +34,7 @@ from recallcam_backend.query.retrieval import (
     HybridSearch,
     LexicalRetriever,
 )
-from recallcam_backend.query.retrieval.postgres import PostgresEventStore
+from recallcam_backend.query.retrieval.postgres import PostgresEventStore, PostgresTrackStore
 from recallcam_backend.query.tools.stores import PostgresCaptions, PostgresSummaries
 from recallcam_shared.contracts.query import QueryPlan, Retriever
 from recallcam_shared.database.models import Camera
@@ -181,6 +181,7 @@ class InvestigationRuntime:
                 cameras=self._cameras,
                 default_timezone=settings.query_timezone,
                 captions=PostgresCaptions(self.factory),
+                tracks=PostgresTrackStore(self.factory),
                 summaries=PostgresSummaries(self.factory),
                 grounder_factory=(
                     (lambda caller, plan: _StoredGrounder(self.factory, settings, caller, plan))

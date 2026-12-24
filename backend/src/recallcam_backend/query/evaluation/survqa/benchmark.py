@@ -248,12 +248,18 @@ def _linked_days(data: Benchmark) -> list[list[str]]:
 # --- Freeze and export -------------------------------------------------------
 
 
-def export_items(data: Benchmark, split: Split | Literal["development"]) -> list[dict]:
+def export_items(
+    data: Benchmark, split: Split | Literal["development"], *, unreviewed: bool = False
+) -> list[dict]:
     """Verified questions with absolute times, for R11 calibration, R16 and R17.
 
     `development` exports the pilot questions on development footage; their scores are
-    never reported as validation or test results.
+    never reported as validation or test results. With `unreviewed`, a development
+    export also gives questions nobody reviewed yet, with their author's label, to try the
+    system before the blind review. Validation and test always need verified questions.
     """
+    if unreviewed and split != "development":
+        raise NotReady("Unreviewed questions are only for the development split.")
     days = data.days
 
     def wanted(question: Question) -> bool:
@@ -261,11 +267,18 @@ def export_items(data: Benchmark, split: Split | Literal["development"]) -> list
             return data.is_development(question)
         return not data.is_development(question) and data.split_of(question) == split
 
-    return [
-        _item(item, days)
-        for item in sorted(verified(data), key=lambda i: i.question.id)
-        if wanted(item.question)
-    ]
+    items = {item.question.id: item for item in verified(data)}
+    if unreviewed:
+        for question in data.questions.values():
+            items.setdefault(question.id, VerifiedItem(question, question.label))
+    reviewed = {item.question.id for item in verified(data)}
+    exported = []
+    for item in sorted(items.values(), key=lambda i: i.question.id):
+        if wanted(item.question):
+            exported.append(_item(item, days))
+            if unreviewed:
+                exported[-1]["reviewed"] = item.question.id in reviewed
+    return exported
 
 
 def _item(item: VerifiedItem, days: dict[str, CameraDay]) -> dict:
@@ -290,6 +303,12 @@ def _item(item: VerifiedItem, days: dict[str, CameraDay]) -> dict:
         "type": question.type,
         "difficulty": question.difficulty,
         "asked_at": first.absolute(asked_at).isoformat(),
+        # Where and when to ask: the chat's camera and period choices (R17 `collect`).
+        "cameras": [days[d].camera for d in question.camera_days],
+        "period": {
+            "start": min(days[d].absolute(days[d].start) for d in question.camera_days).isoformat(),
+            "end": max(days[d].absolute(days[d].end) for d in question.camera_days).isoformat(),
+        },
         "answerable": label.answerable,
         "value": label.value,
         "answer": label.answer,

@@ -301,9 +301,12 @@ class RunRecorder:
 
 
 def write_runs(path: Path, runs: Iterable[Run]) -> None:
-    with path.open("w", encoding="utf-8") as file:
+    """Replace the file in one step, so a failed write keeps the previous runs."""
+    draft = path.with_name(path.name + ".tmp")
+    with draft.open("w", encoding="utf-8") as file:
         for run in runs:
             file.write(json.dumps(asdict(run), ensure_ascii=False, default=str) + "\n")
+    draft.replace(path)
 
 
 def collect(

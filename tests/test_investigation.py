@@ -12,14 +12,24 @@ import httpx
 import pytest
 from chat_model import chat_model
 from pydantic import ValidationError
-from test_agent_tools import CALLER, Captions, ScriptedLLM, catalogue
-from test_hybrid_retrieval import CAM, OTHER_CAM, T0, TZ, VIDEO, build_search
+from test_agent_tools import CALLER, Captions, ScriptedLLM, Summaries, catalogue, summary
+from test_hybrid_retrieval import (
+    CAM,
+    EVENTS,
+    OTHER_CAM,
+    T0,
+    TRACKS,
+    TZ,
+    VIDEO,
+    build_search,
+)
 
 from recallcam_backend.main import create_app
 from recallcam_backend.query.agent import AnswerAgent as SdkAnswerAgent
 from recallcam_backend.query.investigation import InvestigationRequest, Investigator, Step
 from recallcam_backend.query.planner import CameraInfo, QueryPlanner
 from recallcam_backend.query.ranking import Ranker
+from recallcam_backend.query.retrieval.memory import InMemoryTrackStore
 from recallcam_backend.security import TokenService
 from recallcam_backend.services import query_history as history
 from recallcam_shared.contracts.answer import Answer, AnswerStatus
@@ -109,7 +119,8 @@ def test_selected_day_is_the_day_of_the_question():
 
 def test_selected_period_applies_when_the_question_has_no_time():
     planner = PlannerLLM(question_type="Q3", aggregation="summary")
-    llm = ScriptedLLM("A person with a red backpack enters [c1].")
+    # c1 is a summary without its text here; c2 is the clip whose caption shows the backpack.
+    llm = ScriptedLLM("A person with a red backpack enters [c2].")
     answer, _ = ask(investigator(planner, llm), "Summarize this period", **day(10, 12))
     assert answer.plan.time_range.t_start_abs == T0
 
@@ -143,6 +154,30 @@ def test_camera_without_index_still_reaches_the_model_and_tools():
     result, _ = ask(investigator(llm=llm), camera_ids=[OTHER_CAM])
     assert isinstance(result, Answer) and result.status == AnswerStatus.NOT_FOUND
     assert result.count is None and result.tool_calls
+
+
+def test_a_summary_question_starts_from_the_stored_summaries():
+    """The planner gives a summary question no search text, so every retriever is skipped."""
+    planner = PlannerLLM(question_type="Q3", aggregation="summary", search_text=None)
+    llm = ScriptedLLM("One person entered and one left [c1].")
+    stored = Summaries(summary(level="TEN_MINUTES"))
+    answer, _ = ask(investigator(planner, llm, summaries=stored), "Summarize it", **day())
+    evidence = json.loads(llm.seen[0][1].content)["evidence"]
+    assert [clip["caption"] for clip in evidence] == ["One person entered and one left."]
+    assert answer.status == AnswerStatus.ANSWERED and answer.tool_calls == []
+
+
+def test_a_short_period_comes_with_everyone_followed():
+    llm = ScriptedLLM(TEXT, TEXT)
+    service = investigator(llm=llm, tracks=InMemoryTrackStore(TRACKS, EVENTS))
+    minute = dict(t_start_abs=T0, t_end_abs=T0 + timedelta(minutes=1))
+    answer, _ = ask(service, **minute)
+    assert answer.status == AnswerStatus.ANSWERED
+    ask(service)  # without a period
+    shown, long = (json.loads(seen[1].content) for seen in llm.seen)
+    assert [t["tracking"].split(",")[0] for t in shown["tracks"]] == ["person", "car", "person"]
+    assert "10:00:03 ENTRY" in shown["tracks"][0]["tracking"]
+    assert "tracks" not in long
 
 
 def test_sensitive_question_never_reaches_a_model():

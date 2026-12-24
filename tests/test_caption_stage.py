@@ -12,7 +12,8 @@ from botocore.exceptions import ClientError
 from sqlalchemy import select
 from test_indexing_worker import Queue, enqueue, expire
 
-from recallcam_shared.contracts.common import StorageReference
+from recallcam_backend.query.tools.stores import PostgresCaptions
+from recallcam_shared.contracts.common import StorageReference, TimeRange
 from recallcam_shared.contracts.jobs import StageName
 from recallcam_shared.contracts.perception import CameraConfiguration, Event, Track
 from recallcam_shared.contracts.processing_config import ProcessingConfig
@@ -189,6 +190,34 @@ def stage(database, objects, client, settings):
     return CaptionStage(
         ManifestCaptionSource(database, objects), objects, database, client, settings
     )
+
+
+def test_a_moment_is_read_with_its_captions_and_its_static_chunks(database):
+    claim, store, objects, _ = setup(database)
+    client, settings, _ = model()
+    with client:
+        stage(database, objects, client, settings)(
+            claim.context, store.started(claim.context, StageName.CAPTIONS)
+        )
+    revision = claim.context.index_revision_id
+    with database() as session:
+        active, static = (o.chunk for o in load_caption_outputs(session, revision))
+    captions = PostgresCaptions(database)
+    found = captions.during(
+        revision,
+        TimeRange(
+            t_start=active.t_start,
+            t_end=static.t_end,
+            t_start_abs=active.t_start_abs,
+            t_end_abs=static.t_end_abs,
+        ),
+    )
+    assert [(c.chunk_id, c.text) for c in found] == [
+        (active.chunk_id, "A person carries a red backpack."),
+        (static.chunk_id, None),
+    ]
+    assert found[0].span.t_end_abs == active.t_end_abs
+    assert captions.during(claim.context.video_id, found[0].span) == []  # another revision
 
 
 def test_active_and_static_coverage_round_trip_and_deletion(database):

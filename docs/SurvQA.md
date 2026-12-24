@@ -108,7 +108,7 @@ docker compose exec backend python -m recallcam_backend.query.evaluation.survqa 
 | `agreement` | Same answers, Cohen's kappa on answerable or not, and interval IoU, before any resolution |
 | `split` | Proposed splits |
 | `freeze` | Fixes the test split |
-| `export --split validation --output FILE` | Verified questions as JSON lines with absolute times. `test` works only after `freeze`; `development` gives the pilot questions, never reported as results |
+| `export --split validation --output FILE` | Verified questions as JSON lines with absolute times. `test` works only after `freeze`; `development` gives the pilot questions, never reported as results. `--unreviewed` (development only) adds questions nobody reviewed yet, with their author's label and `"reviewed": false`, to try the system before the blind review. Each item also gives its `cameras` and camera-day `period` |
 
 The test suite also checks the committed files, so an invalid row is found before a merge.
 

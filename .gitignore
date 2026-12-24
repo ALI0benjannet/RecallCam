@@ -43,3 +43,6 @@ models/
 # Local datasets (CITIC-MTMC, UCF-Crime, UCA): never commit footage or files with personal data
 data/footage/
 GTEC-UDC-citic-mtmc-dataset-*/
+
+# R17 collect: items and runs from the local app (may hold answers about footage)
+configs/evaluation/local/
