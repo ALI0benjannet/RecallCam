@@ -33,7 +33,7 @@ MAX_OVERNIGHT_HOURS = 12  # "between 22h and 6h" crosses midnight; "16h and 14h"
 BEFORE_YESTERDAY = (
     r"\bavant[- ]?hier\b|\bday\s+before\s+yesterday\b|أول\s*أمس|اول\s*امس|قبل\s*أمس|قبل\s*امس"
 )
-YESTERDAY = r"\b(?:hier|yesterday)\b|أمس|امس|البارحة"
+YESTERDAY = r"\b(?:hier|yesterday)\b|أمس|امس|البارحة?"  # Tunisian "البارح"
 TODAY = r"\b(?:aujourd ?hui|today)\b|اليوم"
 THIS_PART = r"\b(?:ce|cet|cette|this)\s+(?:matin|apres[- ]midi|soir|morning|afternoon|evening)\b"
 LAST_WEEK = r"\b(?:last\s+week|semaine\s+(?:derniere|passee))\b|الأسبوع\s*الماضي|الاسبوع\s*الماضي"
