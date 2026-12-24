@@ -64,9 +64,22 @@ docker compose up -d --force-recreate backend
 Services reuse `model_cache`, the same Hugging Face cache as the worker. They load
 lazily on the first embedding request, then reuse the loaded encoder. Each service
 allows one load/inference at a time; a concurrent request gets HTTP 429 with
-`Retry-After: 1`. There is no periodic warm-up or model request. Model-load failure
-returns 503, not fabricated or empty vectors. A new checkout without cached weights
-needs an explicit download; don't wait for one silently during development.
+`Retry-After: 1`. There is no periodic warm-up, startup probe or page-load model request.
+Model-load failure returns 503, not fabricated or empty vectors. A new checkout without
+cached weights needs an explicit download; don't wait for one silently during development.
+
+The first real dense retrieval waits for a cold service instead of silently skipping its
+retrievers. `HttpQueryEncoder` (`backend/src/recallcam_backend/query/http_adapters.py`)
+retries HTTP 429 and client read timeouts within
+`QUERY_ENCODER_WARMUP_TIMEOUT_SECONDS` (default 120 s; 0 disables the wait and restores
+immediate failure). Connection errors, HTTP 503 and rejected or incompatible responses
+still fail immediately. Caption and summary share one text encoder in a search, and an
+exhausted wait leaves that encoder unavailable for the rest of the same search, so the
+other retrievers and query rewrites do not repeat it; each new question creates a new
+encoder. This applies to normal questions, standing-query evaluation in the worker and
+`configured_search` evaluation tools, without loading weights in FastAPI or sending a
+model request on a timer, startup probe or page load. `collect --warm-up` disables this
+wait and keeps its own retry loop for up to 300 s.
 
 To explicitly populate a missing cache, run the following for the text service and
 then repeat with `query-visual-embeddings`. This can download large model files:
@@ -94,10 +107,13 @@ The existing encoders additionally apply their trained token limits. Wrong model
 dimensions or invalid input fails before loading weights. Queries and credentials
 are not included in diagnostic messages.
 
-Before a cold first chat, send a direct embedding request with a sufficient timeout
-to each service; model loading can exceed the normal query-service timeout. This
-also distinguishes process liveness from inference readiness. The following uses
-existing private settings without printing keys or vectors:
+A cold first dense retrieval now waits boundedly for each service. An explicit direct
+embedding request is still useful before a demonstration or a timed evaluation so model
+loading happens before the first question; model loading can exceed the normal
+query-service timeout, so use a timeout at least as large as
+`QUERY_ENCODER_WARMUP_TIMEOUT_SECONDS`. This also distinguishes process liveness from
+inference readiness. The following uses existing private settings without printing keys
+or vectors:
 
 ```sh
 docker compose exec -T backend python - <<'PY'

@@ -6,13 +6,25 @@ RecallCam /ground port documented in Investigation_Runtime.md, not a vendor payl
 
 import base64
 import math
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from time import monotonic, sleep
 
 import httpx
 
 from recallcam_backend.query.tools.base import ToolError
 from recallcam_shared.contracts.common import TimeRange
 from recallcam_shared.contracts.query import GroundedMoment, RankedCandidate
+
+UNAVAILABLE = "The query embedding service is unavailable or incompatible."
+
+
+def _retry_delay(response: httpx.Response, default: float) -> float:
+    value = response.headers.get("Retry-After")
+    try:
+        return max(0.05, float(value)) if value is not None else default
+    except ValueError:
+        return default
 
 
 @dataclass
@@ -24,42 +36,82 @@ class HttpQueryEncoder:
     dimensions: int
     prefix: str = ""
     model_version: str = ""
+    warmup_timeout: float = 0.0
+    retry_seconds: float = 1.0
+    clock: Callable[[], float] = field(default=monotonic, repr=False)
+    pause: Callable[[float], None] = field(default=sleep, repr=False)
+    _warmup_exhausted: bool = field(default=False, init=False, repr=False)
+
+    def _wait_for_retry(self, deadline: float, delay: float) -> bool:
+        remaining = deadline - self.clock()
+        if remaining <= 0:
+            return False
+        self.pause(min(delay, remaining))
+        return self.clock() < deadline
+
+    def _exhausted(self) -> ToolError:
+        # A loading service holds its lock while the model loads; do not make another
+        # retriever or query rewrite repeat the same long wait in this search.
+        self._warmup_exhausted = True
+        return ToolError(UNAVAILABLE)
 
     def encode(self, texts: list[str]) -> list[list[float]]:
-        try:
-            response = self.client.post(
-                self.base_url.rstrip("/") + "/embeddings",
-                json={"model": self.model, "input": [self.prefix + text for text in texts]},
-            )
-            response.raise_for_status()
-            document = response.json()
-            if self.model_version:
-                expected = {
-                    "model": self.model,
-                    "model_version": self.model_version,
-                    "embedding_space": self.embedding_space,
-                    "dimensions": self.dimensions,
-                }
-                if any(document.get(key) != value for key, value in expected.items()):
-                    raise ValueError("Query encoder identity differs from the index configuration")
-            data = sorted(document["data"], key=lambda item: item["index"])
-            if [item["index"] for item in data] != list(range(len(texts))):
-                raise ValueError("Wrong embedding indices")
-            vectors = []
-            for item in data:
-                vector = item["embedding"]
-                if len(vector) != self.dimensions or any(
-                    isinstance(v, bool) or not isinstance(v, (float, int)) or not math.isfinite(v)
-                    for v in vector
-                ):
-                    raise ValueError("Invalid embedding vector")
-                norm = math.sqrt(math.fsum(v * v for v in vector))
-                if not math.isfinite(norm) or norm <= 0:
-                    raise ValueError("Zero embedding vector")
-                vectors.append([v / norm for v in vector])
-            return vectors
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            raise ToolError("The query embedding service is unavailable or incompatible.") from None
+        if self._warmup_exhausted:
+            raise ToolError(UNAVAILABLE)
+        deadline = self.clock() + self.warmup_timeout if self.warmup_timeout > 0 else None
+        while True:
+            try:
+                response = self.client.post(
+                    self.base_url.rstrip("/") + "/embeddings",
+                    json={"model": self.model, "input": [self.prefix + text for text in texts]},
+                )
+                if response.status_code == 429 and deadline is not None:
+                    if not self._wait_for_retry(
+                        deadline, _retry_delay(response, self.retry_seconds)
+                    ):
+                        raise self._exhausted()
+                    continue
+                response.raise_for_status()
+                document = response.json()
+                if self.model_version:
+                    expected = {
+                        "model": self.model,
+                        "model_version": self.model_version,
+                        "embedding_space": self.embedding_space,
+                        "dimensions": self.dimensions,
+                    }
+                    if any(document.get(key) != value for key, value in expected.items()):
+                        raise ValueError(
+                            "Query encoder identity differs from the index configuration"
+                        )
+                data = sorted(document["data"], key=lambda item: item["index"])
+                if [item["index"] for item in data] != list(range(len(texts))):
+                    raise ValueError("Wrong embedding indices")
+                vectors = []
+                for item in data:
+                    vector = item["embedding"]
+                    if len(vector) != self.dimensions or any(
+                        isinstance(v, bool)
+                        or not isinstance(v, (float, int))
+                        or not math.isfinite(v)
+                        for v in vector
+                    ):
+                        raise ValueError("Invalid embedding vector")
+                    norm = math.sqrt(math.fsum(v * v for v in vector))
+                    if not math.isfinite(norm) or norm <= 0:
+                        raise ValueError("Zero embedding vector")
+                    vectors.append([v / norm for v in vector])
+                return vectors
+            except httpx.ReadTimeout:
+                # The service keeps loading after the client timeout and later replies 429
+                # (busy) or scoped vectors; wait within the caller's first-query budget.
+                if deadline is not None and self._wait_for_retry(deadline, self.retry_seconds):
+                    continue
+                if deadline is not None:
+                    raise self._exhausted() from None
+                raise ToolError(UNAVAILABLE) from None
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                raise ToolError(UNAVAILABLE) from None
 
 
 @dataclass

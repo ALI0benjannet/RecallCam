@@ -234,28 +234,37 @@ def configured_search(resources, factory, settings):
         ),
         lexical=LexicalRetriever(QdrantLexicalIndex(index)),
     )
+    encoders: dict[str, HttpQueryEncoder | None] = {}
     for name, retriever, kind in (
         ("caption", Retriever.DENSE_CAPTION, "chunk"),
         ("summary", Retriever.DENSE_SUMMARY, "summary"),
         ("visual", Retriever.DENSE_VISUAL, "chunk"),
     ):
         family = "visual" if name == "visual" else "text"
-        prefix = f"query_{family}_embedding_"
-        base = getattr(settings, prefix + "base_url")
-        model = getattr(settings, prefix + "model_id")
-        space = getattr(settings, prefix + "space")
         collection = getattr(settings, f"query_{name}_collection")
-        if not all((base, model, space, collection)):
+        if not collection:
             continue
-        client = _http_client(resources, settings, getattr(settings, prefix + "api_key"))
-        encoder = HttpQueryEncoder(
-            client,
-            str(base),
-            model,
-            space,
-            getattr(settings, prefix + "dimensions"),
-            settings.query_text_embedding_prefix if family == "text" else "",
-            model_version=getattr(settings, prefix + "model_version"),
-        )
+        if family not in encoders:
+            prefix = f"query_{family}_embedding_"
+            base = getattr(settings, prefix + "base_url")
+            model = getattr(settings, prefix + "model_id")
+            space = getattr(settings, prefix + "space")
+            if not all((base, model, space)):
+                encoders[family] = None
+            else:
+                client = _http_client(resources, settings, getattr(settings, prefix + "api_key"))
+                encoders[family] = HttpQueryEncoder(
+                    client,
+                    str(base),
+                    model,
+                    space,
+                    getattr(settings, prefix + "dimensions"),
+                    settings.query_text_embedding_prefix if family == "text" else "",
+                    model_version=getattr(settings, prefix + "model_version"),
+                    warmup_timeout=settings.query_encoder_warmup_timeout_seconds,
+                )
+        encoder = encoders[family]
+        if encoder is None:
+            continue
         setattr(search, name, DenseRetriever(retriever, encoder, index, collection, kind))
     return search

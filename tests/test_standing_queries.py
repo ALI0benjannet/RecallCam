@@ -272,7 +272,7 @@ def test_email_is_worker_only_private_and_retried_without_duplicate_in_app(
     with database.begin() as session:
         row = session.scalar(select(Notification))
         assert row.email_status == "failed" and "private-password" not in row.email_error
-        row.email_next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        row.email_next_attempt_at = datetime.now(UTC) - timedelta(minutes=5)
     sender.side_effect = None
     deliver_emails(database, settings, sender=sender)
     deliver_emails(database, settings, sender=sender)

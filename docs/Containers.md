@@ -263,7 +263,9 @@ calls HTTP; only the separate inference process loads encoder weights.
 `query-text-embeddings` and `query-visual-embeddings` reuse `WORKER_IMAGE` and the
 shared model cache, but run only HTTP query encoding. They publish no host ports
 and receive no database/storage credentials. Startup/liveness loads no weights;
-inference is lazy and cache-only by default. See [configuration and startup](Query_Embedding_Services.md).
+inference is lazy and cache-only by default. The first real dense retrieval waits
+boundedly for a cold model load (`QUERY_ENCODER_WARMUP_TIMEOUT_SECONDS`, default 120 s).
+See [configuration and startup](Query_Embedding_Services.md).
 
 ## Standing queries and SMTP
 

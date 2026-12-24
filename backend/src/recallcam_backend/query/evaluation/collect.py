@@ -236,7 +236,10 @@ def _collect(args: argparse.Namespace) -> int:
 
     if waiting and not args.allow_partial_search:
         with ExitStack() as resources:
-            warm_up(configured_search(resources, factory, settings), args.warm_up)
+            # warm_up owns the retry loop; do not also hold each attempt for the
+            # first-query warm-up budget or freeze a failed encoder between attempts.
+            warm = settings.model_copy(update={"query_encoder_warmup_timeout_seconds": 0})
+            warm_up(configured_search(resources, factory, warm), args.warm_up)
 
     runtime = InvestigationRuntime(factory, settings)
     try:

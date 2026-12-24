@@ -60,6 +60,165 @@ AUTH = {"Authorization": "Bearer fixture-secret"}
 BODY = {"model": "fixture-encoder", "input": ["query: a backpack"]}
 
 
+def embedding_reply():
+    return {
+        "model": "fixture-encoder",
+        "model_version": "fixture-revision",
+        "embedding_space": "fixture-space",
+        "dimensions": 2,
+        "data": [{"index": 0, "embedding": [3.0, 4.0]}],
+    }
+
+
+def http_encoder(client, **options):
+    return HttpQueryEncoder(
+        client,
+        "http://encoder/v1",
+        "fixture-encoder",
+        "fixture-space",
+        2,
+        prefix="query: ",
+        model_version="fixture-revision",
+        **options,
+    )
+
+
+def test_http_encoder_waits_while_loading_service_returns_busy():
+    waits, calls = [], []
+    replies = [
+        httpx.Response(429, headers={"Retry-After": "1"}),
+        httpx.Response(429, headers={"Retry-After": "1"}),
+        httpx.Response(200, json=embedding_reply()),
+    ]
+
+    def handler(request):
+        calls.append(request)
+        return replies.pop(0)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        encoder = http_encoder(
+            client, warmup_timeout=60, clock=lambda: sum(waits), pause=waits.append
+        )
+        assert encoder.encode(["a backpack"]) == [[0.6, 0.8]]
+    assert len(calls) == 3 and waits == [1.0, 1.0]
+
+
+def test_http_encoder_retries_the_first_request_timeout():
+    now = [0.0]
+    waits, calls = [], []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("model load", request=request)
+        return httpx.Response(200, json=embedding_reply())
+
+    def pause(delay):
+        waits.append(delay)
+        now[0] += delay
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        encoder = http_encoder(client, warmup_timeout=60, clock=lambda: now[0], pause=pause)
+        assert encoder.encode(["a backpack"]) == [[0.6, 0.8]]
+    assert len(calls) == 2 and waits == [1.0]
+
+
+def test_cold_encoder_wait_is_bounded_and_not_repeated_in_one_search():
+    now = [0.0]
+    waits, calls = [], []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(429, headers={"Retry-After": "1"})
+
+    def pause(delay):
+        waits.append(delay)
+        now[0] += delay
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        encoder = http_encoder(client, warmup_timeout=2, clock=lambda: now[0], pause=pause)
+        with pytest.raises(ToolError, match="unavailable or incompatible"):
+            encoder.encode(["a backpack"])
+        assert len(calls) == 2 and waits == [1.0, 1.0]
+        now[0] += 10  # another retriever or query rewrite later in the same search
+        with pytest.raises(ToolError, match="unavailable or incompatible"):
+            encoder.encode(["another query"])
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        httpx.Response(503, json={"detail": "Query encoder unavailable."}),
+        httpx.Response(401, json={"detail": "Invalid service credential."}),
+        httpx.ConnectError("connection refused"),
+    ],
+)
+def test_unavailable_or_rejected_encoder_fails_without_waiting(outcome):
+    waits, calls = [], []
+
+    def handler(request):
+        calls.append(request)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        encoder = http_encoder(
+            client, warmup_timeout=60, clock=lambda: sum(waits), pause=waits.append
+        )
+        with pytest.raises(ToolError, match="unavailable or incompatible"):
+            encoder.encode(["a backpack"])
+    assert len(calls) == 1 and waits == []
+
+
+def test_disabled_warmup_keeps_immediate_timeout_failure():
+    waits, calls = [], []
+
+    def handler(request):
+        calls.append(request)
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        encoder = http_encoder(
+            client, warmup_timeout=0, clock=lambda: sum(waits), pause=waits.append
+        )
+        with pytest.raises(ToolError, match="unavailable or incompatible"):
+            encoder.encode(["a backpack"])
+    assert len(calls) == 1 and waits == []
+
+
+def test_runtime_shares_the_text_encoder_and_applies_the_warmup_budget(monkeypatch):
+    from contextlib import ExitStack
+
+    from recallcam_backend.query import runtime
+
+    class Index:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        runtime.QdrantIndex, "from_settings", classmethod(lambda cls, *args, **kwargs: Index())
+    )
+    settings = Settings(
+        _env_file=None,
+        query_text_embedding_base_url="http://encoder/v1",
+        query_text_embedding_model_id="fixture-encoder",
+        query_text_embedding_space="fixture-space",
+        query_text_embedding_dimensions=2,
+        query_caption_collection="captions",
+        query_summary_collection="summaries",
+        query_visual_embedding_base_url=None,
+        query_visual_collection="",
+        query_encoder_warmup_timeout_seconds=33,
+    )
+    with ExitStack() as resources:
+        search = runtime.configured_search(resources, lambda: None, settings)
+        assert search.caption.encoder is search.summary.encoder
+        assert search.caption.encoder.warmup_timeout == 33
+        assert search.visual is None
+
+
 @pytest.mark.parametrize("role", ["text", "visual"])
 def test_lazy_service_to_http_query_client_preserves_space_and_prefix(settings, role):
     config = settings.model_copy(update={"query_embedding_role": role})

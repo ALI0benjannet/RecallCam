@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     # Online query adapters do not load encoder/model weights in the API process.
     query_timezone: str = "UTC"
     query_service_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    # First dense query waits up to this long while an encoder service loads its model.
+    query_encoder_warmup_timeout_seconds: float = Field(default=120, ge=0, le=300)
     query_text_embedding_base_url: AnyHttpUrl | None = None
     query_text_embedding_api_key: SecretStr = SecretStr("")
     query_text_embedding_model_id: str = ""

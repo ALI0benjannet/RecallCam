@@ -102,6 +102,10 @@ are backend/worker-only and never passed to the frontend. Recreate services afte
   Same-key duplicates must use the same quota-project label. See [LLM Router](LLM_Router.md).
 - `QUERY_TIMEZONE` defaults to UTC when selected cameras do not define a single timezone.
 - `QUERY_SERVICE_TIMEOUT_SECONDS` defaults to 15 seconds per query-service HTTP request.
+- `QUERY_ENCODER_WARMUP_TIMEOUT_SECONDS` defaults to 120 seconds: the first dense
+  retrieval of a question waits for a cold query encoder service to load its model
+  instead of skipping dense retrievers. Only HTTP 429 and read timeouts are retried;
+  set 0 to disable the wait. See [query encoder services](Query_Embedding_Services.md#startup-and-caches).
 - Optional text encoding: `QUERY_TEXT_EMBEDDING_BASE_URL`, `_API_KEY`, `_MODEL_ID`,
   `_SPACE`, `_DIMENSIONS`, `_PREFIX`, plus `QUERY_CAPTION_COLLECTION` and
   `QUERY_SUMMARY_COLLECTION`. The prefix defaults to `"query: "` for E5.
