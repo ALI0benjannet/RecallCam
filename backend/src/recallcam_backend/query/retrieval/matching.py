@@ -5,12 +5,19 @@ results agree. Unknown colours never match a requested colour: P08 leaves
 uncertain colours unset, and a guess would create false evidence.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from recallcam_backend.query.retrieval.models import SearchScope
-from recallcam_backend.query.retrieval.ports import NamedArea, StoredConfiguration, TrackQuery
+from recallcam_backend.query.retrieval.ports import (
+    NamedArea,
+    SequenceMatch,
+    SequenceQuery,
+    StoredConfiguration,
+    TrackQuery,
+)
 from recallcam_shared.contracts.perception import Event, Track
 from recallcam_shared.contracts.query import SubjectFilter
 
@@ -122,3 +129,52 @@ def event_in_scope_time(event: Event, scope: SearchScope) -> bool:
 
 def track_key(track: Track) -> tuple:
     return (track.t_start_abs, str(track.video_id), track.track_id)
+
+
+def event_key(event: Event) -> tuple:
+    return (event.t_abs, str(event.event_id))
+
+
+def find_sequences(
+    query: SequenceQuery, step_events: Sequence[Sequence[Event]], limit: int
+) -> list[SequenceMatch]:
+    """Occurrences of `query` given each step's matching events, earliest first.
+
+    Deterministic and bounded: for each event of the first step, in time order, every next
+    step takes its earliest event at or after the previous one (never an event already
+    used in this occurrence) on the same track, or camera, within the window. An event of
+    the first step starts at most one occurrence.
+    """
+    window = timedelta(seconds=query.within_seconds)
+    ordered = [sorted(events, key=event_key) for events in step_events]
+
+    def group(event: Event) -> tuple:
+        if query.same_track:
+            return (event.camera_id, event.video_id, event.track_id)
+        return (event.camera_id,)
+
+    found: list[SequenceMatch] = []
+    for first in ordered[0]:
+        if len(found) >= limit:
+            break
+        chain = [first]
+        for candidates in ordered[1:]:
+            previous = chain[-1]
+            used = {e.event_id for e in chain}
+            following = next(
+                (
+                    e
+                    for e in candidates
+                    if e.event_id not in used
+                    and group(e) == group(first)
+                    and event_key(e) >= event_key(previous)
+                    and e.t_abs - first.t_abs <= window
+                ),
+                None,
+            )
+            if following is None:
+                break
+            chain.append(following)
+        if len(chain) == len(ordered):
+            found.append(SequenceMatch(tuple(chain)))
+    return found

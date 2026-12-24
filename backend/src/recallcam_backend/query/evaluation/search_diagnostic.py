@@ -23,7 +23,7 @@ from recallcam_backend.query.authorization import (
 )
 from recallcam_backend.query.planner import CameraInfo, PlanningContext, QueryPlanner
 from recallcam_backend.query.ranking import Ranker, RankingUnavailable, route
-from recallcam_backend.query.retrieval import EventQuery, TrackQuery
+from recallcam_backend.query.retrieval import EventQuery, SequenceQuery, TrackQuery
 from recallcam_backend.query.retrieval.hybrid import HybridSearch, query_text
 from recallcam_backend.query.retrieval.postgres import PostgresTrackStore
 from recallcam_shared.contracts.query import QueryRejection, Retriever
@@ -40,6 +40,7 @@ class SearchDiagnostic:
     catalogue: Callable[[], Catalogue]
     default_timezone: str
     top_ranked: int = 10
+    sequence: SequenceQuery | None = None  # R03 find_sequence, from --sequence
 
     def run(self, question: str, caller: Caller, now: datetime | None = None) -> dict:
         check_caller(caller)
@@ -127,6 +128,27 @@ class SearchDiagnostic:
                             "chunks": list(m.chunk_ids[:3]),
                         }
                         for m in tracks.search(found, scope, TOP_HITS)
+                    ],
+                }
+            if self.sequence is not None and hasattr(store, "sequences"):
+                report["structured"]["sequence"] = {
+                    "steps": [[t.value for t in step.event_types] for step in self.sequence.steps],
+                    "within_seconds": self.sequence.within_seconds,
+                    "same_track": self.sequence.same_track,
+                    "top": [
+                        {
+                            "camera": camera(m.camera_id),
+                            "track_id": m.events[0].track_id if self.sequence.same_track else None,
+                            "events": [
+                                {
+                                    "type": e.event_type.value,
+                                    "track_id": e.track_id,
+                                    "time": local(e.t_abs),
+                                }
+                                for e in m.events
+                            ],
+                        }
+                        for m in store.sequences(self.sequence, scope, TOP_HITS)
                     ],
                 }
 

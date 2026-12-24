@@ -15,6 +15,7 @@ from recallcam_backend.query.retrieval.matching import (
     area_ids,
     event_filters_match,
     event_in_scope_time,
+    find_sequences,
     group_key,
     named_areas,
     subject_matches,
@@ -27,6 +28,8 @@ from recallcam_backend.query.retrieval.ports import (
     EventMatch,
     EventQuery,
     NamedArea,
+    SequenceMatch,
+    SequenceQuery,
     StoredConfiguration,
     TrackMatch,
     TrackQuery,
@@ -209,6 +212,12 @@ class InMemoryEventStore:
             ):
                 latest[config.camera_id] = config
         return named_areas(latest.values())
+
+    def sequences(
+        self, query: SequenceQuery, scope: SearchScope, limit: int
+    ) -> list[SequenceMatch]:
+        steps = [[event for event, _ in self._matching(step, scope)] for step in query.steps]
+        return find_sequences(query, steps, max(limit, 0))
 
 
 class InMemoryTrackStore:

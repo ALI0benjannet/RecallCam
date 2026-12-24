@@ -132,6 +132,42 @@ class EventMatch:
         )
 
 
+MAX_SEQUENCE_STEPS = 4
+MAX_SEQUENCE_SECONDS = 24 * 3600
+
+
+@dataclass(frozen=True)
+class SequenceQuery:
+    """Ordered events, e.g. ENTRY then DWELL within 10 minutes (`find_sequence`).
+
+    Each step is an `EventQuery`. A match is one event per step, in time order (each at or
+    after the previous one, all distinct), with the last at most `within_seconds` after the
+    first. With `same_track` every event belongs to the same P08 track (same recording);
+    otherwise only the camera must be the same: cross-camera following is Q5, not this.
+    """
+
+    steps: tuple[EventQuery, ...]
+    within_seconds: float
+    same_track: bool = True
+
+    def __post_init__(self) -> None:
+        if not 2 <= len(self.steps) <= MAX_SEQUENCE_STEPS:
+            raise ValueError(f"A sequence has 2 to {MAX_SEQUENCE_STEPS} steps.")
+        if not 0 < self.within_seconds <= MAX_SEQUENCE_SECONDS:
+            raise ValueError("within_seconds must be positive and at most 24 hours.")
+
+
+@dataclass(frozen=True)
+class SequenceMatch:
+    """One occurrence: the matched event of each step, in step order."""
+
+    events: tuple[Event, ...]
+
+    @property
+    def camera_id(self) -> UUID:
+        return self.events[0].camera_id
+
+
 class EventStore(Protocol):
     def find(self, query: EventQuery, scope: SearchScope, limit: int) -> list[EventMatch]:
         """Chunk windows with matching events, earliest first."""
@@ -151,6 +187,11 @@ class EventStore(Protocol):
 
     def areas(self, scope: SearchScope) -> list[NamedArea]:
         """Named lines and zones of the latest configuration of each camera in scope."""
+
+    def sequences(
+        self, query: SequenceQuery, scope: SearchScope, limit: int
+    ) -> list[SequenceMatch]:
+        """Occurrences of the sequence, earliest first; see `matching.find_sequences`."""
 
 
 @dataclass(frozen=True)
