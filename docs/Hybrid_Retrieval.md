@@ -74,6 +74,19 @@ Limits: P08 tracks cite no chunks, so a track with no event has its span but no 
 
 Tests: `tests/test_track_search.py` (10 queries on the fixture store, the same on PostgreSQL; scope window, limit, unauthorized scope, timelines). The search diagnostic shows `structured.tracks` (count and first tracks) when the plan has subjects. Not exposed to the agent yet (R09, Ons); proposed tools: `search_tracks(subjects, cameras, time, min_duration_seconds, min_confidence)` and `get_track(video_id, track_id)`.
 
+## Event sequences (find_sequence, R03 layer)
+
+Priority 3 of the same proposal: deterministic ordered event search, such as "ENTRY then DWELL within 10 minutes", with no video scan and no model.
+
+`SequenceQuery(steps, within_seconds, same_track=True)`: 2 to 4 steps, each an `EventQuery` (types, subjects, named lines and zones, tracks, duration, confidence), and a window of at most 24 hours. `EventStore.sequences(query, scope, limit)` returns `SequenceMatch`es (one event per step, in step order), earliest first. Rules, shared in `matching.find_sequences` so both stores agree:
+
+- each event is at or after the previous one, and no event is used twice in one occurrence;
+- the last event is at most `within_seconds` after the first;
+- `same_track`: every event on the same P08 track (same recording); otherwise the same camera, any track. Following a person across cameras is Q5 (`follow_person`), not this;
+- each event of the first step starts at most one occurrence, completed with the earliest event of each next step. This is a bounded predicate list, not arbitrary SQL: each step is one filtered event query.
+
+Tests: `tests/test_find_sequence.py` (9 sequences on the `query_events` v2 corpus, the same on PostgreSQL; limit and bounds). The search diagnostic takes `--sequence ENTRY,DWELL [--within 600] [--any-track]` and shows `structured.sequence` within the question's scope. Not exposed to the agent yet (R09, Ons); proposed tool: `find_sequence(steps: [{event_type, line, zone, subjects, min_duration_seconds}], within_seconds, same_track)`.
+
 ## Fixture implementations
 
 [`memory.py`](../backend/src/recallcam_backend/query/retrieval/memory.py) provides a hashing encoder, an in-memory vector index, BM25 and an event store over P01 records. They exist for integration and tests only. The hashing encoder shares words, not meaning: no retrieval quality can be measured with it.

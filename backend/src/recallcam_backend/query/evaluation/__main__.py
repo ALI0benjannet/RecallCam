@@ -3,6 +3,7 @@
     python -m recallcam_backend.query.evaluation sensitive [--cases FILE]
     python -m recallcam_backend.query.evaluation planner [--cases FILE]
     python -m recallcam_backend.query.evaluation search "question" [...] [--email E] [--now T]
+        [--sequence ENTRY,DWELL [--within SECONDS] [--any-track]]
 
 `planner` calls the configured LLM (LLM_MODEL_ID, LLM_BASE_URL) through the R08
 HTTP client. `search` shows what R02-R05 do with each question on the local
@@ -37,11 +38,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--now", type=datetime.fromisoformat, help="search: reference time, ISO with offset"
     )
+    parser.add_argument(
+        "--sequence", help="search: event types in order, e.g. ENTRY,DWELL (R03 find_sequence)"
+    )
+    parser.add_argument("--within", type=float, default=600.0, help="search: sequence window, s")
+    parser.add_argument(
+        "--any-track", action="store_true", help="search: sequence on one camera, any track"
+    )
     args = parser.parse_args(argv)
     if args.kind == "search":
         if not args.questions:
             parser.error("search needs at least one question")
-        reports = _search(args.questions, args.email, args.now)
+        sequence = None
+        if args.sequence:
+            from recallcam_backend.query.retrieval import EventQuery, SequenceQuery
+            from recallcam_shared.contracts.enums import EventType
+
+            try:
+                steps = tuple(
+                    EventQuery(event_types=(EventType(name.strip().upper()),))
+                    for name in args.sequence.split(",")
+                )
+                sequence = SequenceQuery(steps, args.within, same_track=not args.any_track)
+            except ValueError as error:
+                parser.error(f"--sequence: {error}")
+        reports = _search(args.questions, args.email, args.now, sequence)
         json.dump(reports, sys.stdout, indent=2, ensure_ascii=False)
         print()
         return 0
@@ -75,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _search(questions: list[str], email: str | None, now: datetime | None) -> list[dict]:
+def _search(
+    questions: list[str], email: str | None, now: datetime | None, sequence=None
+) -> list[dict]:
     from contextlib import ExitStack
 
     from sqlalchemy import select
@@ -125,6 +148,7 @@ def _search(questions: list[str], email: str | None, now: datetime | None) -> li
             cameras=cameras,
             catalogue=PostgresCatalogue(factory),
             default_timezone=settings.query_timezone,
+            sequence=sequence,
         )
         return [diagnostic.run(q, caller, now) for q in questions]
 

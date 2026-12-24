@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from recallcam_backend.query.retrieval.matching import (
     area_ids,
+    find_sequences,
     group_key,
     named_areas,
     subject_matches,
@@ -43,6 +44,8 @@ from recallcam_backend.query.retrieval.ports import (
     EventMatch,
     EventQuery,
     NamedArea,
+    SequenceMatch,
+    SequenceQuery,
     StoredConfiguration,
     TrackMatch,
     TrackQuery,
@@ -105,6 +108,15 @@ class PostgresEventStore:
                 if current is None or config.version > current.version:
                     latest[config.camera_id] = config
         return named_areas(latest.values())
+
+    def sequences(
+        self, query: SequenceQuery, scope: SearchScope, limit: int
+    ) -> list[SequenceMatch]:
+        """Each step is a bounded SQL event query; ordering runs in `matching.find_sequences`."""
+        if scope.empty or limit <= 0:
+            return []
+        steps = [list(self._matching(step, scope)) for step in query.steps]
+        return find_sequences(query, steps, limit)
 
     def _configurations(self, session: Session, scope: SearchScope) -> list[StoredConfiguration]:
         rows = session.execute(
