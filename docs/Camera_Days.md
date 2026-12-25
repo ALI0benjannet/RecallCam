@@ -54,6 +54,8 @@ Run the commands in the backend container, which has FFmpeg (`docker compose exe
    ```
    `--allow-short` permits development builds under 2 hours; they do not count toward the target.
 
+   For CITIC-MTMC, `--citic-gt DIR` adds presence annotations from the release's ground truth: see [CITIC footage](CITIC_Development_Footage.md#presence-annotations-from-the-ground-truth).
+
 ## Timeline rules
 
 - **Simulated clock.** Clips play back to back from the local `start` in the IANA `timezone`, with no inserted gaps. Elapsed seconds are counted in UTC, so a daylight-saving change shifts the wall clock but never the duration. A start time that does not exist locally is rejected.
@@ -95,5 +97,7 @@ The full local pipeline (`python scripts/check.py`) then passed on Windows with 
 20 December 2026 · `scan` refuses duplicate source IDs (two `HallWide.mp4` in different folders, reported by Ali) instead of keeping only the last one, and reports a file name that is not a valid source ID. `--name-from path` reproduces the 15 IDs of the CITIC development manifest. 3 new tests, 29 in all.
 
 No real UCF-Crime clip, UCA file or 2–8 hour camera-day was built.
+
+25 December 2026 · `build --citic-gt` turns the CITIC-MTMC ground truth into presence annotations (`camera_days/citic.py`). [`tests/test_citic_presence.py`](../tests/test_citic_presence.py): 6 tests on generated files (polygon test, joined gaps and dropped short runs, source names, malformed inputs, retiming across concatenated captures). A real rebuild of `citic-dev-pf` gave 6 runs matching the passes checked on the video to about 1 s; see [CITIC footage](CITIC_Development_Footage.md#presence-annotations-from-the-ground-truth). A 24 December attempt to fetch UCF-Crime was stopped at the team's request: the official folder is one 103 GB archive, and the team chose CITIC-MTMC instead.
 
 18 December 2026 integration check: P06 was merged first, then the updated main was merged into P05. The sole conflict was in adjacent Feature_Status rows and was resolved preserving both feature updates and the P08 handoff. The combined `python scripts/check.py` run passed on macOS ARM64 with 616 tests, all 37 contracts, migration/schema checks, frontend production build, service checks and disposable cleanup. The real-footage and live-stage limitations above remain.

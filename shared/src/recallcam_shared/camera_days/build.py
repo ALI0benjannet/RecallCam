@@ -12,12 +12,14 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
+from recallcam_shared.camera_days.citic import DATASET as CITIC_DATASET
 from recallcam_shared.camera_days.models import FootageManifest, OutputFormat
 from recallcam_shared.camera_days.timeline import (
     TOOL_VERSION,
     CameraDayError,
     CameraDayPlan,
     PlannedClip,
+    SourceAnnotation,
     load_uca,
     retime,
     survqa_entry,
@@ -169,6 +171,7 @@ def build_camera_day(
     settings: Settings,
     *,
     uca: dict | None = None,
+    presence: list[SourceAnnotation] | None = None,
 ) -> Path:
     """Write <output>/<id>/<id>.mp4, timeline.json, annotations.jsonl and survqa.json."""
     folder = output_root / plan.spec.camera_day_id
@@ -222,6 +225,9 @@ def build_camera_day(
     annotations = []
     if uca is not None:
         annotations = retime(plan, load_uca(uca), "uca")  # only clips in this plan
+    if presence is not None:  # CITIC-MTMC ground truth, see citic.py
+        annotations += retime(plan, presence, CITIC_DATASET)
+        annotations.sort(key=lambda a: (a["t_start"], a["t_end"], a["source_id"], a["text"]))
     timeline = {
         "tool_version": TOOL_VERSION,
         "fingerprint": plan.fingerprint(),

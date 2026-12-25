@@ -31,6 +31,20 @@ python -m recallcam_shared.camera_days --manifest configs/footage/citic-dev/mani
 
 A build checks each source against the SHA-256 in the manifest. Built videos stay under `data/camera_days/`, which git ignores.
 
+### Presence annotations from the ground truth
+
+The release's `capture<n>_gt.mot.txt` gives each participant's floor position at 25 frames per second, and `map_config/Node<Camera>.json` gives the floor area each camera sees (`visibility_polygon`). Extract both next to the videos (not `paths.csv` or `timesyncs.csv`, which hold the researchers' e-mail addresses) and add `--citic-gt data/footage/citic-mtmc` to `build`. `annotations.jsonl` then holds one row per run of a participant inside the camera's area, retimed onto the camera-day like UCA sentences (`dataset: citic-mtmc-gt`):
+
+```json
+{"camera_day_id": "citic-dev-pf", "source_id": "capture1-PF", "t_start_abs": "2021-10-06T22:01:00.400000+02:00", "t_end_abs": "2021-10-06T22:01:25.240000+02:00", "text": "Ground truth: participant 1 of capture1 is in the PF camera's visible floor area.", ...}
+```
+
+- Absences under 1 s join two runs; runs under 0.5 s are dropped. Code: [`camera_days/citic.py`](../shared/src/recallcam_shared/camera_days/citic.py).
+- **Participant numbers hold within one capture only.** On *PF*, participant 1 is the person dressed all in black in captures 1 and 2, but the person with the green print in capture 3.
+- Positions come from floor waypoints and are interpolated between them, so a run can be about a second off; occlusions and a person standing at the edge of the view are not modelled. Use the runs to find and check passes, not as frame-exact boxes.
+- **Checked on 25 December 2026** on *PF*: a rebuild with `--citic-gt` gave 6 runs, all within about 1 s of the passes checked on the video for the SurvQA pilot, except the start of the person in black in capture 2 (3 s late). The rebuilt video is byte-identical to the one built without annotations.
+
+
 **Why a separate manifest (for Gheith Mahmoud).** `scan` names a source by its file stem, and the three CITIC captures reuse the same five names (`capture1/HallWide.mp4`, `capture2/HallWide.mp4`, …). Here sources are named `capture<N>-<Camera>`. The specs sit outside `configs/footage/camera_days/`, so `check` and the footage target are unaffected. `scan` now refuses such duplicates, and `scan --name-from path` gives exactly these IDs, so CITIC can join the main manifest if the team wants. Checked on 21 Dec 2026 on the real files: same 15 IDs, paths and SHA-256. Two fields differ and should be kept from this manifest if CITIC moves: `scan` records the container duration (+80 ms on the three *PC* files, because of their audio) instead of frame count ÷ 25, and it leaves `annotations` empty.
 
 ## SurvQA pilot questions
