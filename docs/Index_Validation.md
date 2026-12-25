@@ -31,7 +31,7 @@ Each P01 check fails independently and adds a reason. At most 50 reasons are kep
 | `summaries_complete` | The stored summaries differ from the windows P12's `plan_windows` plans for the revision (ten minutes, hour, day), by ID, level, child chunks or time span. |
 | `evidence_references_valid` | A chunk cannot form the P01 `IndexedChunk` (keyframes, caption, tracks, events, visual and caption vectors, summaries all consistent); a caption cites unknown frames; a summary cites unknown captions, events or summaries; a stored filter payload differs from the one recomputed from the sources. |
 
-A malformed stored record fails its check instead of crashing the validation.
+A malformed stored record fails its check instead of crashing the validation, for example a Qdrant point whose vector is missing, null or not a list.
 
 ## Stage behaviour
 
