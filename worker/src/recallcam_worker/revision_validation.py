@@ -145,7 +145,7 @@ class RevisionValidator:
         for check, step in steps:
             try:
                 step()
-            except (KeyError, TypeError, ValueError) as error:
+            except (AttributeError, KeyError, TypeError, ValueError) as error:
                 # A malformed stored record fails its check; details stay out of the result.
                 self.report.fail(check, f"stored records are malformed ({type(error).__name__}).")
         return self.report.result(
