@@ -24,6 +24,7 @@ from recallcam_backend.query.grounding.baseline_eval import (
     load_uca,
     run,
     sample_frames,
+    survqa_queries,
 )
 from recallcam_backend.query.ranking import grounding_window
 from recallcam_shared.contracts.query import GroundedMoment, GroundingMethod, RankedResults
@@ -327,3 +328,56 @@ def test_real_siglip_grounds_colours_in_english_and_french(tmp_path):
     for red, blue in (("a red screen", "a blue screen"), ("un écran rouge", "un écran bleu")):
         assert grounder.predict(red, request)[0][1] <= 4.5
         assert grounder.predict(blue, request)[0][0] >= 3.5
+
+
+def survqa_item(item_id, kind="Q4", answerable=True, days=("citic-dev-pc",), evidence=None):
+    return {
+        "id": item_id,
+        "camera_days": list(days),
+        "question": f" {item_id}? ",
+        "type": kind,
+        "answerable": answerable,
+        "period": {"start": "2021-10-06T22:00:00+02:00", "end": "2021-10-06T22:08:54+02:00"},
+        "evidence": (
+            evidence
+            if evidence is not None
+            else [
+                {"start": "2021-10-06T22:05:42+02:00", "end": "2021-10-06T22:05:59+02:00"},
+                {"start": "2021-10-06T22:02:25+02:00", "end": "2021-10-06T22:02:41+02:00"},
+            ]
+        ),
+    }
+
+
+def test_survqa_queries_keep_moment_questions_on_one_camera_day():
+    items = [
+        survqa_item("q4"),
+        survqa_item("q1", kind="Q1"),
+        survqa_item("count", kind="Q2"),
+        survqa_item("summary", kind="Q3"),
+        survqa_item("none", answerable=False, evidence=[]),
+        survqa_item("two-days", days=("citic-dev-pc", "citic-dev-pf")),
+    ]
+    queries = survqa_queries(items)
+    assert [q.query_id for q in queries] == ["q4", "q1"]
+    assert queries[0] == Query("q4", "citic-dev-pc", "q4?", 534.0, ((145.0, 161.0), (342.0, 359.0)))
+
+
+@needs_ffmpeg
+def test_evaluation_reads_the_top_moment_against_its_best_span(tmp_path):
+    video = coloured_video(tmp_path / "clip.mp4")
+    queries = [Query("clip#0", "clip", "a blue screen", 8.0, ((0.0, 1.0), (4.0, 8.0)))]
+
+    def grounder(path):
+        return BaselineGrounder(
+            TextEncoder(),
+            LocalVideoSamples(path, ColourEncoder()),
+            BaselineParams(smoothing_seconds=1, relative_threshold=0.5),
+        )
+
+    report = run(queries, lambda name: video, grounder, max_window=300)
+    assert report["outcomes"] == {"hit": 1}
+    assert report["queries"][0]["truth"] == (4.0, 8.0)
+    assert report["queries"][0]["spans"] == 2
+    padded = run(queries, lambda name: video, grounder, max_window=8, padding=0.0)
+    assert padded["skipped"]["window_too_long"] == 0  # window 0-8 s covers both spans
