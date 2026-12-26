@@ -39,6 +39,26 @@ PRESENTATION_TIMES = ("-fflags", "+igndts")
 MAX_DIAGNOSTIC_BYTES = 4 * 1024**2
 
 
+def frame_window(cv_fps: float, keyframe_interval: float) -> float:
+    """Length of the window in which a target takes its frame, for both extractions.
+
+    A target's frame is the first decoded frame in [target, target + window). The window is
+    one CV slot, so a candidate frame and the CV frame at the same instant are the same
+    picture with the same ID. It is capped at the keyframe interval so that candidate
+    windows never overlap. A late first frame (an AVI without presentation times starts at
+    0.067 s) or a small hole then still gives a frame, with its real decoded time.
+    """
+    if cv_fps <= 0 or keyframe_interval <= 0:
+        raise PreparationError("The CV rate and the keyframe interval must be positive.")
+    return min(1 / cv_fps, keyframe_interval)
+
+
+def _seek(seek: float) -> list[str]:
+    # No `-ss` at the start: on an AVI without presentation times, seeking to 0 dropped
+    # every picture before the second keyframe (MEVID G419 restarted at 2.067 s).
+    return ["-ss", f"{seek:.6f}"] if seek > 0 else []
+
+
 class PreparationError(ValueError):
     """Safe message: the original or the settings cannot produce a valid timeline."""
 
@@ -230,16 +250,32 @@ def extract_frames(
     *,
     timeout_seconds: float,
     image_format: str = "jpg",
+    window_seconds: float | None = None,
+    max_gap_seconds: float = CV_MAX_GAP_SECONDS,
 ) -> list[DecodedFrame]:
-    """Decode the first frame at or after each target in one bounded FFmpeg pass."""
+    """Decode the first frame in each target's window in one bounded FFmpeg pass.
+
+    `window_seconds` is `frame_window(cv_fps, interval)` in a job (one source frame period
+    when omitted). A target without a frame in its window is skipped, as the CV stream
+    skips an empty slot; missing targets covering more than `max_gap_seconds`, or no frame
+    at all, fail as a damaged or irregular original.
+    """
     if not frames:
         return []
     period = 1 / frame_rate
+    window = period if window_seconds is None else window_seconds
+    if window <= 0 or any(
+        b.target - a.target < window - EPSILON
+        for a, b in zip(frames, frames[1:], strict=False)  # consecutive pairs
+    ):
+        raise PreparationError("Candidate frame windows must be positive and not overlap.")
     # Accurate input seeking: filter time 0 is the seek position, so t = seek + pts_time.
     seek = max(0.0, frames[0].target - 1.0)
-    span = frames[-1].target - seek + 2 * period
+    span = frames[-1].target - seek + window + period
+    # The first decoded frame of each window: later frames of the same window are skipped.
     windows = "+".join(
-        f"between(t,{f.target - seek - 1e-4:.6f},{f.target - seek + period - 2e-4:.6f})"
+        f"between(t,{f.target - seek - 1e-4:.6f},{f.target - seek + window - 2e-4:.6f})"
+        f"*(isnan(prev_selected_t)+lt(prev_selected_t,{f.target - seek - 1e-4:.6f}))"
         for f in frames
     )
     destination.mkdir(parents=True, exist_ok=True)
@@ -258,8 +294,7 @@ def extract_frames(
         "-format_whitelist",
         MEDIA_DEMUXERS,
         *PRESENTATION_TIMES,
-        "-ss",
-        f"{seek:.6f}",
+        *_seek(seek),
         # Input duration: the demuxer stops after the span. As an output option it never
         # triggered (the select filter emits nothing later), so FFmpeg decoded to the end.
         "-t",
@@ -300,19 +335,40 @@ def extract_frames(
         for match in _SHOWINFO.finditer(result.stderr[-MAX_DIAGNOSTIC_BYTES:])
     ]
     files = sorted(destination.glob(f"frame_*.{image_format}"))
-    if len(times) != len(frames) or len(files) != len(frames):
+    if len(times) != len(files):
         raise PreparationError(
-            f"Decoded {min(len(times), len(files))} of {len(frames)} candidate frames; "
+            f"FFmpeg wrote {len(files)} images for {len(times)} decoded candidate frames."
+        )
+    found: dict[int, DecodedFrame] = {}
+    for t, path in zip(times, files, strict=True):
+        # Windows do not overlap, so a decoded time belongs to at most one target.
+        index = next(
+            (i for i, f in enumerate(frames) if f.target - 1e-3 <= t < f.target + window), None
+        )
+        if index is None or index in found:
+            raise PreparationError(f"Frame decoded at {t:.3f}s; frame timing is irregular.")
+        found[index] = DecodedFrame(frames[index], round(t, 6), path)
+
+    def fail(reason: str) -> PreparationError:
+        return PreparationError(
+            f"Decoded {len(found)} of {len(frames)} candidate frames; {reason}"
             "the original is damaged or its frame timing is irregular."
         )
-    decoded = []
-    for planned, t, path in zip(frames, times, files, strict=True):
-        if not planned.target - 1e-3 <= t < planned.target + period:
-            raise PreparationError(
-                f"Frame for {planned.target:.3f}s decoded at {t:.3f}s; frame timing is irregular."
+
+    if not found:
+        raise fail("")
+    run: list[PlannedFrame] = []
+    for index, planned in enumerate([*frames, None]):
+        if planned is not None and index not in found:
+            run.append(planned)
+            continue
+        if run and run[-1].target + window - run[0].target > max_gap_seconds + EPSILON:
+            raise fail(
+                f"no frame from {run[0].target:.3f}s to {run[-1].target + window:.3f}s "
+                f"(limit {max_gap_seconds:g}s); "
             )
-        decoded.append(DecodedFrame(planned, round(t, 6), path))
-    return decoded
+        run = []
+    return [found[i] for i in sorted(found)]
 
 
 def frame_storage(source: VideoSource, frame: PlannedFrame) -> StorageReference:
@@ -474,8 +530,7 @@ def iter_cv_frames(
         "-format_whitelist",
         MEDIA_DEMUXERS,
         *PRESENTATION_TIMES,
-        "-ss",
-        f"{seek:.6f}",
+        *_seek(seek),
         # Input duration, as in `extract_frames`: stop reading after the batch instead of
         # decoding the rest of the original for every batch.
         "-t",
