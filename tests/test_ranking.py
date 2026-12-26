@@ -101,6 +101,23 @@ def test_counting_uses_sql_only(search):
     assert not results.low_confidence
 
 
+def test_counting_without_event_type_also_searches_the_clips(search):
+    # "How many people crossed the hall towards the counter?": a path, not a P09 event.
+    counting = plan(
+        question="How many people walked towards the counter?",
+        question_type="Q2",
+        aggregation="count",
+        event_types=[],
+        actions=["walks towards the counter"],
+        search_text=None,
+    )
+    assert set(route(counting)) == set(route(plan()))  # every chunk retriever
+    results = Ranker(search).rank(QUERY, counting, SCOPE, CATALOGUE).results
+    assert results.count is not None  # still returned; R11 decides whether it answers
+    found = {h.retriever for c in results.candidates for h in c.found_by}
+    assert found - {Retriever.SQL_EVENTS}, found
+
+
 def test_counting_without_event_store_is_unavailable(search):
     search.events = None
     counting = plan(question_type="Q2", aggregation="count")
