@@ -16,6 +16,7 @@ import { PageHeading, LoadError, LoadingRows } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ProcessingHistory } from "@/components/processing-history";
+import { ResourceHistory } from "@/components/resource-history";
 import { bytes, useSystemHealth, waiting } from "@/lib/system-health";
 
 type ServiceRow = {
@@ -196,6 +197,7 @@ export default function SystemHealthPage() {
             exclude native model servers and do not measure your physical Mac or Windows host.
             Missing counters stay unavailable.
           </p>
+          <ResourceHistory data={data} />
           <div className="mt-7 grid items-start gap-6 xl:grid-cols-[1.1fr_1fr]">
             <section className="panel min-w-0">
               <div className="panel-header">

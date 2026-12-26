@@ -8,6 +8,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from recallcam_shared.contracts.jobs import StageName
+from recallcam_shared.inference.measurements import collect_model_calls
 from recallcam_shared.media_queue import redis_connection
 from recallcam_shared.monitoring import INDEXING_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
@@ -83,16 +84,17 @@ def consume_once(
         except RedisError:
             logging.warning("Indexing queue cleanup deferred.")
         report(client, "running")
-        run_pipeline(
-            claim.context,
-            MeasuredCheckpoints(
-                DurableCheckpoints(
-                    factory, claim, publisher_factory(claim) if publisher_factory else publish
+        with collect_model_calls(metrics.model_called):
+            run_pipeline(
+                claim.context,
+                MeasuredCheckpoints(
+                    DurableCheckpoints(
+                        factory, claim, publisher_factory(claim) if publisher_factory else publish
+                    ),
+                    metrics,
                 ),
-                metrics,
-            ),
-            stages,
-        )
+                stages,
+            )
         state = "idle"
     except LostClaim:
         state = "lost_claim"

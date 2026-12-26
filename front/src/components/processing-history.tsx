@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type JobProcessingTotals, useProcessingHistory } from "@/lib/processing-metrics";
 import { bytes } from "@/lib/system-health";
+import { ModelCallMetrics } from "@/components/model-call-metrics";
 
 const stageLabels: Record<string, string> = {
   prepare: "Video preparation",
@@ -106,6 +107,11 @@ function ProcessingTotals({ totals }: { totals: JobProcessingTotals }) {
           </table>
         </div>
       )}
+      <p className="mt-3 text-xs text-muted-foreground">
+        Model-call coverage: {totals.model_call_measured_attempts ?? 0}/{totals.attempt_count}{" "}
+        attempts. Missing or incomplete reports leave partial totals.
+      </p>
+      <ModelCallMetrics calls={totals.model_calls} />
     </details>
   );
 }
@@ -144,6 +150,37 @@ export function ProcessingHistory() {
         />
       ) : (
         <>
+          {data.activity && (
+            <div className="border-b px-6 py-5">
+              <h3 className="text-sm font-semibold">Last 24 hours</h3>
+              <dl className="mt-3 grid gap-4 text-xs sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  ["Attempts started", data.activity.attempts_started.toLocaleString()],
+                  [
+                    "Retry share of starts",
+                    data.activity.attempts_started
+                      ? `${((100 * data.activity.retry_attempts_started) / data.activity.attempts_started).toFixed(1)}% · ${data.activity.retry_attempts_started} retries`
+                      : "No attempts started",
+                  ],
+                  [
+                    "Successful revisions / hour",
+                    `${(data.activity.jobs_succeeded / 24).toFixed(2)} · ${data.activity.jobs_succeeded} completed`,
+                  ],
+                  ["Revisions currently failed", data.activity.jobs_failed.toLocaleString()],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="mt-1 font-semibold tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-3 text-xs leading-6 text-muted-foreground">
+                All retained recordings, across every history page. Starts use admission time;
+                revision outcomes use finish time. A retried revision no longer counts as failed.
+                Through {formatDate(data.activity.until)}.
+              </p>
+            </div>
+          )}
           {data.items.map((item) => (
             <article key={item.attempt_id} className="border-b px-6 py-5 last:border-0">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -205,6 +242,7 @@ export function ProcessingHistory() {
                 {item.finished_at && ` Attempt finished ${formatDate(item.finished_at)}.`}
               </p>
               {item.job_totals && <ProcessingTotals totals={item.job_totals} />}
+              <ModelCallMetrics calls={item.model_calls} />
               {item.stages.length > 0 && (
                 <details className="mt-3">
                   <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">

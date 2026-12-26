@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from recallcam_shared.inference.measurements import measure_call
 from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
 
@@ -190,20 +191,30 @@ class HttpVLMClient:
                 raise VLMError(VLMErrorCode.TIMEOUT, "The VLM time budget expired.")
             delay = min(0.5 * 2**attempt, 8)
             try:
-                response = self._http.post(
-                    self._url,
-                    json=payload,
-                    timeout=httpx.Timeout(remaining, connect=min(5, remaining)),
-                )
+                with measure_call("vlm") as measurement:
+                    response = self._http.post(
+                        self._url,
+                        json=payload,
+                        timeout=httpx.Timeout(remaining, connect=min(5, remaining)),
+                    )
+                    try:
+                        if len(response.content) <= 1_048_576:
+                            measurement.usage(
+                                response.json(), native=self.style == "lmstudio-native"
+                            )
+                    except ValueError:
+                        pass
+                    if self._clock() >= deadline:
+                        raise VLMError(VLMErrorCode.TIMEOUT, "The VLM time budget expired.")
+                    if response.status_code == 200:
+                        reply = self._reply(response, self._clock() - start)
+                        measurement.succeeded = True
+                        return reply
             except httpx.TimeoutException:
                 error = VLMError(VLMErrorCode.TIMEOUT, "The VLM did not answer in time.")
             except httpx.TransportError:
                 error = VLMError(VLMErrorCode.UNAVAILABLE, "Cannot reach the VLM service.")
             else:
-                if self._clock() >= deadline:
-                    raise VLMError(VLMErrorCode.TIMEOUT, "The VLM time budget expired.")
-                if response.status_code == 200:
-                    return self._reply(response, self._clock() - start)
                 code = response.status_code
                 if code in (401, 403):
                     raise VLMError(VLMErrorCode.AUTHENTICATION, "The VLM refused VLM_API_KEY.")

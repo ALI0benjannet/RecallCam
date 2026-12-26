@@ -18,7 +18,14 @@ from recallcam_shared.model_observations import ModelName, read_observation
 from recallcam_shared.model_probes import check_model
 from recallcam_shared.monitoring import WORKER_HEARTBEAT_KEY
 from recallcam_shared.processing_metrics import ProcessingHistory
-from recallcam_shared.system_health import HEALTH_KEY, HealthSnapshot
+from recallcam_shared.system_health import (
+    HEALTH_KEY,
+    RESOURCE_HISTORY_KEY,
+    RESOURCE_HISTORY_LIMIT,
+    RESOURCE_HISTORY_SECONDS,
+    HealthSnapshot,
+    ResourceSample,
+)
 
 router = APIRouter(prefix="/services", tags=["health"])
 
@@ -70,6 +77,33 @@ def read_snapshot(settings, now: datetime) -> dict:
     return {"state": state, "age_seconds": age, "snapshot": snapshot}
 
 
+def read_resource_history(settings, now: datetime) -> dict:
+    samples = {}
+    try:
+        with Redis.from_url(
+            settings.redis_url.get_secret_value(),
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
+            retry=Retry(NoBackoff(), 0),
+        ) as client:
+            values = client.lrange(RESOURCE_HISTORY_KEY, 0, RESOURCE_HISTORY_LIMIT - 1)
+        for value in values:
+            try:
+                if len(value) > 2048:
+                    continue
+                sample = ResourceSample.model_validate_json(value)
+                if sample.collected_at.tzinfo is None:
+                    continue
+                age = (now - sample.collected_at).total_seconds()
+                if 0 <= age <= RESOURCE_HISTORY_SECONDS:
+                    samples[sample.collected_at] = sample
+            except (ValueError, TypeError):
+                continue
+    except (RedisError, ValueError, TypeError):
+        return {"state": "unavailable", "samples": []}
+    return {"state": "available", "samples": [samples[key] for key in sorted(samples)]}
+
+
 @router.get("/metrics")
 @require_permission(Permission.MODELS_MANAGE)
 def system_metrics(request: Request, response: Response, session: DatabaseSession) -> dict:
@@ -112,6 +146,7 @@ def system_metrics(request: Request, response: Response, session: DatabaseSessio
     return {
         "served_at": now,
         "telemetry": read_snapshot(settings, now),
+        "resource_history": read_resource_history(settings, now),
         "models": {name: read_observation(settings, name) for name in ("vlm", "llm")},
         "consumer": read_consumer(settings),
         "jobs": counts,

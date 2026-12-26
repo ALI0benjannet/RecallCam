@@ -6,6 +6,25 @@ import { useAuth } from "@/components/auth-provider";
 import { notifyError } from "@/components/feedback";
 import { errorMessage, request } from "@/lib/api-client";
 
+export type ModelCallTotals = {
+  role: "vlm" | "llm";
+  requests: number;
+  failures: number;
+  elapsed_seconds: number;
+  max_latency_seconds: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  input_usage_requests: number;
+  output_usage_requests: number;
+};
+export type ProcessingActivity = {
+  since: string;
+  until: string;
+  attempts_started: number;
+  retry_attempts_started: number;
+  jobs_succeeded: number;
+  jobs_failed: number;
+};
 export type StageMeasurement = {
   name: string;
   status: "running" | "succeeded" | "failed" | "skipped_completed";
@@ -46,6 +65,7 @@ export type AttemptMeasurement = {
     { model_id: string; model_version: string; prompt_version: string | null }
   >;
   stages: StageMeasurement[];
+  model_calls?: ModelCallTotals[] | null;
 };
 export type JobProcessingTotals = {
   index_revision_id: string;
@@ -60,6 +80,8 @@ export type JobProcessingTotals = {
   queue_wait_measured_attempts: number;
   pending_queue_wait_seconds: number | null;
   turnaround_seconds: number | null;
+  model_calls?: ModelCallTotals[] | null;
+  model_call_measured_attempts: number;
   stages: {
     name: string;
     measured_attempts: number;
@@ -73,6 +95,7 @@ type ProcessingHistory = {
   page_size: number;
   total: number;
   served_at: string;
+  activity?: ProcessingActivity | null;
 };
 
 export function useProcessingHistory() {

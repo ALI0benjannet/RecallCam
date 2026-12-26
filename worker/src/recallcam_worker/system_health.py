@@ -22,8 +22,12 @@ from recallcam_shared.settings import Settings
 from recallcam_shared.system_health import (
     HEALTH_KEY,
     HEALTH_TTL,
+    RESOURCE_HISTORY_KEY,
+    RESOURCE_HISTORY_LIMIT,
+    RESOURCE_HISTORY_SECONDS,
     HealthSnapshot,
     Resources,
+    ResourceSample,
     ServiceCheck,
 )
 from recallcam_worker.metrics import worker_rss_bytes
@@ -166,6 +170,7 @@ def run_system_health(settings: Settings, stopped) -> None:
                         collected_at=timestamp, resources=resources, services=services
                     )
                     client.set(HEALTH_KEY, snapshot.model_dump_json(), ex=HEALTH_TTL)
+                    save_resource_sample(client, snapshot)
                 except Exception:
                     logging.warning("System telemetry unavailable; processing policy unchanged.")
                 stopped.wait(
@@ -176,3 +181,13 @@ def run_system_health(settings: Settings, stopped) -> None:
                 )
     finally:
         engine.dispose()
+
+
+def save_resource_sample(client, snapshot: HealthSnapshot) -> None:
+    sample = ResourceSample(collected_at=snapshot.collected_at, resources=snapshot.resources)
+    # Only worker-owned telemetry. Bounded memory/expiry; never an inference request.
+    with client.pipeline(transaction=True) as batch:
+        batch.lpush(RESOURCE_HISTORY_KEY, sample.model_dump_json())
+        batch.ltrim(RESOURCE_HISTORY_KEY, 0, RESOURCE_HISTORY_LIMIT - 1)
+        batch.expire(RESOURCE_HISTORY_KEY, RESOURCE_HISTORY_SECONDS)
+        batch.execute()
