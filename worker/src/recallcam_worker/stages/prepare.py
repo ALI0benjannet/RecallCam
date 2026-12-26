@@ -34,6 +34,7 @@ from recallcam_worker.preparation import (
     describe_source,
     extract_frames,
     frame_reference,
+    frame_window,
     plan_preparation,
 )
 
@@ -115,9 +116,14 @@ class PrepareStage:
                 keyframe_interval=config.candidate_keyframe_interval_seconds,
                 frames_per_batch=self.frames_per_batch,
             )
+            # One CV slot: a candidate frame and the CV frame at the same instant are the
+            # same picture, with one ID and one rule for late starts and small holes.
+            window = frame_window(config.cv_fps, config.candidate_keyframe_interval_seconds)
             done = writer.checkpoint.batch_index + 1 if writer.checkpoint else 0
             for batch in plan.batches[done:]:
-                manifest = self._prepare_batch(context, plan, batch, original, Path(scratch))
+                manifest = self._prepare_batch(
+                    context, plan, batch, original, Path(scratch), window
+                )
                 writer.save(
                     batch.index,
                     manifest,
@@ -133,6 +139,7 @@ class PrepareStage:
         batch: PlannedBatch,
         original: Path,
         scratch: Path,
+        window: float,
     ) -> StorageReference:
         source = plan.source
         folder = scratch / f"batch-{batch.index:06d}"
@@ -143,6 +150,7 @@ class PrepareStage:
             folder,
             self.settings,
             timeout_seconds=self.batch_timeout_seconds,
+            window_seconds=window,
         )
         references = []
         # Frames first: a checkpoint never points at a manifest with missing images.
