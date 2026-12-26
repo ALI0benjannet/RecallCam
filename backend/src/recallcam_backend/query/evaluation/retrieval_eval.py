@@ -2,7 +2,9 @@
 
 A case pairs a plan with its relevant evidence: chunk IDs and/or absolute time
 windows (from SurvQA labels, R15). A candidate is relevant when it shares a chunk
-with the labels or overlaps a labelled window. Recall@k is the share of
+with the labels or overlaps a labelled window; a window labelled on a camera
+(`camera_windows`) also needs the candidate's camera, so a clip of another camera
+at the same time does not count. Recall@k is the share of
 answerable cases with at least one relevant candidate in the top k
 (specification target: Recall@5 >= 70 %). Unanswerable cases are excluded from
 Recall@k and reported separately: the share that returned no candidate or a
@@ -28,13 +30,14 @@ K_VALUES = (1, 5, 10)
 @dataclass(frozen=True)
 class RetrievalCase:
     case_id: str
-    plan: QueryPlan
+    plan: QueryPlan | None  # None: the planner refused; the case still counts as a miss
     relevant_chunks: frozenset[str] = frozenset()
     relevant_windows: tuple[tuple[datetime, datetime], ...] = ()
+    camera_windows: tuple[tuple[UUID, datetime, datetime], ...] = ()  # (camera, start, end)
 
     @property
     def answerable(self) -> bool:
-        return bool(self.relevant_chunks or self.relevant_windows)
+        return bool(self.relevant_chunks or self.relevant_windows or self.camera_windows)
 
 
 @dataclass
@@ -54,9 +57,16 @@ class RetrievalReport:
 def is_relevant(candidate: RankedCandidate, case: RetrievalCase) -> bool:
     if case.relevant_chunks & set(candidate.clip.chunk_ids):
         return True
-    return any(
+    if any(
         candidate.t_start_abs < end and candidate.t_end_abs > start
         for start, end in case.relevant_windows
+    ):
+        return True
+    return any(
+        candidate.clip.camera_id == camera
+        and candidate.t_start_abs < end
+        and candidate.t_end_abs > start
+        for camera, start, end in case.camera_windows
     )
 
 
@@ -79,10 +89,10 @@ def evaluate_retrieval(
         outcomes.append(
             CaseOutcome(case.case_id, first, len(results.candidates), results.low_confidence)
         )
-    return RetrievalReport(_metrics(cases, outcomes), outcomes)
+    return RetrievalReport(summarize(cases, outcomes), outcomes)
 
 
-def _metrics(cases: list[RetrievalCase], outcomes: list[CaseOutcome]) -> dict[str, float]:
+def summarize(cases: list[RetrievalCase], outcomes: list[CaseOutcome]) -> dict[str, float]:
     answerable = [o for c, o in zip(cases, outcomes, strict=True) if c.answerable]
     unanswerable = [o for c, o in zip(cases, outcomes, strict=True) if not c.answerable]
     metrics: dict[str, float] = {

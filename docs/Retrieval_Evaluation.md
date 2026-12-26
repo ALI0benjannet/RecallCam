@@ -20,6 +20,8 @@ A retrieval candidate is relevant when it shares a chunk with the labels or over
 docker compose exec backend python -m recallcam_backend.query.evaluation sensitive
 docker compose exec backend python -m recallcam_backend.query.evaluation planner   # needs LLM_MODEL_ID
 docker compose exec backend python -m recallcam_backend.query.evaluation followups # follow-up questions
+docker compose exec backend python -m recallcam_backend.query.evaluation.survqa_retrieval \
+    --user you@example.com --camera citic-pc=citic-pc   # Recall@k on SurvQA, real index
 ```
 
 Both accept `--cases FILE`. Retrieval and ablations run from code (`evaluate_retrieval`, `run_ablations`) once real indexes exist.
@@ -86,6 +88,28 @@ First measurement of follow-ups ("And in the afternoon?", "Et sur le parking ?",
 - **First run, before fixes: 8/10 exact plans, 88.3 % of fields** (below the 90 % target). f-en-03 ("And the person with the blue suitcase?") kept the new subject but lost `ENTRY`, because a follow-up naming a subject inherited nothing; f-ar-03 failed because its previous question used Tunisian "البارح" (yesterday), which was not resolved, so the previous question was refused with `UNRESOLVED_TIME`.
 - Fixes (R02 `0.3.2`): a follow-up keeps each part it does not change (the action when only the subject changes, the subject when only the action changes); "البارح" means yesterday.
 - **Second run, after fixes: 10/10 exact plans, 100 % of fields.** This is tuned on the same 10 cases: report 88.3 % as the first figure. Follow-ups written by other members are needed for a blind figure.
+
+## First Recall@5 on real footage (26 December 2026)
+
+`survqa_retrieval` runs SurvQA questions through R02-R05 on the application's own index and scores the R05 ranking against the questions' evidence intervals. Each question is planned like in the chat (its camera-day cameras and period, `asked_at` as the clock). A candidate is relevant when it is **on the labelled camera** and overlaps a labelled interval (`RetrievalCase.camera_windows`; before, a clip of another camera at the same time counted). A question the planner refuses counts as a miss. Q3 summaries are left out: the chat answers them from the stored summaries of the period (`Toolkit.overview`), and the ranking has no search text for them. The per-question report goes to `configs/evaluation/local/` (git-ignored).
+
+Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 54 s) imported on an app camera `citic-pc` (Europe/Madrid), recording start 6 October 2021 22:00:00 as in the SurvQA manifest, no line or zone; fully processed and published. Questions: the 20 SurvQA development questions on `citic-pc` alone, 10 by Boutheina and 10 by Gheith Mahmoud, each checked on the video by its author but **not yet reviewed by a second person**: development figures, never validation or test results. Planner: gemini-3.5-flash-lite.
+
+| Run | Cases scored | Answerable | Recall@1 | Recall@5 | Recall@10 | MRR | Unanswerable flagged |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (all 20, Q3 included) | 20 | 17 | 35.3 % | **70.6 %** | 70.6 % | 48.5 % | 0/3 |
+| 2 (after the R02 fixes below, Q3 left out) | 18 | 15 | 33.3 % | **73.3 %** | 80.0 % | 48.2 % | 0/3 |
+
+Reading the misses:
+
+- **Seconds in clock times were ignored (R02, fixed).** boutheina-009 ("…avant 22:00:40 ?") became "before 22:00", an empty period before the recording, and was refused. A clock time alone ("22:05:15", copied without "at") was refused too (gheith-mahmoud-041); it now means around that time, and gheith-mahmoud-041 ranked its evidence second in run 2. A bare number is still not a time.
+- **Q3 summaries** (boutheina-005, gheith-mahmoud-044) returned no candidate in run 1, as designed: they are left out from run 2.
+- **A "no" answer outside the asked period.** boutheina-009 asks whether something happened before 22:00:40; the label says no and cites the passage that starts at 22:00:45. The ranking only searches the asked period, so it cannot reach that evidence; such Q6 cases measure the answer (R17) more than retrieval.
+- **Counting on a camera without lines.** gheith-mahmoud-036 ("How many times did the person dressed all in black go through the door…?") ranked its evidence first in run 1 and returned nothing in run 2: the planner chose an event type the second time, so the count went to SQL events only (R05), and a camera without lines has no ENTRY or EXIT events. To look at with R05 routing (a count whose event types the scope's cameras cannot produce) and the camera setup.
+- **Run-to-run variation.** The planner's search text changes between runs, so ranks moved by one to three places (boutheina-001 4 → 5, gheith-mahmoud-040 2 → 6, gheith-mahmoud-042 3 → 5). Twenty questions are too few to separate a 3-point change from noise.
+- **Unanswerable questions are never flagged** (0/3): `low_confidence` still uses the uncalibrated placeholder threshold (R11).
+
+Next: the same command after the SurvQA blind review, on more camera-days, and per question type.
 
 ## Status
 
