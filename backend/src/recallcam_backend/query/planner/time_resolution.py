@@ -95,8 +95,8 @@ MONTH_ONLY = re.compile(
 NUMERIC_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?\b")
 NAMED_DATE = re.compile(rf"\b(\d{{1,2}})\s+({MONTH})(?:\s+(\d{{4}}))?|\b({MONTH})\s+(\d{{1,2}})\b")
 
-CLOCK = r"(\d{1,2})(?:\s*(?:h|:|ه)\s*(\d{2})?)?\s*(am|pm)?"
-MARKED_CLOCK = r"(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})?\s*(am|pm)?|\s*(am|pm))"
+CLOCK = r"(\d{1,2})(?:\s*(?:h|:|ه)\s*(\d{2})?(?::(\d{2}))?)?\s*(am|pm)?"
+MARKED_CLOCK = r"(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})?(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))"
 LEAD = r"(?:la\s+|الساعة\s*|at\s+)?"
 BETWEEN = re.compile(
     r"(?:\bentre\b|\bbetween\b|\bfrom\b|\bde\b|بين|من)\s+(.+?)\s+"
@@ -140,26 +140,27 @@ def normalize(text: str) -> str:
     return re.sub(r"[’'`]", " ", "".join(_unaccent(c) for c in lowered))
 
 
-def _clock(hour: str, minute: str | None, meridiem: str | None) -> time | None:
-    h, m = int(hour), int(minute or 0)
+def _clock(hour: str, minute: str | None, second: str | None, meridiem: str | None) -> time | None:
+    h, m, sec = int(hour), int(minute or 0), int(second or 0)
     if meridiem == "pm" and h < 12:
         h += 12
     elif meridiem == "am" and h == 12:
         h = 0
-    if h > 24 or m > 59 or (h == 24 and m):
+    if h > 24 or m > 59 or sec > 59 or (h == 24 and (m or sec)):
         return None
-    return time(0, m) if h == 24 else time(h, m)
+    return time(0, m, sec) if h == 24 else time(h, m, sec)
 
 
 def _first_clock(groups: tuple, sizes: tuple[int, ...]) -> time | None:
-    """Read the first filled clock among alternatives of 4 (MARKED_CLOCK) or 3 (CLOCK) groups."""
+    """Read the first filled clock among alternatives of 5 (MARKED_CLOCK) or 4 (CLOCK) groups:
+    hour, minute, second and one or two am/pm markers."""
     index = 0
     for size in sizes:
         chunk = groups[index : index + size]
         index += size
         if chunk[0] is not None:
-            meridiem = chunk[2] if size == 3 else (chunk[2] or chunk[3])
-            return _clock(chunk[0], chunk[1], meridiem)
+            meridiem = chunk[3] if size == 4 else (chunk[3] or chunk[4])
+            return _clock(chunk[0], chunk[1], chunk[2], meridiem)
     return None
 
 
@@ -238,7 +239,7 @@ def _part(text: str) -> tuple[int, int] | None:
 def _point(segment: str, day: date, zone: ZoneInfo, *, end: bool) -> datetime | None:
     """One side of a "between" range: its clock, else its day part, else its day."""
     if match := ANY_CLOCK.search(segment):
-        value = _first_clock(match.groups(), (4, 3, 3))
+        value = _first_clock(match.groups(), (5, 4, 4))
         return None if value is None else _at(day, value, zone)
     part = _part(segment)
     if part:
@@ -332,13 +333,22 @@ def _resolve(text, now, today, reference, zone) -> tuple[datetime, datetime] | N
     if match := AROUND.search(text):
         if bounded:  # "بعد الساعة 18" is a bound, not "around 18:00"
             return start, end
-        moment = _first_clock(match.groups(), (4, 3))
+        moment = _first_clock(match.groups(), (5, 4))
         if moment is None:
             return None
         centre = _at(day, moment, zone)
         span = timedelta(minutes=AROUND_MINUTES)
         return centre - span, centre + span
 
+    if not matched and (match := re.fullmatch(rf"\s*{MARKED_CLOCK}\s*", text)):
+        # A clock time alone ("22:05:15", copied without its "at"): around that time. A bare
+        # number ("5") is not a time.
+        moment = _first_clock(match.groups(), (5,))
+        if moment is None:
+            return None
+        centre = _at(day, moment, zone)
+        span = timedelta(minutes=AROUND_MINUTES)
+        return centre - span, centre + span
     if not matched:
         return None
     return start, end

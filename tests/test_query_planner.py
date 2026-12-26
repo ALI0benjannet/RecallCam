@@ -1,7 +1,7 @@
 """R02 planner checks with a scripted fake LLM; no model or index is called."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -705,3 +705,37 @@ def test_follow_up_keeps_the_bag_named_before():
     previous = first_plan()  # red backpack
     plan = QueryPlanner(ScriptedLLM(follow_up())).plan("Et l'après-midi ?", with_previous(previous))
     assert plan.subjects == previous.subjects
+
+
+# --- seconds and lone clock times (R16 SurvQA retrieval, 26 December 2026) --------
+
+MADRID = "Europe/Madrid"
+CITIC = TimeContext(now=datetime(2021, 10, 6, 22, 8, 54, tzinfo=ZoneInfo(MADRID)), timezone=MADRID)
+
+
+def madrid(hour: int, minute: int, second: int = 0) -> datetime:
+    return datetime(2021, 10, 6, hour, minute, second, tzinfo=ZoneInfo(MADRID))
+
+
+@pytest.mark.parametrize(
+    ("expression", "start", "end"),
+    [
+        ("avant 22:00:40", madrid(0, 0), madrid(22, 0, 40)),  # boutheina-009
+        ("before 22:00:40", madrid(0, 0), madrid(22, 0, 40)),
+        ("قبل الساعة 22:00:40", madrid(0, 0), madrid(22, 0, 40)),
+        ("after 22:05:30", madrid(22, 5, 30), madrid(0, 0) + timedelta(days=1)),
+        ("entre 22:00:20 et 22:00:50", madrid(22, 0, 20), madrid(22, 0, 50)),
+        ("at 22:05:15", madrid(21, 50, 15), madrid(22, 20, 15)),
+        ("22:05:15", madrid(21, 50, 15), madrid(22, 20, 15)),  # gheith-mahmoud-041
+        ("14h", madrid(13, 45), madrid(14, 15)),
+    ],
+)
+def test_resolves_seconds_and_lone_clock_times(expression, start, end):
+    result = resolve_time_expression(expression, CITIC)
+    assert result is not None
+    assert (result.t_start_abs, result.t_end_abs) == (start, end)
+
+
+@pytest.mark.parametrize("expression", ["22:05:75", "22:61:00", "5", "2021"])
+def test_invalid_seconds_and_bare_numbers_are_not_times(expression):
+    assert resolve_time_expression(expression, CITIC) is None
