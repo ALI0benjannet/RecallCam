@@ -19,6 +19,11 @@ Public datasets contain short clips. A **camera-day** concatenates clips of one 
 
 Keep the footage root and the output folder outside the repository, for example under the Compose `data` volume.
 
+For a bounded optional development sample, see the [MEVID download guide](../configs/footage/mevid-sample/README.md):
+50 full-scene clips, five cameras, 4.284 GB. The standalone script supports sequential or
+parallel downloads and camera folders. It does not build camera-days, alter this manifest,
+approve dataset terms or supply the UCA/UCF-Crime benchmark targets. No video is committed.
+
 ## Build a camera-day
 
 Run the commands in the backend container, which has FFmpeg (`docker compose exec backend …`). Paths are as seen inside the container.
