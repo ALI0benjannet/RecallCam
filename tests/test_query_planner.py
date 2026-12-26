@@ -16,7 +16,12 @@ from recallcam_backend.query.planner import (
     resolve_time_expression,
 )
 from recallcam_backend.query.planner.planner import detect_language
-from recallcam_shared.contracts.query import QueryErrorCode, QueryPlan, QueryRejection
+from recallcam_shared.contracts.query import (
+    QueryErrorCode,
+    QueryPlan,
+    QueryRejection,
+    QueryTimeRange,
+)
 
 TUNIS = "Africa/Tunis"
 NOW = datetime(2026, 12, 17, 14, 30, tzinfo=ZoneInfo(TUNIS))
@@ -622,3 +627,81 @@ def test_generic_bag_leaves_other_subjects_and_two_bags_alone():
     assert [
         s.model_dump(mode="json", by_alias=True, exclude_defaults=True) for s in plan.subjects
     ] == subjects
+
+
+# --- HallWide SurvQA pilot (Mohamed Elgheith, 25 December 2026) -----------------
+
+PERIOD = QueryTimeRange(t_start_abs=local(17, 0), t_end_abs=local(17, 0, 3), timezone=TUNIS)
+WITH_PERIOD = PlanningContext(
+    now=NOW,
+    default_timezone=TUNIS,
+    cameras={CAM: CameraInfo(name="Entrance", timezone=TUNIS)},
+    period=PERIOD,
+)
+PILOT_002 = (
+    "Combien de personnes ont traversé le hall vers le comptoir de la réception "
+    "pendant l'enregistrement ?"
+)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "pendant l'enregistrement",
+        "durant toute la vidéo",
+        "sur toute la période",
+        "during the recording",
+        "over the whole footage",
+        "طوال التسجيل",
+        "خلال الفيديو",
+    ],
+)
+def test_whole_recording_uses_the_chosen_period(expression):
+    llm = ScriptedLLM(draft(question_type="Q2", aggregation="count", time_expression=expression))
+    plan = QueryPlanner(llm).plan(PILOT_002, WITH_PERIOD)
+    assert isinstance(plan, QueryPlan) and plan.time_range == PERIOD
+
+
+def test_whole_recording_without_a_period_searches_everything_but_a_summary_asks():
+    llm = ScriptedLLM(draft(time_expression="pendant l'enregistrement"))
+    assert QueryPlanner(llm).plan(PILOT_002, CONTEXT).time_range is None
+    summary = ScriptedLLM(
+        draft(question_type="Q3", aggregation="summary", time_expression="during the recording")
+    )
+    refused = QueryPlanner(summary).plan("Summarize the recording", CONTEXT)
+    assert refused.code == QueryErrorCode.UNRESOLVED_TIME
+
+
+def test_a_real_time_still_wins_and_unknown_times_still_refuse():
+    llm = ScriptedLLM(draft(time_expression="ce matin pendant l'enregistrement"))
+    assert QueryPlanner(llm).plan(QUESTION, WITH_PERIOD).time_range.t_start_abs == local(17, 6)
+    other = ScriptedLLM(draft(time_expression="l'année dernière"))
+    assert QueryPlanner(other).plan(QUESTION, WITH_PERIOD).code == QueryErrorCode.UNRESOLVED_TIME
+
+
+PILOT_001 = (
+    "When did the person in the dark long-sleeved top carrying a handheld device reach the "
+    "reception counter?"
+)
+
+
+@pytest.mark.parametrize(
+    ("question", "kept"),
+    [
+        (PILOT_001, False),  # a phone is not a bag: no carried filter
+        ("La personne en sweat à capuche noir tenait-elle un téléphone ?", False),
+        (QUESTION, True),
+        ("chkoun dkhal b chanta ?", True),
+        ("شكون دخل بساك؟", True),
+        ("هل دخلت المرأة بحقيبتها؟", True),
+    ],
+)
+def test_carried_objects_need_a_bag_in_the_question(question, kept):
+    plan = QueryPlanner(ScriptedLLM(draft())).plan(question, CONTEXT)
+    assert bool(plan.subjects[0].carried) is kept
+
+
+def test_follow_up_keeps_the_bag_named_before():
+    previous = first_plan()  # red backpack
+    plan = QueryPlanner(ScriptedLLM(follow_up())).plan("Et l'après-midi ?", with_previous(previous))
+    assert plan.subjects == previous.subjects

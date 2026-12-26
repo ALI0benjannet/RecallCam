@@ -21,6 +21,7 @@ from recallcam_backend.query.planner.sensitive import REJECTION_MESSAGES, find_s
 from recallcam_backend.query.planner.time_resolution import (
     BEFORE_YESTERDAY,
     TODAY,
+    WHOLE_RECORDING,
     YESTERDAY,
     TimeContext,
     normalize,
@@ -40,7 +41,7 @@ from recallcam_shared.contracts.query import (
 )
 
 PROMPT_VERSION = "query_planner.v0.3"
-PRODUCER_VERSION = "r02-planner/0.3.2"
+PRODUCER_VERSION = "r02-planner/0.3.3"
 PROMPT_PATH = Path(__file__).resolve().parents[5] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 
 MESSAGES = {
@@ -122,6 +123,26 @@ SPECIFIC_BAG = re.compile(
     r"\bsacs? a (dos|main)\b|\b(valises?|cartables?|backpacks?|rucksacks?|handbags?|purses?"
     r"|suitcases?|luggage|school ?bags?|hand ?bags?|back ?packs?)\b"
 )
+
+
+# Every word for something a P08 carried object can be: backpack, handbag or suitcase.
+BAG_WORD = re.compile(
+    r"\b(?:sacs?|sacoches?|valises?|cartables?|bagages?|bags?|backpacks?|rucksacks?|handbags?"
+    r"|purses?|suitcases?|luggage|baggage|totes?|chanta|shanta|back ?packs?|hand ?bags?)\b"
+    r"|(?<![\u0621-\u064a])(?:[وفبلك]|ال|[وفبلك]ال|لل)?"  # attached prefixes: بساك، والشنطة
+    r"(?:ساك(?![\u0621-\u064a])|(?:شنط|حقيب|حقائب|فاليز|كرطاب)[\u0621-\u064a]*)"  # حقيبتها
+)
+
+
+def named_carried(question: str, subjects: list[SubjectFilter]) -> list[SubjectFilter]:
+    """Keep carried objects only when the question names a bag or a suitcase.
+
+    The model maps other things in a hand to the nearest carried class ("a handheld device"
+    became a handbag in the HallWide pilot), which then filters out the right person.
+    """
+    if BAG_WORD.search(normalize(question)):
+        return subjects
+    return [s.model_copy(update={"carried": []}) if s.carried else s for s in subjects]
 
 
 def any_bag(question: str, subjects: list[SubjectFilter]) -> list[SubjectFilter]:
@@ -220,6 +241,8 @@ class QueryPlanner:
         except json.JSONDecodeError as error:
             raise PlanError(QueryErrorCode.INVALID_PLAN, f"Output is not JSON: {error}") from error
         draft = PlanDraft.model_validate(data)
+        # Before inheritance: a follow-up keeps the bag its previous question named.
+        draft = draft.model_copy(update={"subjects": named_carried(question, draft.subjects)})
         previous = context.previous_plan if draft.follows_previous else None
         unknown = [c for c in draft.camera_ids if c not in context.cameras]
         if unknown:
@@ -256,7 +279,12 @@ class QueryPlanner:
                 draft.time_expression,
                 TimeContext(now=context.now, timezone=zone, reference_day=reference),
             )
-            if time_range is None:
+            if time_range is None and WHOLE_RECORDING.search(normalize(draft.time_expression)):
+                # "pendant l'enregistrement": the period chosen in the interface, else all of it.
+                time_range = context.period
+                if time_range is None and draft.question_type == QuestionType.RANGE_SUMMARY:
+                    raise PlanError(QueryErrorCode.UNRESOLVED_TIME)
+            elif time_range is None:
                 raise PlanError(QueryErrorCode.UNRESOLVED_TIME)
 
         return QueryPlan(
