@@ -72,10 +72,22 @@ is implemented on its feature branch and awaits the user's manual verification.
 | Registered media | Ready-original byte sizes and registered-artifact byte sizes from PostgreSQL. Excludes unregistered objects, bucket capacity, indexes and database files. |
 
 There is no Docker socket mount, host agent, new dependency or migration. Physical
-Mac/Windows CPU/RAM, GPU/VRAM, model-server RAM, object-store capacity, historical
-resource charts and retry/rate aggregates remain pending. [P17 processing history](Processing_Metrics.md#durable-attempt-history)
+Mac/Windows CPU/RAM, GPU/VRAM, model-server RAM and object-store capacity remain unavailable.
+[P17 resource history and recent activity](Processing_Metrics.md#resource-charts-and-recent-activity)
+adds bounded one-hour Redis charts with exact samples, plus canonical 24-hour
+retry/completion summaries. These charts measure the worker container; they do not
+establish model-server usage or source-video throughput. [P17 processing history](Processing_Metrics.md#durable-attempt-history)
 adds a separate PostgreSQL-backed attempt/stage section to this page. A green
 service connection does not establish published indexes or a functioning query pipeline.
+
+### Model-call details
+
+Processing history and whole-video totals include observed VLM/LLM HTTP attempts,
+failures, mean/maximum latency and optional provider-reported input/output token totals
+with explicit coverage. Historical reports remain unknown. Failed/crashed reports may
+be partial. See [measurement semantics](Processing_Metrics.md#indexing-model-call-measurements).
+The UI uses the existing polling, disclosure and notification patterns; no model
+request is made by refreshing the dashboard.
 
 ## Verification
 

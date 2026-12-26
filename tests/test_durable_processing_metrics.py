@@ -21,7 +21,8 @@ from recallcam_shared.database.models import (
     User,
     Video,
 )
-from recallcam_shared.processing_metrics import AttemptMeasurement
+from recallcam_shared.inference.measurements import measure_call
+from recallcam_shared.processing_metrics import AttemptMeasurement, ModelCallTotals
 from recallcam_shared.recording_deletion import mark_for_deletion
 from recallcam_shared.settings import Settings
 from recallcam_worker.checkpoints import DurableCheckpoints
@@ -55,6 +56,61 @@ def history(database, **kwargs):
         return read_processing_history(
             session, page=kwargs.get("page", 1), page_size=kwargs.get("page_size", 10)
         )
+
+
+def test_model_calls_survive_retry_totals_and_old_reports_remain_unknown(database):
+    queue = Queue()
+    first = make_claim(database, queue)
+    metrics, now, _ = observe_claim(database, first)
+    metrics.begin(StageName.CAPTIONS)
+    metrics.model_called(
+        ModelCallTotals(
+            role="vlm", requests=1, failures=1, elapsed_seconds=2, max_latency_seconds=2
+        )
+    )
+    now[0] = 6
+    metrics.persist(True)
+    metrics.persist(True)  # Repeated snapshots never double-count requests.
+    expire(database)
+    assert claim_next(database, queue, "recover", enabled=True) == "recovering"
+    reconcile_indexing(database, queue)
+    second = claim_next(database, queue, "new", enabled=True)
+    current, clock, _ = observe_claim(database, second)
+    current.begin(StageName.CAPTIONS)
+    current.model_called(
+        ModelCallTotals(
+            role="vlm",
+            requests=1,
+            elapsed_seconds=3,
+            max_latency_seconds=3,
+            input_tokens=12,
+            output_tokens=4,
+            input_usage_requests=1,
+            output_usage_requests=1,
+        )
+    )
+    clock[0] = 6
+    current.persist(True)
+    for page in (1, 2):
+        total = history(database, page=page, page_size=1).items[0].job_totals
+        assert total.measurement_state == "partial"
+        assert total.model_call_measured_attempts == 2
+        calls = total.model_calls[0]
+        assert calls.requests == 2 and calls.failures == 1 and calls.elapsed_seconds == 5
+        assert calls.input_tokens == 12 and calls.input_usage_requests == 1
+    with database.begin() as session:
+        saved = session.scalar(
+            select(ProcessingMeasurement).join(JobAttempt).where(JobAttempt.attempt == 1)
+        )
+        report = dict(saved.report)
+        report.pop("model_calls")
+        for stage in report["stages"].values():
+            stage.pop("model_calls", None)
+        saved.report = report
+    result = history(database)
+    assert result.items[1].model_calls is None
+    assert result.items[0].job_totals.model_call_measured_attempts == 1
+    assert result.activity.attempts_started == 2 and result.activity.retry_attempts_started == 1
 
 
 def test_snapshots_survive_new_sessions_and_throttle_batches_without_double_counting(database):
@@ -215,6 +271,10 @@ def test_consumer_saves_terminal_success_and_observation_failure_cannot_block_it
         )
 
     def run(ctx, writer):
+        if writer.stage == StageName.CAPTIONS:
+            with measure_call("vlm") as measured:
+                measured.usage({"usage": {"prompt_tokens": 8, "completion_tokens": 3}})
+                measured.succeeded = True
         save(writer)
 
     def final(ctx, writer):
@@ -239,6 +299,13 @@ def test_consumer_saves_terminal_success_and_observation_failure_cannot_block_it
         assert item.measurement_state == "recorded"
         assert len(item.stages) == 7 and all(stage.status == "succeeded" for stage in item.stages)
         assert [stage.name for stage in item.stages] == list(StageName)
+        assert item.model_calls[0].requests == 1 and item.model_calls[0].input_tokens == 8
+        assert item.stages[3].model_calls[0].output_tokens == 3
+        assert item.job_totals.model_call_measured_attempts == 1
+        # A manual/query call outside consume_once cannot leak into the last job.
+        with measure_call("vlm"):
+            pass
+        assert history(database).items[0].model_calls[0].requests == 1
     assert "secret-provider-url" not in caplog.text
 
 

@@ -25,6 +25,7 @@ from recallcam_shared.inference.llm_router import (
     policy_for,
     transient,
 )
+from recallcam_shared.inference.measurements import measure_call
 from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
 
@@ -180,6 +181,10 @@ class HttpLLMClient:
                 self._sleep(delay)
 
     def _send(self, route: Route, payload: dict[str, Any], remaining: float) -> LLMReply:
+        with measure_call("llm") as measurement:
+            return self._send_measured(route, payload, remaining, measurement)
+
+    def _send_measured(self, route, payload, remaining, measurement) -> LLMReply:
         try:
             response = self._http[route.name].post(
                 route.base_url + "/chat/completions",
@@ -198,8 +203,11 @@ class HttpLLMClient:
             raise _Failed(
                 transient(LLMErrorCode.UNAVAILABLE, "Cannot reach the LLM service.")
             ) from None
+        measurement.usage(_body(response))
         if response.status_code == 200:
-            return self._reply(response, route)
+            reply = self._reply(response, route)
+            measurement.succeeded = True
+            return reply
         raise _Failed(failure_of_status(response.status_code, response.headers, _body(response)))
 
     def _reply(self, response: httpx.Response, route: Route) -> LLMReply:

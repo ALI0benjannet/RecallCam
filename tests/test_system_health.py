@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -14,7 +15,7 @@ from redis.exceptions import ConnectionError
 
 from recallcam_backend.routes import services
 from recallcam_shared.settings import Settings
-from recallcam_shared.system_health import HealthSnapshot, Resources, ServiceCheck
+from recallcam_shared.system_health import HealthSnapshot, Resources, ResourceSample, ServiceCheck
 from recallcam_worker import system_health as worker
 
 
@@ -142,6 +143,77 @@ def test_worker_collector_publishes_typed_snapshot_with_expiry_and_disposes(monk
     assert HealthSnapshot.model_validate_json(args[1]).version == 1
     engine.dispose.assert_called_once()
     assert 0 < stopped.wait.call_args.args[0] <= 10
+
+
+def test_resource_history_rejects_old_future_naive_and_malformed_samples(monkeypatch):
+    now = datetime.now(UTC)
+
+    def sample(seconds):
+        return ResourceSample(
+            collected_at=now - timedelta(seconds=seconds),
+            resources=Resources(container_cpu_percent=0),
+        ).model_dump_json()
+
+    client = Mock()
+    client.__enter__ = Mock(return_value=client)
+    client.__exit__ = Mock(return_value=False)
+    client.lrange.return_value = [
+        sample(20),
+        sample(10),
+        sample(20),
+        sample(3601),
+        sample(-1),
+        "{}",
+        "x" * 2049,
+        ResourceSample(collected_at=datetime(2026, 1, 1), resources=Resources()).model_dump_json(),
+    ]
+    monkeypatch.setattr(services.Redis, "from_url", lambda *a, **kw: client)
+    response = services.read_resource_history(Settings(_env_file=None), now)
+    assert response["state"] == "available"
+    result = response["samples"]
+    assert [r.collected_at for r in result] == [
+        now - timedelta(seconds=20),
+        now - timedelta(seconds=10),
+    ]
+    assert result[0].resources.container_cpu_percent == 0
+    client.lrange.side_effect = ConnectionError("secret")
+    assert services.read_resource_history(Settings(_env_file=None), now) == {
+        "state": "unavailable",
+        "samples": [],
+    }
+
+
+def test_real_resource_history_is_bounded_expiring_and_read_only(monkeypatch):
+    from redis import Redis
+
+    url = os.environ.get("RECALLCAM_TEST_REDIS_URL")
+    if not url:
+        pytest.skip("Set RECALLCAM_TEST_REDIS_URL to a disposable Redis instance.")
+    key = f"test-resource-history:{uuid4()}"
+    monkeypatch.setattr(worker, "RESOURCE_HISTORY_KEY", key)
+    monkeypatch.setattr(worker, "RESOURCE_HISTORY_LIMIT", 3)
+    monkeypatch.setattr(services, "RESOURCE_HISTORY_KEY", key)
+    now = datetime.now(UTC)
+    with Redis.from_url(url) as client:
+        try:
+            for age in (40, 30, 20, 10):
+                worker.save_resource_sample(
+                    client,
+                    HealthSnapshot(
+                        collected_at=now - timedelta(seconds=age),
+                        resources=Resources(container_memory_bytes=12),
+                        services=[],
+                    ),
+                )
+            assert client.llen(key) == 3 and 0 < client.ttl(key) <= 3600
+            before = client.lrange(key, 0, -1)
+            result = services.read_resource_history(Settings(_env_file=None, redis_url=url), now)[
+                "samples"
+            ]
+            assert len(result) == 3 and result[0].collected_at == now - timedelta(seconds=30)
+            assert client.lrange(key, 0, -1) == before
+        finally:
+            client.delete(key)
 
 
 def test_health_http_permissions_and_durable_counts_with_redis_down(database, monkeypatch):

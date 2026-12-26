@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from recallcam_shared.processing_metrics import ModelCallTotals, merge_model_calls
+
 
 def worker_rss_bytes():
     """Current Linux worker RSS only. Missing counters remain unknown, never zero."""
@@ -45,6 +47,7 @@ class ProcessingMetrics:
         self.clock, self.cpu, self.rss = clock, cpu, rss
         self.start, self.cpu_start = clock(), cpu()
         self.stages = {}
+        self.active_stage = None
         self.sink, self.write_interval = sink, write_interval_seconds
         self.last_write = float("-inf")
         self.data = {
@@ -64,6 +67,7 @@ class ProcessingMetrics:
             },
             "status": "running",
             "queue_wait_seconds": queue_wait_seconds,
+            "model_calls": [],
         }
         observe(self.persist, True)
 
@@ -87,6 +91,7 @@ class ProcessingMetrics:
             pass  # A monitoring failure must not turn successful processing into a retry.
 
     def begin(self, stage, writer=None):
+        self.active_stage = stage.value
         resumed = writer is not None and getattr(writer, "checkpoint", None) is not None
         baseline = getattr(writer, "processed_units", None) if resumed else 0
         item = {
@@ -96,6 +101,7 @@ class ProcessingMetrics:
             "new_committed_units": 0 if baseline is not None else None,
             "unit": None,
             "max_sampled_worker_rss_bytes": None,
+            "model_calls": [],
         }
         self.stages[stage.value] = {
             "data": item,
@@ -106,6 +112,19 @@ class ProcessingMetrics:
         }
         self.sample(item)
         observe(self.persist, True)
+
+    def model_called(self, measurement: ModelCallTotals):
+        if self.active_stage is None:
+            return
+        item = self.stages[self.active_stage]["data"]
+        item["model_calls"] = [
+            value.model_dump()
+            for value in merge_model_calls(
+                [[ModelCallTotals.model_validate(v) for v in item["model_calls"]], [measurement]]
+            )
+        ]
+        # Report attempted work even if a later output/checkpoint fails.
+        observe(self.persist)
 
     def saved(self, stage, batch_index, processed, unit):
         state = self.stages[stage.value]
@@ -132,6 +151,7 @@ class ProcessingMetrics:
             units / elapsed if units is not None and elapsed > 0 else None
         )
         self.sample(item)
+        self.active_stage = None
         observe(self.persist, True)
 
     def skip(self, stage):
@@ -157,6 +177,15 @@ class ProcessingMetrics:
             elapsed_seconds=max(0, self.clock() - self.start),
             worker_cpu_seconds=max(0, self.cpu() - self.cpu_start),
             stages=stages,
+            model_calls=[
+                value.model_dump()
+                for value in merge_model_calls(
+                    [
+                        [ModelCallTotals.model_validate(v) for v in s.get("model_calls", [])]
+                        for s in stages.values()
+                    ]
+                )
+            ],
         )
         return self.data.copy()
 

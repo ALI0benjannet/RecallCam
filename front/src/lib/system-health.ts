@@ -18,6 +18,10 @@ export type Resources = {
 };
 export type Health = {
   served_at: string;
+  resource_history?: {
+    state: "available" | "unavailable";
+    samples: { collected_at: string; resources: Resources }[];
+  };
   models?: Record<"vlm" | "llm", ModelServiceStatus>;
   telemetry: {
     state: "fresh" | "stale" | "unavailable";

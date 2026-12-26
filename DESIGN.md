@@ -79,6 +79,12 @@ Descriptions use a readable 24–28px line height and constrained measure. Use t
 
 ## Layout
 
+System Health resource history uses two responsive, labelled time plots (CPU and RAM),
+with explicit scales and an expandable exact-sample table. Keep unknown samples and
+collector gaps visible as breaks. Processing history uses compact activity definitions
+and shared disclosures for model-call latency/usage, including coverage and partial
+reports; totals never imply billing or physical-host/model-server resource coverage.
+
 `AppShell` provides a fixed **252px forest sidebar at 1024px and above**, collapsible to a
 **76px icon-only rail** from a desktop header toggle, an **82px account/breadcrumb header**,
 a flexible content region and a restrained footer. The selected width persists in browser

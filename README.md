@@ -21,6 +21,12 @@ compose.yaml Full development stack; native LLM/VLM remain outside Docker
 
 ## Requirements and configuration
 
+For a small shared development dataset, the [MEVID sample download guide](configs/footage/mevid-sample/README.md)
+provides 50 full-scene clips from five cameras (4.284 GB). Run
+`python3 scripts/download_mevid.py --workers 3` from this repository; use `--dry-run`
+to check sizes first. Downloads are grouped by camera under ignored `data/footage/`
+and never automatically uploaded or processed.
+
 Install a Docker engine with Docker Compose. Host Node.js and Python environments are not required for the Compose workflow. Base images select the host's supported architecture; no Mac/Windows application branches are used.
 
 Copy `.env.example` to `.env` at the repository root. On macOS/Linux use `cp .env.example .env`; on PowerShell use `Copy-Item .env.example .env`. Do not overwrite an existing personal `.env`.

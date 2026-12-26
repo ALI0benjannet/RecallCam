@@ -1,6 +1,6 @@
 """Read-only administrator history. Measurement gaps never imply successful work."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -17,9 +17,11 @@ from recallcam_shared.processing_metrics import (
     AttemptHistory,
     AttemptMeasurement,
     JobProcessingTotals,
+    ProcessingActivity,
     ProcessingHistory,
     StageHistory,
     StageProcessingTotals,
+    merge_model_calls,
 )
 
 
@@ -72,7 +74,49 @@ def read_processing_history(session: Session, *, page: int, page_size: int) -> P
             item.job_totals = totals[job.job_id]
             items.append(item)
     return ProcessingHistory(
-        served_at=now, items=items, total=total, page=page, page_size=page_size
+        served_at=now,
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        activity=read_activity(session, now),
+    )
+
+
+def read_activity(session: Session, now: datetime) -> ProcessingActivity:
+    """Canonical 24-hour activity, independent of report availability and pagination."""
+    since = now - timedelta(hours=24)
+    attempts, retries = session.execute(
+        select(func.count(), func.count().filter(JobAttempt.attempt > 1))
+        .select_from(JobAttempt)
+        .join(IndexingJob, JobAttempt.job_id == IndexingJob.job_id)
+        .join(Video, IndexingJob.video_id == Video.video_id)
+        .where(
+            Video.upload_state != "deleting",
+            JobAttempt.started_at >= since,
+            JobAttempt.started_at <= now,
+        )
+    ).one()
+    succeeded, failed = session.execute(
+        select(
+            func.count().filter(IndexingJob.status == "succeeded"),
+            func.count().filter(IndexingJob.status == "failed"),
+        )
+        .select_from(IndexingJob)
+        .join(Video, IndexingJob.video_id == Video.video_id)
+        .where(
+            Video.upload_state != "deleting",
+            IndexingJob.finished_at >= since,
+            IndexingJob.finished_at <= now,
+        )
+    ).one()
+    return ProcessingActivity(
+        since=since,
+        until=now,
+        attempts_started=attempts,
+        retry_attempts_started=retries,
+        jobs_succeeded=succeeded,
+        jobs_failed=failed,
     )
 
 
@@ -138,6 +182,7 @@ def _attempt_history(attempt, job, video, camera, saved, now):
             ]
             item.max_sampled_worker_rss_bytes = max(values) if values else None
             item.environment = report.environment
+            item.model_calls = report.model_calls
             item.models = {
                 name: getattr(report.settings, name)
                 for name in (
@@ -220,4 +265,12 @@ def aggregate_job(job, attempts: list[AttemptHistory], now: datetime) -> JobProc
             else _duration(job.created_at, now) if not terminal else None
         ),
         stages=stages,
+        model_calls=(
+            merge_model_calls(
+                [item.model_calls for item in attempts if item.model_calls is not None]
+            )
+            if any(item.model_calls is not None for item in attempts)
+            else None
+        ),
+        model_call_measured_attempts=sum(item.model_calls is not None for item in attempts),
     )

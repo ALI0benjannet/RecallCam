@@ -1,7 +1,8 @@
 # P17 processing measurements
 
 Owner: Mohamed Elgheith. Attempt collection, durable history, queue waiting time and
-revision-scoped whole-video totals are implemented. Real benchmarks remain pending.
+revision-scoped whole-video totals, indexing HTTP model-call measurements and dashboard
+resource history/activity aggregates are implemented. Real benchmarks remain pending.
 
 ## Measurement foundation
 
@@ -31,7 +32,8 @@ batch persistence and completion/publication work.
   children and external VLM/LLM servers. RSS samples at start, accepted batches and end
   can miss short peaks. Missing Linux `/proc` counters remain unknown, not zero.
 - OS-visible CPUs describe the execution environment, not physical host capacity or
-  container quotas. GPU time/memory, model-call latency, cost and accuracy are pending.
+  container quotas. GPU time/memory, provider pricing/cost and accuracy remain outside
+  current collection. Indexing VLM/LLM HTTP latency and reported usage are collected below.
 - A crash can leave the last progress sample without a final report, or no report
   at all. The history API labels these incomplete/unavailable rather than successful.
   Partial retry totals preserve these gaps; per-attempt unit counters are not summed
@@ -47,7 +49,78 @@ administrator Overview shortcuts, a dedicated page, worker-owned ephemeral colle
 and a protected snapshot/count API. It displays container resources, connections and
 durable job states. Its **Processing history** section additionally displays the
 per-attempt records described below. Physical-host/external-model resources, resource
-time-series charts and retry/rate aggregates remain pending.
+history charts and retry/completion-rate aggregates are described below. Physical-host
+and external-model resource history remain unavailable.
+
+## Indexing model-call measurements
+
+P17 observes the shared VLM/LLM HTTP adapters only within an admitted worker indexing
+attempt. A context-local receiver is installed around the sequential pipeline and reset
+on every exit. The active stage receives one measurement per **physical HTTP attempt**,
+including transport failures, rejected requests, invalid responses, provider retries,
+route fallbacks and content-correction requests. Backoff waits remain part of stage
+elapsed time, but are excluded from HTTP latency. Success means a valid adapter reply,
+not a factually correct caption/summary: later content validation may still reject it.
+Cached captions, static coverage without inference and skipped completed stages make no
+HTTP calls. Query-time SDK requests and manual model checks are outside this P17 scope.
+
+The bounded aggregate stores only role (`vlm`/`llm`), request/failure counts, total and
+maximum latency, input/output token sums and separate counts of requests reporting each
+usage field. Mean latency is total latency divided by observed requests, including failed
+ones. No individual request history, prompts, images, answers, URLs, API keys, route/project
+names or provider error bodies enter the measurement. Model/settings provenance stays in
+the existing captured processing settings; role-level totals can span configured routes.
+
+OpenAI-compatible `usage.prompt_tokens`/`completion_tokens` and native-adapter
+`stats.total_input_tokens`/`total_output_tokens` are optional. Only nonnegative integer
+counts up to 10^12 are accepted. Missing/malformed values remain **unknown**, while a
+reported zero stays zero. A sum with partial coverage is labelled with `reported/requests`
+counts; no missing usage is estimated. Reported usage on an invalid reply can still be
+counted. Provider token semantics may differ and totals are not billing receipts.
+
+Measurements reuse version-1 internal JSON reports and `processing_measurements`; no P01
+contract or database migration changes. New reports carry `model_calls` per stage and
+attempt. Old reports default to null, distinct from a new observed empty list. Writes
+reuse `PROCESSING_METRICS_INTERVAL_SECONDS` and the existing claim-fenced, best-effort sink;
+observer failures do not change inference or checkpoint outcomes. Crashes can lose recent
+calls or final saves, so partial reports remain lower bounds.
+
+The administrator history exposes per-attempt model calls, and whole-video totals merge
+one latest snapshot per attempt across the same job/revision, independent of pagination.
+`model_call_measured_attempts` shows report coverage; it does not certify complete capture
+when an attempt is incomplete. Existing deletion/retention and authorization rules apply.
+System Health includes model-call disclosures on attempts and whole-video totals.
+
+## Resource charts and recent activity
+
+The existing worker collector additionally appends resource-only samples to Redis under
+`recallcam:services:resource-history`. One atomic append/trim/expire transaction keeps at
+most 360 samples, with a one-hour expiry. The protected health API returns only samples
+from the last hour, ordered and deduplicated by collection time; malformed, future,
+naive-time and oversized values are discarded. A failed history read has an explicit
+unavailable state, separate from a successfully read empty window. Reads do not collect resources or infer.
+History is ephemeral and cannot be attributed to a specific indexing job; container
+restarts can share the retained window, and Redis loss clears it.
+
+System Health shows CPU and container-RAM charts with time labels, a 0–100% CPU scale,
+an observed-peak RAM scale and an expandable exact-sample table including worker RSS.
+Unknown values and gaps over 90 seconds break the line; none are filled with zero.
+The existing snapshot freshness warning also accompanies old history. No recent samples
+has a specific empty state. Existing health polling, authorization and failure toasts
+remain in use. Collection does not enable automatic model probes.
+
+The processing-history response also includes canonical **last-24-hour activity** across
+all retained recordings and pages: admitted attempts, starts with attempt number >1,
+successful revisions and currently failed revisions finished in that period. The UI
+derives retry share from starts (unknown when there are none), and successful revisions
+per hour over the fixed 24-hour window, not stage-unit or source-video throughput.
+Requeueing clears a job's terminal outcome, so these failed-revision counts are not a
+historical tally of every failure. Deleting recordings are excluded. Request-time SQL
+retains the two-second statement limit and needs neither model services nor a scheduler.
+
+No new environment keys, dependencies, migrations or provider-specific implementation
+are needed. `.env.example` documents collection beside the existing snapshot/health
+intervals. Old reports are never backfilled with invented calls or usage.
 
 ## Durable attempt history
 
@@ -180,3 +253,28 @@ cleanup. Focused host checks passed 10 cases with 7 database-only cases skipped 
 the full gate ran the PostgreSQL cases. Changed documentation links and Impeccable
 mechanical checks passed. Main remained at `5e7c818` before merge. No browser checks,
 real-provider requests, model downloads or developer-database changes were performed.
+
+### Model-call and dashboard verification
+
+Implemented on `feat/p17-model-call-metrics` from latest main `f56757c`. Final
+`python scripts/check.py` passed: **1,711 Python tests passed, 3 skipped**, Ruff/Black,
+37 frozen schemas, migrations without schema drift, container/storage checks, TypeScript,
+frontend production build and disposable cleanup. `npm test` separately passed all
+**11 frontend tests**; changed-file Prettier, documentation links, whitespace and
+Impeccable layout detection passed. Main was re-fetched and unchanged before this gate.
+
+Mocked adapter cases cover physical retries, transport/authentication/invalid-response
+failures, native/compatible usage, unknown versus zero counts, malformed usage, privacy,
+nested context cleanup and receiver failures. PostgreSQL cases cover consumer/stage
+binding, collection reset after an attempt, failed metric persistence, crash/retry
+aggregation across pages, repeated-snapshot idempotency, historical unknown usage and
+canonical retry counts. Disposable Redis verifies bounded/expiring resource history and
+read-only retrieval; deterministic checks reject invalid/expired/future samples and
+distinguish read failure from an empty window. Frontend checks preserve chart gaps and
+known zero values. Existing authorization/deletion tests remain in the full suite.
+
+No browser/rendered checks, real model calls, model downloads, deployment restarts or
+developer-database changes were performed. New call metrics require future indexing
+attempts on the updated worker; historical usage is not recoverable. Resource history
+fills as the updated collector runs. These checks establish accounting/integration with
+synthetic inputs, not provider billing, real inference speed or model quality.
