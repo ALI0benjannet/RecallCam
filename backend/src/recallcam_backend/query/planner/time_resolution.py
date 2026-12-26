@@ -37,6 +37,17 @@ YESTERDAY = r"\b(?:hier|yesterday)\b|أمس|امس|البارحة?"  # Tunisian 
 TODAY = r"\b(?:aujourd ?hui|today)\b|اليوم"
 THIS_PART = r"\b(?:ce|cet|cette|this)\s+(?:matin|apres[- ]midi|soir|morning|afternoon|evening)\b"
 LAST_WEEK = r"\b(?:last\s+week|semaine\s+(?:derniere|passee))\b|الأسبوع\s*الماضي|الاسبوع\s*الماضي"
+# "pendant l'enregistrement", "during the recording", "طوال التسجيل": the whole period of
+# the footage asked about, not a time of day. The planner then uses the period chosen in the
+# interface instead of refusing (`WHOLE_RECORDING` is matched on normalized text).
+WHOLE_RECORDING = re.compile(
+    r"\b(?:pendant|durant|dans|sur|tout\s+au\s+long\s+d)\s+(?:tout\s+|toute\s+)?(?:l\s+|la\s+|le\s+)?"
+    r"(?:enregistrement|video|sequence|periode\s+(?:choisie|selectionnee)|toute\s+la\s+periode)\b"
+    r"|\b(?:during|in|throughout|over|across)\s+(?:the\s+)?(?:whole\s+|entire\s+)?"
+    r"(?:recording|video|footage|clip|selected\s+period|chosen\s+period)\b"
+    r"|\b(?:the\s+)?(?:whole|entire)\s+(?:recording|video|footage|period)\b"
+    r"|(?:خلال|طوال|طيلة|في|على\s*مدى)\s*(?:كامل\s*|كل\s*)?(?:التسجيل|الفيديو|المقطع|الفترة\s*المختارة)"
+)
 LAST_MONTH = (
     r"\b(?:last\s+month|mois\s+(?:dernier|passe))\b" r"|الشهر\s*الماضي|الشهر\s*(?:اللي|الي)\s*فات"
 )
