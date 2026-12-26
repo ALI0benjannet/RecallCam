@@ -33,7 +33,7 @@ from recallcam_shared.contracts.query import (
     RetrieverHit,
 )
 
-PRODUCER_VERSION = "r05-ranking/0.1"
+PRODUCER_VERSION = "r05-ranking/0.2"
 RRF_K = 60
 
 CHUNK_RETRIEVERS = {
@@ -75,6 +75,16 @@ class RankingUnavailable(Exception):
 
 
 def route(plan: QueryPlan) -> dict[Retriever, float]:
+    """Retrievers and weights for a plan.
+
+    A count with no event type ("how many people crossed the hall towards the counter?")
+    asks about something SQL events do not record: its SQL count adds up every event and
+    the answer rules do not use it (R11). Its evidence then comes from all chunk
+    retrievers, so the agent sees the clips the question describes; the SQL count is
+    still returned.
+    """
+    if plan.question_type == QuestionType.COUNTING and not plan.event_types:
+        return CHUNK_RETRIEVERS
     return ROUTES.get(plan.question_type, CHUNK_RETRIEVERS)
 
 
