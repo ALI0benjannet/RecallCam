@@ -10,6 +10,11 @@ camera-day like a UCA sentence.
 The positions come from waypoints on the floor, interpolated between them, so a run can
 start or end about a second off and occlusions are not modelled. Participant numbers are
 only valid within one capture: the same person may carry another number in the next one.
+
+A track ends when the participant stops walking, not when they leave the view: in the
+release, the first person back in the hall waits there, still visible, for up to 32 s after
+their track ends. Runs are not extended to the clip end, because that person can also
+leave the view first (docs/CITIC_Development_Footage.md lists the checked cases).
 """
 
 import json

@@ -42,6 +42,15 @@ The release's `capture<n>_gt.mot.txt` gives each participant's floor position at
 - Absences under 1 s join two runs; runs under 0.5 s are dropped. Code: [`camera_days/citic.py`](../shared/src/recallcam_shared/camera_days/citic.py).
 - **Participant numbers hold within one capture only.** On *PF*, participant 1 is the person dressed all in black in captures 1 and 2, but the person with the green print in capture 3.
 - Positions come from floor waypoints and are interpolated between them, so a run can be about a second off; occlusions and a person standing at the edge of the view are not modelled. Use the runs to find and check passes, not as frame-exact boxes.
+- **A track ends when the participant stops walking, not when they leave the view.** In every capture, both tracks end with the participant inside the *HallSeg* and *HallWide* areas. The first person back then waits there for the other. They are still visible, at the back right edge of *HallSeg* and the left edge of *HallWide*, but have no run:
+
+  | Capture | Track ends | Capture ends | Visible on the video (checked 26 Dec 2026, 1-2 frames per second) |
+  |---|---|---|---|
+  | 1 (person in black) | 22:02:20 | 22:02:52 | until the end of the capture |
+  | 2 (person in black) | 22:05:40 | 22:06:10 | until the end of the capture |
+  | 3 (person in the green-print T-shirt) | 22:08:42 | 22:08:54 | until about 22:08:45 on *HallSeg* |
+
+  The second person's track ends about 1 s before the capture. So on the two hall cameras, "nobody is in view" cannot be read from missing runs at the end of a capture. Runs are not extended to the capture end, because capture 3 shows the person can leave the view first. SurvQA questions gheith-mahmoud-052 and 054 rely on the capture 2 wait and say so in their notes.
 - **Checked on 25 December 2026** on *PF*: a rebuild with `--citic-gt` gave 6 runs, all within about 1 s of the passes checked on the video for the SurvQA pilot, except the start of the person in black in capture 2 (3 s late). The rebuilt video is byte-identical to the one built without annotations.
 
 
