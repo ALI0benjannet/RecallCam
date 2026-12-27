@@ -20,6 +20,7 @@ from typing import Protocol
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from recallcam_backend.query.authorization import Catalogue, DropReason, filter_visible
+from recallcam_backend.query.planner.time_resolution import normalize
 from recallcam_backend.query.retrieval import (
     EventQuery,
     HybridSearch,
@@ -40,7 +41,7 @@ from recallcam_shared.contracts.query import (
     RetrieverHit,
 )
 
-PRODUCER_VERSION = "r05-ranking/0.3"
+PRODUCER_VERSION = "r05-ranking/0.4"
 RRF_K = 60
 
 CHUNK_RETRIEVERS = {
@@ -100,6 +101,33 @@ def unrecordable(plan: QueryPlan, area_kinds: set[str]) -> bool:
     """
     needed = [NEEDS_AREA.get(kind) for kind in plan.event_types]
     return bool(needed) and all(kind is not None and kind not in area_kinds for kind in needed)
+
+
+# "When did X ... for the first / last time?" (on normalized text: no accents, lower case).
+FIRST_TIME = re.compile(
+    r"\bfirst\b|\bpremiere\s+fois\b|\bpour\s+la\s+premiere\b|\ben\s+premier\b"
+    r"|(?:لأول|لاول|أول|اول)\s*مرة|للمرة\s*(?:الأولى|الاولى)"
+)
+LAST_TIME = re.compile(
+    r"\blast\b(?!\s+(?:night|week|month|year|hours?|minutes?|\d))|\bmost\s+recently\b"
+    r"|\bderniere\s+fois\b|\bpour\s+la\s+derniere\b|\ben\s+dernier\b"
+    r"|(?:لآخر|لاخر|آخر|اخر)\s*مرة|للمرة\s*(?:الأخيرة|الاخيرة)"
+)
+NEAR_BEST = 0.9  # tuned on 7 SurvQA development questions (Retrieval_Evaluation.md)
+
+
+def asked_order(plan: QueryPlan) -> str | None:
+    """ "first" or "last" when a Q1 question asks for the first or last time."""
+    if plan.question_type != QuestionType.MOMENT_LOOKUP:
+        return None
+    question = normalize(plan.question)
+    if plan.time_range and plan.time_range.expression:  # "last night" orders nothing
+        question = question.replace(normalize(plan.time_range.expression), " ")
+    if FIRST_TIME.search(question):
+        return "first"
+    if LAST_TIME.search(question):
+        return "last"
+    return None
 
 
 def route(plan: QueryPlan) -> dict[Retriever, float]:
@@ -216,6 +244,7 @@ class Ranker:
         inside = [f for f in fused.values() if _overlaps(f.hits[0], plan)]
         ordered = sorted(inside, key=lambda f: (-f.score, _start(f)))
         ordered = self._rerank(plan, ordered)
+        ordered = in_asked_order(plan, ordered, _start)
         candidates = [
             self._candidate(item, rank, plan)
             for rank, item in enumerate(ordered[: self.top_k], start=1)
@@ -307,6 +336,29 @@ class Ranker:
             summary_id=first.summary_id,
             **span.model_dump(),
         )
+
+
+def in_asked_order(plan: QueryPlan, ordered: list, start: Callable) -> list:
+    """Temporal reranking for "the first / last time": among the candidates scoring at least
+    `NEAR_BEST` of the best one, the earliest (or latest) comes first.
+
+    Similarity cannot tell the first passage of a person from the next ones: they look
+    alike. The scores stay in descending order: the reordered candidates take the same
+    scores, best first, so only their order changes.
+    """
+    order = asked_order(plan)
+    if order is None or len(ordered) < 2:
+        return ordered
+    best = ordered[0].score
+    near = [item for item in ordered if item.score >= NEAR_BEST * best]
+    rest = ordered[len(near) :] if near == ordered[: len(near)] else None
+    if rest is None:  # scores not sorted: leave the order alone
+        return ordered
+    scores = [item.score for item in near]
+    near = sorted(near, key=start, reverse=order == "last")
+    for item, score in zip(near, scores, strict=True):
+        item.score = score
+    return near + rest
 
 
 def _start(item: _Fused):

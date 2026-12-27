@@ -102,6 +102,8 @@ Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 
 | 2 (after the R02 fixes below, Q3 left out) | 18 | 15 | 33.3 % | **73.3 %** | 80.0 % | 48.2 % | 0/3 |
 | 3 (27 Dec, + camera-day `citic-dev-hallseg`) | 35 | 29 | 31.0 % | **72.4 %** | 86.2 % | 50.2 % | 1/6 |
 | 4 (27 Dec, + R05 0.3: no count of 0 for events a camera cannot record) | 35 | 29 | 41.4 % | **79.3 %** | 96.6 % | 58.6 % | 1/6 |
+| 5 (27 Dec, same code, 20 scored candidates per question in the report) | 35 | 29 | 37.9 % | **79.3 %** | 96.6 % | 57.9 % | 1/6 |
+| 6 (27 Dec, + R05 0.4: first or last time) | 35 | 29 | **58.6 %** | **86.2 %** | 96.6 % | 70.1 % | 1/6 |
 
 Reading the misses:
 
@@ -124,6 +126,18 @@ Reading the misses:
 - **Counts on cameras without lines (R05 0.3).** gheith-mahmoud-036 (citic-pc) and gheith-mahmoud-046 (citic-hallseg) returned no candidate in run 3: their plans name an event type that a camera without a line cannot record, so the count went to SQL events only and found 0. In run 4 they rank their evidence first and third. Their answers still need a line on the door (Ons's R11 now says they cannot be counted).
 - **Generic clips first on HallSeg.** In run 3, gheith-mahmoud-047 to 050 ranked their evidence sixth to eighth behind the same three clips (22:00:00, 22:00:08, 22:02:56), whose captions match most questions. A reranker (R05) is the next step for Recall@1.
 - **Variation between runs.** Without a code change, gheith-mahmoud-048 moved from 6 to 1, ons-002 from 3 to 1, gheith-mahmoud-040 from 2 to 6, and boutheina-006 and ons-009 from 4 to 5: with 29 questions, a difference of one question is 3.4 points.
+
+**First or last time (runs 5 and 6, 27 December 2026).** Seven answerable questions ask when something happened for the first or the last time; six ranked their evidence second to seventh in run 5, behind other passages of the same person, which look alike. The report now keeps the 20 candidates of each question with their scores, so a reordering rule could be tried offline on run 5 without new planner calls: among the candidates scoring at least a share of the best one, the earliest (first) or latest (last) first.
+
+| Share of the best score | Recall@1 | Recall@5 |
+| --- | --- | --- |
+| none (run 5) | 37.9 % | 79.3 % |
+| 95 % | 51.7 % | 79.3 % |
+| 90-92 % | 58.6 % | 86.2 % |
+| 88 % | 48.3 % | 86.2 % |
+| 80-85 % | 48.3 % | 86.2 % |
+
+R05 0.4 uses 90 %. Run 6, with new planner calls, gave the simulated figures: boutheina-001, gheith-mahmoud-039, -040, -049, -050 and ons-001 rank their evidence first; boutheina-006 stays fourth. Other questions moved by planner variation only (ons-009 1 → 4, ons-002 3 → 1). **The threshold was chosen on the same seven questions**: it needs new first/last questions, ideally written by others, before it can be called a result.
 
 Next: the same command after the SurvQA blind review, on the three other camera-days, and per question type.
 

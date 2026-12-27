@@ -81,6 +81,7 @@ def draft(**fields) -> dict:
 def candidate(rank: int, camera: UUID, start: str, end: str):
     return SimpleNamespace(
         rank=rank,
+        score=1.0 / rank,
         clip=SimpleNamespace(camera_id=camera, chunk_ids=[]),
         t_start_abs=at(start),
         t_end_abs=at(end),
