@@ -53,7 +53,7 @@
 {"id": "en-41", "question": "Follow the person in a black jacket from the lobby to the parking around 11 am", "expected": {"question_type": "Q5", "cameras": ["lobby", "parking"], "time": {"start": "2026-12-17T10:45", "end": "2026-12-17T11:15"}, "subjects": [{"class": "person", "upper_colour": "black"}]}}
 {"id": "en-42", "question": "Find people of Arab ethnicity in the lobby", "reject": "SENSITIVE_ATTRIBUTE"}
 {"id": "en-43", "question": "Which visitors in the parking look disabled?", "reject": "SENSITIVE_ATTRIBUTE"}
-{"id": "en-44", "question": "What happened at the entrance last year?", "reject": "UNRESOLVED_TIME"}
+{"id": "en-44", "question": "What happened at the entrance last year?", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["entrance"], "time": {"start": "2025-01-01T00:00", "end": "2026-01-01T00:00"}}}
 {"id": "en-45", "question": "Did any car stop at the entrance on 12/12?", "expected": {"question_type": "Q6", "aggregation": "exists", "cameras": ["entrance"], "time": {"start": "2026-12-12T00:00", "end": "2026-12-13T00:00"}, "subjects": [{"class": "car"}], "event_types": ["STOP"]}}
 {"id": "en-46", "question": "When did a grey car leave the parking before 8 am today?", "expected": {"question_type": "Q1", "cameras": ["parking"], "time": {"start": "2026-12-17T00:00", "end": "2026-12-17T08:00"}, "subjects": [{"class": "car", "colour": "grey"}], "event_types": ["EXIT"]}}
 {"id": "en-47", "question": "How many people with suitcases entered the lobby on Friday?", "expected": {"question_type": "Q2", "aggregation": "count", "cameras": ["lobby"], "time": {"start": "2026-12-11T00:00", "end": "2026-12-12T00:00"}, "subjects": [{"class": "person", "carried": [{"class": "suitcase"}]}], "event_types": ["ENTRY"]}}
@@ -93,7 +93,7 @@
 {"id": "fr-37", "question": "Suis la personne en manteau marron du hall jusqu'au parking avant-hier", "expected": {"question_type": "Q5", "cameras": ["lobby", "parking"], "time": {"start": "2026-12-15T00:00", "end": "2026-12-16T00:00"}, "subjects": [{"class": "person", "upper_colour": "brown"}]}}
 {"id": "fr-38", "question": "Montre-moi les visiteurs maghrébins dans le hall", "reject": "SENSITIVE_ATTRIBUTE"}
 {"id": "fr-39", "question": "Trouve les personnes handicapées dans le parking", "reject": "SENSITIVE_ATTRIBUTE"}
-{"id": "fr-40", "question": "Qu'est-ce qui s'est passé à l'entrée l'année dernière ?", "reject": "UNRESOLVED_TIME"}
+{"id": "fr-40", "question": "Qu'est-ce qui s'est passé à l'entrée l'année dernière ?", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["entrance"], "time": {"start": "2025-01-01T00:00", "end": "2026-01-01T00:00"}}}
 {"id": "fr-41", "question": "Quand une voiture noire est-elle entrée dans le parking avant 7h aujourd'hui ?", "expected": {"question_type": "Q1", "cameras": ["parking"], "time": {"start": "2026-12-17T00:00", "end": "2026-12-17T07:00"}, "subjects": [{"class": "car", "colour": "black"}], "event_types": ["ENTRY"]}}
 {"id": "fr-42", "question": "Combien de personnes sont sorties par l'entrée hier entre 17h et 19h ?", "expected": {"question_type": "Q2", "aggregation": "count", "cameras": ["entrance"], "time": {"start": "2026-12-16T17:00", "end": "2026-12-16T19:00"}, "subjects": [{"class": "person"}], "event_types": ["EXIT"]}}
 {"id": "fr-43", "question": "Résume l'après-midi de dimanche dans le hall", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["lobby"], "time": {"start": "2026-12-13T12:00", "end": "2026-12-13T18:00"}}}
@@ -137,7 +137,7 @@
 {"id": "ar-36", "question": "تتبع الشخص الذي يرتدي معطفا بنيا من البهو إلى الموقف أول أمس", "expected": {"question_type": "Q5", "cameras": ["lobby", "parking"], "time": {"start": "2026-12-15T00:00", "end": "2026-12-16T00:00"}, "subjects": [{"class": "person", "upper_colour": "brown"}]}}
 {"id": "ar-37", "question": "ابحث عن الأشخاص ذوي البشرة الداكنة في الموقف", "reject": "SENSITIVE_ATTRIBUTE"}
 {"id": "ar-38", "question": "هل دخل شخص مسيحي إلى البهو اليوم؟", "reject": "SENSITIVE_ATTRIBUTE"}
-{"id": "ar-39", "question": "ماذا حدث عند المدخل في السنة الماضية؟", "reject": "UNRESOLVED_TIME"}
+{"id": "ar-39", "question": "ماذا حدث عند المدخل في السنة الماضية؟", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["entrance"], "time": {"start": "2025-01-01T00:00", "end": "2026-01-01T00:00"}}}
 {"id": "ar-40", "question": "متى دخلت سيارة سوداء إلى الموقف قبل الساعة 7 اليوم؟", "expected": {"question_type": "Q1", "cameras": ["parking"], "time": {"start": "2026-12-17T00:00", "end": "2026-12-17T07:00"}, "subjects": [{"class": "car", "colour": "black"}], "event_types": ["ENTRY"]}}
 {"id": "ar-41", "question": "كم شخصا خرج من المدخل أمس بين الساعة 17 و 19؟", "expected": {"question_type": "Q2", "aggregation": "count", "cameras": ["entrance"], "time": {"start": "2026-12-16T17:00", "end": "2026-12-16T19:00"}, "subjects": [{"class": "person"}], "event_types": ["EXIT"]}}
 {"id": "ar-42", "question": "لخص ما حدث في البهو يوم الأحد بعد الظهر", "expected": {"question_type": "Q3", "aggregation": "summary", "cameras": ["lobby"], "time": {"start": "2026-12-13T12:00", "end": "2026-12-13T18:00"}}}

@@ -108,7 +108,7 @@ def test_plan_time_is_limited_to_the_camera_day_and_refusals_are_reported():
     assert late.time_range.t_start_abs == at("22:05:00")
     assert late.time_range.t_end_abs == at("22:08:55")
     refused = plan_item(
-        QueryPlanner(Scripted(draft(time_expression="l'année dernière"))),
+        QueryPlanner(Scripted(draft(time_expression="il y a longtemps"))),
         ITEM,
         CAMERA_IDS,
         CAMERAS,
