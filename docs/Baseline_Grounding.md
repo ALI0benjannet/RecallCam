@@ -89,7 +89,26 @@ python -m recallcam_backend.query.grounding.baseline_eval --survqa \
 
   Reports: `data/evaluation/r06-survqa-dev-whole.json` and `r06-survqa-dev-pad30.json` (git-ignored).
 
-  Next: tune the threshold and smoothing on these development questions (lower threshold, longer smoothing for 10–20 s passages), then compare with R07 on the same windows. Real gains on who and which door need person and track information (P08/P09) rather than whole-frame similarity.
+- 27 December 2026 · **Threshold and smoothing sweep on the same 29 questions.** Frames encoded once, then `relative_threshold` 0.3–0.6 × `smoothing_seconds` 3–45 (a merge gap of 5 s instead of 2 s changes mIoU by at most about 3 points and does not improve the best setting). Same caveats: unreviewed development labels, 29 questions.
+
+  | Setting | Windows | R1@0.3 | R1@0.5 | R1@0.7 | mIoU |
+  | --- | --- | --- | --- | --- | --- |
+  | Default (0.6, 3 s) | Whole day | 13.8 % | 3.4 % | 3.4 % | 7.3 % |
+  | Best (0.4, 15 s) | Whole day | 27.6 % | 24.1 % | 20.7 % | 19.9 % |
+  | Chosen without the camera-day it is scored on | Whole day | | 20.7 % | | 16.2 % |
+  | Trivial: 15 s at the window centre | Whole day | 6.9 % | 3.4 % | 3.4 % | 4.1 % |
+  | Default (0.6, 3 s) | Evidence ± 30 s | 24.1 % | 6.9 % | 3.4 % | 17.4 % |
+  | Best (0.4, 15 s) | Evidence ± 30 s | 55.2 % | 51.7 % | 27.6 % | 39.8 % |
+  | Trivial: 15 s at the window centre | Evidence ± 30 s | 44.8 % | 41.4 % | 31.0 % | 36.6 % |
+
+  - **Smoothing matters most.** Over 3 s, the curve breaks a passage into its 2–4 s peaks; around 15 s, it covers the 10–20 s passages of CITIC. Beyond 21 s the moments become too long (10 to 12 of 29 at 45 s). The threshold changes little once smoothing is 15 s.
+  - **Leave one camera-day out.** Choosing the setting on four camera-days and scoring the fifth picks 0.4 and 15 s four times out of five (0.3 and 9 s when PF is left out). Pooled over the five held-out days: R1@0.5 20.7 % (6 of 29), mIoU 16.2 %. PC stays at 0 %: its questions ask which person went through which door, which whole-frame similarity does not separate.
+  - **Padded windows hide the gap.** A window of the evidence ± 30 s is centred on the answer, so 15 s taken at its centre, without looking at the video, already reaches R1@0.5 41.4 %. The tuned baseline adds 10 points there, against 21 points over the trivial guess on whole days. **An R06 or R07 result on padded windows must be read against this trivial reference**, or measured on whole camera-days.
+  - The defaults stay at 0.6 and 3 s: the grounding service uses them, and 15 s smoothing would merge events shorter than about 5 s, which CITIC does not have but UCA does. Changing them is to be decided with R07 (Boutheina) and checked on short events first.
+
+  Reports: `data/evaluation/r06-survqa-dev-sweep.json` (both window types) and `r06-survqa-dev-sweep-whole.jsonl` (wider smoothing and leave-one-out), git-ignored.
+
+  Next: compare with R07 on whole camera-days; who and which door need person and track information (P08/P09) rather than whole-frame similarity.
 - Not measured: UCA results (the UCF-Crime footage, about 99 GB to download, does not fit on the PC) and the comparison with R07.
 - Not integrated: no backend `FrameSamples` reads stored originals yet, and the backend image has no embeddings runtime. Choosing where query and frame encoding run is the same pending decision as for P13 query encoders (Mohamed Elgheith, Boutheina).
 
