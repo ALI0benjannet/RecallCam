@@ -79,7 +79,7 @@ def test_resolves_expression(expression, start, end):
 @pytest.mark.parametrize(
     "expression",
     [
-        "l'année dernière",
+        "il y a longtemps",
         "sometime",
         "after 25h",
         "between 16h and 14h",
@@ -351,7 +351,7 @@ def test_unknown_camera_rejected():
 
 
 def test_unresolved_time_asks_to_rephrase():
-    result = QueryPlanner(ScriptedLLM(draft(time_expression="l'année dernière"))).plan(
+    result = QueryPlanner(ScriptedLLM(draft(time_expression="il y a longtemps"))).plan(
         QUESTION, CONTEXT
     )
     assert result.code == QueryErrorCode.UNRESOLVED_TIME and result.retryable
@@ -675,7 +675,7 @@ def test_whole_recording_without_a_period_searches_everything_but_a_summary_asks
 def test_a_real_time_still_wins_and_unknown_times_still_refuse():
     llm = ScriptedLLM(draft(time_expression="ce matin pendant l'enregistrement"))
     assert QueryPlanner(llm).plan(QUESTION, WITH_PERIOD).time_range.t_start_abs == local(17, 6)
-    other = ScriptedLLM(draft(time_expression="l'année dernière"))
+    other = ScriptedLLM(draft(time_expression="il y a longtemps"))
     assert QueryPlanner(other).plan(QUESTION, WITH_PERIOD).code == QueryErrorCode.UNRESOLVED_TIME
 
 
@@ -739,3 +739,39 @@ def test_resolves_seconds_and_lone_clock_times(expression, start, end):
 @pytest.mark.parametrize("expression", ["22:05:75", "22:61:00", "5", "2021"])
 def test_invalid_seconds_and_bare_numbers_are_not_times(expression):
     assert resolve_time_expression(expression, CITIC) is None
+
+
+# --- years (26 December 2026) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expression", "start", "end"),
+    [
+        ("l'année dernière", (2025, 1, 1), (2026, 1, 1)),
+        ("last year", (2025, 1, 1), (2026, 1, 1)),
+        ("في السنة الماضية", (2025, 1, 1), (2026, 1, 1)),
+        ("العام اللي فات", (2025, 1, 1), (2026, 1, 1)),
+        ("cette année", (2026, 1, 1), (2027, 1, 1)),
+        ("this year", (2026, 1, 1), (2027, 1, 1)),
+        ("هذا العام", (2026, 1, 1), (2027, 1, 1)),
+        ("en 2025", (2025, 1, 1), (2026, 1, 1)),
+        ("in 2021", (2021, 1, 1), (2022, 1, 1)),
+        ("خلال سنة 2024", (2024, 1, 1), (2025, 1, 1)),
+        ("en mars de l'année dernière", (2025, 3, 1), (2025, 4, 1)),
+        ("in March last year", (2025, 3, 1), (2025, 4, 1)),
+        ("le 15 mars de l'année dernière", (2025, 3, 15), (2025, 3, 16)),
+        ("in May 2025", (2025, 5, 1), (2025, 6, 1)),
+    ],
+)
+def test_resolves_year(expression, start, end):
+    result = resolve_time_expression(expression, CTX)
+    assert result is not None
+    assert (result.t_start_abs, result.t_end_abs) == (
+        datetime(*start, tzinfo=ZoneInfo(TUNIS)),
+        datetime(*end, tzinfo=ZoneInfo(TUNIS)),
+    )
+
+
+@pytest.mark.parametrize("expression", ["2021", "en 2025 après 18h", "l'année dernière le matin"])
+def test_a_bare_year_or_a_year_with_daily_times_is_refused(expression):
+    assert resolve_time_expression(expression, CTX) is None
