@@ -37,7 +37,7 @@ from recallcam_backend.query.evaluation.retrieval_eval import (
 )
 from recallcam_shared.contracts.query import QueryPlan, QueryRejection, QueryTimeRange
 
-TOP = 3  # candidates kept per question in the report, to read the misses
+TOP = 20  # candidates kept per question in the report, to read the misses offline
 
 
 @dataclass
@@ -159,6 +159,7 @@ def evaluate_items(
                 top=[
                     {
                         "rank": c.rank,
+                        "score": round(c.score, 5),
                         "camera": camera_name(c.clip.camera_id),
                         "start": c.t_start_abs.astimezone(zone).isoformat(timespec="seconds"),
                         "end": c.t_end_abs.astimezone(zone).isoformat(timespec="seconds"),

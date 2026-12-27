@@ -25,7 +25,7 @@ from recallcam_backend.query.ranking import (
     route,
 )
 from recallcam_backend.query.retrieval import SearchScope
-from recallcam_shared.contracts.query import QuestionType, RankedResults, Retriever
+from recallcam_shared.contracts.query import QueryTimeRange, QuestionType, RankedResults, Retriever
 
 
 @pytest.fixture
@@ -275,3 +275,70 @@ def test_grounding_window_padding_and_bounds(search):
     window = grounding_window(candidate, padding_seconds=30, recording_end=35)
     assert (window.t_start, window.t_end) == (0, 35)
     assert window.t_start_abs == T0 and window.t_end_abs == T0 + timedelta(seconds=35)
+
+
+# --- "the first / last time": temporal reranking (R05 0.4) --------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "order"),
+    [
+        ("When did the person in black first walk along the passageway?", "first"),
+        ("When did she walk towards the camera for the first time?", "first"),
+        ("Quand est-elle passée pour la première fois ?", "first"),
+        ("متى مشى الشخص نحو الكاميرا لأول مرة؟", "first"),
+        ("When did he walk towards the camera for the last time?", "last"),
+        ("Quand est-il sorti pour la dernière fois ?", "last"),
+        ("متى خرج الشخص من الباب لآخر مرة؟", "last"),
+        ("When did a person enter last night?", None),  # a time, not an order
+        ("When did a person with a red backpack enter?", None),
+    ],
+)
+def test_asked_order_in_three_languages(question, order):
+    from recallcam_backend.query.ranking import asked_order
+
+    built = plan(question=question, question_type="Q1")
+    if "last night" in question:  # the planner keeps the time words in the time range
+        night = QueryTimeRange(
+            t_start_abs=T0,
+            t_end_abs=T0 + timedelta(hours=8),
+            timezone="UTC",
+            expression="last night",
+        )
+        built = built.model_copy(update={"time_range": night})
+    assert asked_order(built) == order
+
+
+def test_first_or_last_reorders_only_candidates_near_the_best():
+    from types import SimpleNamespace
+
+    from recallcam_backend.query.ranking import in_asked_order
+
+    def item(minute, score):
+        return SimpleNamespace(minute=minute, score=score)
+
+    ranked = [item(8, 0.045), item(0, 0.043), item(4, 0.041), item(1, 0.039)]  # 0.039 < 90 %
+    first = plan(question="When did she walk by for the first time?", question_type="Q1")
+    result = in_asked_order(first, list(ranked), lambda i: i.minute)
+    assert [i.minute for i in result] == [0, 4, 8, 1]  # minute 1 is too far below the best
+    assert [i.score for i in result] == [0.045, 0.043, 0.041, 0.039]  # still descending
+
+    ranked = [item(8, 0.045), item(0, 0.043), item(4, 0.041), item(1, 0.039)]
+    last = plan(question="When did she walk by for the last time?", question_type="Q1")
+    assert [i.minute for i in in_asked_order(last, ranked, lambda i: i.minute)] == [8, 4, 0, 1]
+
+    ranked = [item(8, 0.045), item(0, 0.043)]
+    other = plan(question="Show me every passage", question_type="Q4")  # not a Q1
+    assert [i.minute for i in in_asked_order(other, ranked, lambda i: i.minute)] == [8, 0]
+
+
+def test_ranker_puts_the_first_passage_first(search):
+    # Synthetic corpus: entries at 3 s (track 57) and 12 s (track 58), both near the best.
+    first = plan(question="When did a person enter for the first time?", question_type="Q1")
+    results = Ranker(search).rank(QUERY, first, SCOPE, CATALOGUE).results
+    starts = [c.t_start_abs for c in results.candidates]
+    scores = [c.score for c in results.candidates]
+    assert scores == sorted(scores, reverse=True)
+    near = [c for c in results.candidates if c.score >= 0.9 * results.candidates[0].score]
+    assert [c.t_start_abs for c in near] == sorted(c.t_start_abs for c in near)
+    assert starts[0] == min(c.t_start_abs for c in near)
