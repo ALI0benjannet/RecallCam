@@ -10,6 +10,7 @@ English, French and Arabic:
   times, also across midnight or days ("entre hier 22h et ce matin 6h");
 - months: this month, last month, a named month ("en novembre", "in March 2026",
   "في ديسمبر"), the most recent one when no year is given;
+- years: this year, last year, a year after a word ("en 2025", "in 2025", "في 2025");
 - trailing durations: last 2 hours, les 30 dernières minutes, آخر 3 ساعات.
 
 A follow-up question may set `reference_day`, the day of the previous plan, so
@@ -50,6 +51,15 @@ WHOLE_RECORDING = re.compile(
 )
 LAST_MONTH = (
     r"\b(?:last\s+month|mois\s+(?:dernier|passe))\b" r"|الشهر\s*الماضي|الشهر\s*(?:اللي|الي)\s*فات"
+)
+LAST_YEAR = (
+    r"\b(?:last\s+year|annee\s+(?:derniere|passee))\b"
+    r"|(?:العام|السنة|العام\s*اللي|السنة\s*اللي)\s*(?:الماضي|الماضية|فات|فاتت)"
+)
+THIS_YEAR = r"\b(?:this\s+year|cette\s+annee)\b|(?:هذا\s*العام|هذه\s*السنة|العام\s*هذا|السنة\s*هذي)"
+# A year needs a word before it ("en 2025", "in 2025", "في 2025"): a bare number is no time.
+YEAR_ONLY = re.compile(
+    r"(?:\b(?:en|in|during|durant|pendant|year|annee)\s+|(?:في|خلال|عام|سنة)\s*)(20\d\d|19\d\d)\b"
 )
 THIS_MONTH = r"\b(?:this\s+month|ce\s+mois(?:[- ]ci)?)\b|هذا\s*الشهر|الشهر\s*هذا"
 THIS_WEEK = r"\b(?:this\s+week|cette\s+semaine)\b|هذا\s*الأسبوع|هذا\s*الاسبوع"
@@ -275,7 +285,24 @@ def _resolve(text, now, today, reference, zone) -> tuple[datetime, datetime] | N
 
     first = today.replace(day=1)
     explicit = _explicit_day(text, today)
+    last_year, this_year = re.search(LAST_YEAR, text), re.search(THIS_YEAR, text)
+    if explicit and last_year and not re.search(r"\b(?:19|20)\d\d\b", text):
+        try:  # "le 15 mars de l'année dernière"
+            explicit = explicit.replace(year=today.year - 1)
+        except ValueError:  # 29 February
+            return None
     month_match = None if explicit else MONTH_ONLY.search(text)
+    year_match = None if (explicit or month_match) else YEAR_ONLY.search(text)
+    years = not (explicit or month_match) and (last_year or this_year or year_match)
+    if years and _daily_detail(text):  # "en 2025 après 18h" is every evening: not one range
+        return None
+    if years and last_year:
+        return _at(date(today.year - 1, 1, 1), 0, zone), _at(date(today.year, 1, 1), 0, zone)
+    if years and this_year:
+        return _at(date(today.year, 1, 1), 0, zone), _at(date(today.year + 1, 1, 1), 0, zone)
+    if year_match:
+        year = int(year_match.group(1))
+        return _at(date(year, 1, 1), 0, zone), _at(date(year + 1, 1, 1), 0, zone)
     if re.search(LAST_MONTH, text) or re.search(THIS_MONTH, text) or month_match:
         if _daily_detail(text):  # "en novembre après 18h" is every evening: not one range
             return None
@@ -286,7 +313,9 @@ def _resolve(text, now, today, reference, zone) -> tuple[datetime, datetime] | N
     if match := month_match:
         month = MONTH_NAMES[match.group(1)]
         year = int(match.group(2)) if match.group(2) else today.year
-        if not match.group(2) and month > today.month:  # never in the future
+        if last_year and not match.group(2):  # "en mars de l'année dernière"
+            year = today.year - 1
+        elif not match.group(2) and month > today.month:  # never in the future
             year -= 1
         start = date(year, month, 1)
         return _at(start, 0, zone), _at(_month_after(start), 0, zone)

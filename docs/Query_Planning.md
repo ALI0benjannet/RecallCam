@@ -20,6 +20,7 @@ English, French and Arabic (including Arabic-Indic digits), resolved in the came
 | --- | --- | --- |
 | Days | today, hier, أمس, البارح (Tunisian), avant-hier, أول أمس, lundi, يوم الاثنين, 15/12, le 15 décembre, December 15, 15 ديسمبر | That whole day. A weekday is the most recent one, today included. A date without a year is never in the future; dates are day/month. |
 | Weeks | this week, la semaine dernière, الأسبوع الماضي | Monday 00:00 to the next Monday |
+| Years | this year, l'année dernière, السنة الماضية, العام اللي فات, en 2025, in 2021, خلال سنة 2024; en mars de l'année dernière, le 15 mars de l'année dernière | 1 January 00:00 to the next 1 January. A year needs a word before it, so a bare "2021" is not a time. A named month or day with "last year" is in that year. A year with a clock time or a day part is refused, like a month |
 | Whole recording | pendant l'enregistrement, durant toute la vidéo, sur toute la période, during the recording, over the whole footage, طوال التسجيل, خلال الفيديو | The period chosen in the interface; with none, no time limit (a Q3 summary is then refused, as it needs a period). Used only when nothing else in the expression resolves, so "ce matin pendant l'enregistrement" is this morning. |
 | Months | this month, le mois dernier, الشهر الماضي, الشهر اللي فات, en novembre, au mois de mai, in March 2025, في ديسمبر, خلال شهر جانفي | The 1st 00:00 to the next 1st. A named month needs a word before it ("en", "in", "في", "شهر"...) and is the most recent one when no year is given, never in the future. A month with a clock time or a day part ("en novembre après 18h") is refused: it means every evening, not one range. |
 | Day parts | morning, après-midi, soir, المساء, night, cette nuit, last night | 06–12, 12–18, 18–24, night 22–06. "Cette nuit" before noon means the night just ended. |
@@ -28,7 +29,7 @@ English, French and Arabic (including Arabic-Indic digits), resolved in the came
 | Between | entre 14h et 16h, entre hier 22h et ce matin 6h, between monday 8am and tuesday 6pm | Each side keeps its own day. A range ending earlier crosses midnight when it lasts at most 12 hours ("22h et 6h"); otherwise it is refused. |
 | Durations | last 2 hours, les 30 dernières minutes, آخر 3 ساعات | Ending now |
 
-Unsupported expressions (for example "last year") return nothing; the user is asked to rephrase rather than given a guess. A bare Arabic "أحد" means "anyone", so only "الأحد" / "يوم الأحد" is Sunday.
+Unsupported expressions (for example "il y a longtemps") return nothing; the user is asked to rephrase rather than given a guess. A bare Arabic "أحد" means "anyone", so only "الأحد" / "يوم الأحد" is Sunday.
 
 ## Follow-up questions
 
@@ -49,5 +50,6 @@ Rule-based lists for ethnicity/skin colour, religion (including religious clothi
 - 24 December 2026 · Producer `r02-planner/0.3.2`, from the first [follow-up measurement](Retrieval_Evaluation.md#follow-up-questions-24-december-2026): a follow-up that changes the subject keeps the action, and Tunisian "البارح" (yesterday) is resolved. "ساك" followed by an Arabic question mark is now a generic bag.
 - 26 December 2026 · Producer `r02-planner/0.3.3`, from Mohamed Elgheith's [HallWide pilot](HallWide_SurvQA_Pilot.md): "pendant l'enregistrement" uses the chosen period instead of `UNRESOLVED_TIME` (question 002), and a carried object needs a bag in the question (question 001, "a handheld device" planned as a handbag). Clothing with no attribute field (hoodie, long sleeves, printed T-shirt) can only reach retrieval through `search_text`.
 - 26 December 2026 · Seconds in clock times ("avant 22:00:40" was read as "avant 22:00") and a clock time alone, found by the [first Recall@5 run](Retrieval_Evaluation.md#first-recall5-on-real-footage-26-december-2026) (boutheina-009, gheith-mahmoud-041).
-- Not yet covered: years and other long periods, named camera matching beyond the LLM.
+- 27 December 2026 · Years (this year, last year, a year after a word) and a month or day of last year. R16 cases en-44, fr-40 and ar-39 were annotated as refusals; they now expect 2025.
+- Not yet covered: decades and vaguer periods ("il y a longtemps"), named camera matching beyond the LLM.
 - 17 December 2026 · `tests/test_query_planner.py` passed (62 tests) with a scripted fake LLM, outside Docker. Ruff and Black passed for the planner files. Planner field accuracy (≥ 90 % on 150 questions) is not measured.
