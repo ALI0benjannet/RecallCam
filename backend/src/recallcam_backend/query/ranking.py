@@ -167,16 +167,17 @@ class Ranker:
         self, query_id: UUID, plan: QueryPlan, scope: SearchScope, catalogue: Catalogue
     ) -> RankingReport:
         weights = route(plan)
-        # A count of events some camera in scope cannot record (no line or zone, and none
-        # recorded there): the SQL count misses that camera, so there is none, the clips are
-        # searched instead, and the agent counts with its tools (R11 never trusts a missing
-        # count).
-        blind = (
+        # A count of 0 for events some camera in scope cannot record (no line or zone, and
+        # none recorded there) says nothing: there is then no count, the clips are searched
+        # instead, and the agent counts with its tools (R11 never trusts a missing count).
+        # A positive count stands (agreed with Ons): it is decided after the first search, so
+        # every chunk retriever is searched while it may apply.
+        maybe_blind = (
             self.drop_blind_counts
             and plan.question_type == QuestionType.COUNTING
             and bool(self._blind_cameras(plan, scope))
         )
-        if blind:
+        if maybe_blind:
             weights = CHUNK_RETRIEVERS
         by_retriever: dict[Retriever, list[list[RetrievalHit]]] = {}
         skipped: dict[Retriever, str] = {}
@@ -191,6 +192,11 @@ class Ranker:
                 if retriever in weights and (index == 0 or not text_free):
                     by_retriever.setdefault(retriever, []).append(hits)
 
+        blind = maybe_blind and not count
+        if maybe_blind and not blind:  # events were counted: back to the SQL-only route
+            weights = route(plan)
+            by_retriever = {r: lists for r, lists in by_retriever.items() if r in weights}
+            skipped = {r: reason for r, reason in skipped.items() if r in weights}
         if blind:
             count = None
         elif plan.aggregation == Aggregation.COUNT and count is None:

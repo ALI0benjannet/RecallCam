@@ -169,6 +169,23 @@ def test_one_camera_without_lines_in_scope_is_enough_to_drop_the_count():
     assert Ranker(two)._blind_cameras(counting, only_lined) == set()
 
 
+def test_a_positive_count_stands_even_with_a_camera_without_lines():
+    # Ons's example: entries on CAM (with events), nothing on a camera without lines. The
+    # count is right for what was recorded and stays; only a count of 0 is dropped.
+    from uuid import UUID as Id
+
+    other = Id("99999999-9999-4999-8999-0000000000b1")
+    scope = SearchScope(camera_ids=frozenset({CAM, other}), revision_ids=SCOPE.revision_ids)
+    counting = plan(
+        question="How many entries?", question_type="Q2", aggregation="count", event_types=["ENTRY"]
+    )
+    ranker = Ranker(build_search())
+    assert ranker._blind_cameras(counting, scope) == {other}  # it may apply…
+    results = ranker.rank(QUERY, counting, scope, CATALOGUE).results
+    assert results.count and results.count > 0  # …but the entries were counted
+    assert {h.retriever for c in results.candidates for h in c.found_by} == {Retriever.SQL_EVENTS}
+
+
 def test_recorded_events_keep_the_sql_count_even_without_known_lines(search):
     # The synthetic store has ENTRY events but no configuration rows: events prove the type
     # is recordable, so the count stands and Q2 stays on SQL events.
