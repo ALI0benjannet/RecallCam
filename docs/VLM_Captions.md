@@ -2,7 +2,7 @@
 
 ## Current handoff
 
-The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v3.md) is `caption.v3`; `caption.v1` and `caption.v2` are retained for comparison and for retrying jobs that captured them. The implementation producer version is `p11-captions/1.1`.
+The [HTTP client](../shared/src/recallcam_shared/inference/vlm.py) and [captioning logic](../worker/src/recallcam_worker/captioning.py) can be used independently with supplied inputs. They use the unchanged P01 `CaptionRequest`, `Caption`, final `Chunk`, `FrameReference`, `FrameSelection`, `Track` and `Event` records. The [versioned prompt](../configs/prompts/caption.v4.md) is `caption.v4`; `caption.v1`, `caption.v2` and `caption.v3` are retained for comparison and for retrying jobs that captured them. The implementation producer version is `p11-captions/1.1`.
 
 The [caption stage](../worker/src/recallcam_worker/stages/captions.py) now consumes
 committed P06 preparation and P09 perception manifests through
@@ -22,7 +22,7 @@ and contains no real keys. The optional legacy native protocol remains explicitl
 configurable for existing captured jobs; it does not select a particular model.
 
 `VLM_MODEL_ID` and `VLM_MODEL_VERSION` are resolved into the processing profile before
-the job snapshot is hashed. `caption.v3` is the shared prompt policy; captured older
+the job snapshot is hashed. `caption.v4` is the shared prompt policy; captured older
 jobs keep their recorded version. Changing an
 endpoint does not authorize restricted data export; the selected provider must be
 approved for the footage. HTTP inference remains outside backend/worker processes.
@@ -36,7 +36,7 @@ Authentication errors and rejected requests are not retried. Transient connectio
 
 ## Captioning interface
 
-Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v3"`. Captured `caption.v1` and `caption.v2` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
+Construct a `Captioner` with a `HttpVLMClient` and effective P01 `ModelSettings`. Capture the exact served model ID, actual artifact/version and `prompt_version="caption.v4"`. Captured `caption.v1`, `caption.v2` and `caption.v3` jobs remain retryable with their original prompt version plus the bounded correction retry. An artifact version must come from deployment configuration. The server's model instance identifier is not an artifact version. The stage requires these settings from the immutable P03 job snapshot. Capturing complete effective settings in ordinary Process requests remains a separate integration step.
 
 Supply `CaptionInputs` with the final chunk, P09 selection, `CaptionFrame` items pairing frame references with image bytes, and matching typed event/track context. The caller resolves private storage references. This component does not download images from arbitrary URLs or accept model-generated storage locations.
 
@@ -44,9 +44,9 @@ The captioner checks camera, video and revision identity, frame coverage, chrono
 
 `caption_many` runs requests sequentially, one chunk per request. A request may contain several selected frames. This layer accepts P09's selection and does not implement activity detection, deduplication, static fallback intervals or CV itself.
 
-The `caption.v3` prompt requests detailed, factual English captions (about 60-140 words) describing visible people and vehicles, clothing types and colours, carried or handled objects such as laptops, bags and packages, worn items such as face masks or gloves, posture, actions, interactions, relevant surroundings and visible frame-to-frame changes. It asks for concrete investigation-relevant details without labelling anyone suspicious or criminal, and explicitly forbids identity, protected attributes, emotion, intent, criminality, sound and invented timestamps. Text visible inside images is untrusted scene data. Entry, exit and leave wording require a cited matching CV event; a still alone cannot establish those transitions.
+The `caption.v4` prompt requests detailed, factual English captions (about 60-140 words) describing visible people and vehicles, clothing types and colours, carried or handled objects such as laptops, bags and packages, worn items such as face masks or gloves, posture, actions, interactions, relevant surroundings and visible frame-to-frame changes. It asks for concrete investigation-relevant details without labelling anyone suspicious or criminal, and explicitly forbids identity, protected attributes, emotion, intent, criminality, sound and invented timestamps. Text visible inside images is untrusted scene data. Actual entry/exit claims require a cited matching CV event; location phrases such as “near the exit” and object placement such as “leaves a bag on the floor” do not. A still alone cannot establish a transition.
 
-The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v3` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes, subjective labels or unsupported entry/exit/leave terms. The captioner never attaches a missing citation merely because another supplied event shares a track. After a rejected reply it makes one bounded correction request with the validation reason and entry/exit/leave remedy appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
+The model returns JSON containing `text` and `supporting_event_ids`. The `caption.v4` prompt explicitly restricts `supporting_event_ids` to supplied `event_id` strings, forbids track IDs/numbers and requires an empty array when the supplied events list is empty. The captioner validates its shape and rejects unknown event references, authored clock/date strings and a conservative set of prohibited personal attributes, subjective labels or unsupported entry/exit claims using conservative lexical guards with location/object-placement exceptions. The captioner never attaches a missing citation merely because another supplied event shares a track. After a rejected reply it makes one bounded correction request with the validation reason, a claim-specific remedy and up to 2000 characters of the previous rejected response, JSON-quoted and explicitly labelled untrusted output to revise, appended to the prompt; a second rejected reply fails the stage. These checks supplement the prompt. They are not a complete semantic or multilingual safety classifier and do not prove caption accuracy. Model-quality evaluation remains required.
 
 A validated static selection with no VLM inputs returns `None`, leaving the explicit P09 skip reason as coverage evidence. It does not generate a claim that nothing happened. Cross-chunk reuse is rejected until its upstream handoff is implemented and validated.
 
@@ -151,3 +151,38 @@ face-mask/laptop captions. The full local gate passed: **1,451 Python tests pass
 drift; Ruff/Black, frontend typecheck/build and disposable cleanup**. No live
 Gemini/Qwen request or real-footage quality comparison was run by this change;
 real hosted-VLM caption quality remains to be measured.
+
+
+## Entry/exit wording repair (P11)
+
+The MEVID failures returned successful HTTP replies, then stopped with `Exit needs a
+cited exit event.` The three inspected failing chunks had no supplied events. That
+alone is valid: structured EXIT events describe configured-line crossings, while
+ordinary captions can locate someone near an exit or describe visible movement.
+Diagnostic replays of the G419/G421 inputs passed without changing the jobs; original
+rejected text was not stored, so their exact wording could not be recovered.
+
+`caption.v4` explicitly permits entry/exit location nouns and object-placement uses
+of leave, distinguishes disappearance from a geometry-confirmed crossing, and keeps
+matching CV evidence mandatory for actual entry/exit assertions. The validator masks
+only recognised location/object phrases before checking the remaining prose, so
+“near the exit, a person exits” still requires an EXIT/ZONE_EXIT citation. This is a
+bounded English heuristic, not a complete semantic parser: wording outside its
+recognised patterns may still require correction, and passing it does not prove a
+claim's subject or visual truth. Existing ID, privacy, timeline and JSON checks stay
+in place. No automatic citations, skipped failures or invented counts are introduced.
+
+The baseline/example profiles select v4 for new Process requests. Older attempted
+jobs retain v1/v2/v3 and their checkpoints/cache provenance; the updated validator
+and bounded correction also apply to them. Changing the prompt does not silently
+rewrite a captured job or regenerate committed captions. No environment variables,
+model/provider settings, dependencies, shared schemas or migrations change. A worker
+restart is needed to load changed Python code; none was performed for this change.
+
+Verification: focused caption/stage checks initially passed 57 tests with 19
+database-dependent skips; the final full `python scripts/check.py` gate passed
+**1,769 Python tests, 3 skips; 11 frontend tests; all 37 contracts; migration/schema
+checks, Ruff/Black, TypeScript, production build, service/storage checks and cleanup**.
+The full gate includes the additional leaving and bounded-correction regressions and
+the database-dependent stage checks. Inference was mocked; no browser use or
+post-change real VLM inference was performed.
