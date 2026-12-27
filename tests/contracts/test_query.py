@@ -94,13 +94,15 @@ def _results():
     return deepcopy(load("ranked_results"))
 
 
-def test_counting_results_require_count():
+def test_count_belongs_to_counting_results_and_may_be_unknown():
     data = _results()
-    data["plan"] |= dict(question_type="Q2", aggregation="count")
-    with pytest.raises(ValidationError):
-        RankedResults.model_validate(data)
     data["count"] = 1
+    with pytest.raises(ValidationError):  # not a counting plan
+        RankedResults.model_validate(data)
+    data["plan"] |= dict(question_type="Q2", aggregation="count")
     assert RankedResults.model_validate(data).count == 1
+    # No camera in scope can record the planned events: unknown, not zero (R05).
+    assert RankedResults.model_validate(data | {"count": None}).count is None
 
 
 @pytest.mark.parametrize(

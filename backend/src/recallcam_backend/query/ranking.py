@@ -20,8 +20,15 @@ from typing import Protocol
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from recallcam_backend.query.authorization import Catalogue, DropReason, filter_visible
-from recallcam_backend.query.retrieval import HybridSearch, RetrievalHit, SearchScope, query_text
+from recallcam_backend.query.retrieval import (
+    EventQuery,
+    HybridSearch,
+    RetrievalHit,
+    SearchScope,
+    query_text,
+)
 from recallcam_shared.contracts.common import TimeRange
+from recallcam_shared.contracts.enums import EventType
 from recallcam_shared.contracts.evidence import ClipReference
 from recallcam_shared.contracts.query import (
     Aggregation,
@@ -33,7 +40,7 @@ from recallcam_shared.contracts.query import (
     RetrieverHit,
 )
 
-PRODUCER_VERSION = "r05-ranking/0.2"
+PRODUCER_VERSION = "r05-ranking/0.3"
 RRF_K = 60
 
 CHUNK_RETRIEVERS = {
@@ -72,6 +79,27 @@ class Reranker(Protocol):
 
 class RankingUnavailable(Exception):
     """The routed evidence cannot answer this plan (for example no SQL count)."""
+
+
+# What P09 needs to record an event type: crossing a line, or being in a zone. STOP and
+# LOITERING need neither.
+NEEDS_AREA = {
+    EventType.ENTRY: "line",
+    EventType.EXIT: "line",
+    EventType.ZONE_ENTER: "zone",
+    EventType.ZONE_EXIT: "zone",
+    EventType.DWELL: "zone",
+}
+
+
+def unrecordable(plan: QueryPlan, area_kinds: set[str]) -> bool:
+    """Whether a camera with these kinds of named areas can record none of the planned types.
+
+    "How many times did she go through the door?" planned with ENTRY, on a camera with no
+    line, has a SQL count of zero that says nothing about the question.
+    """
+    needed = [NEEDS_AREA.get(kind) for kind in plan.event_types]
+    return bool(needed) and all(kind is not None and kind not in area_kinds for kind in needed)
 
 
 def route(plan: QueryPlan) -> dict[Retriever, float]:
@@ -129,6 +157,9 @@ class Ranker:
     top_k: int = 20
     rerank_depth: int = 30
     low_confidence_below: float = 0.02  # uncalibrated placeholder (R11)
+    # The first ranking of a question drops a count some camera cannot record; tool calls
+    # (R09) keep theirs, since their line, zone or track filters choose the cameras.
+    drop_blind_counts: bool = True
     max_variants: int = 3
     id_factory: Callable[[str], UUID] = field(default=lambda key: uuid5(NAMESPACE_URL, key))
 
@@ -136,6 +167,17 @@ class Ranker:
         self, query_id: UUID, plan: QueryPlan, scope: SearchScope, catalogue: Catalogue
     ) -> RankingReport:
         weights = route(plan)
+        # A count of events some camera in scope cannot record (no line or zone, and none
+        # recorded there): the SQL count misses that camera, so there is none, the clips are
+        # searched instead, and the agent counts with its tools (R11 never trusts a missing
+        # count).
+        blind = (
+            self.drop_blind_counts
+            and plan.question_type == QuestionType.COUNTING
+            and bool(self._blind_cameras(plan, scope))
+        )
+        if blind:
+            weights = CHUNK_RETRIEVERS
         by_retriever: dict[Retriever, list[list[RetrievalHit]]] = {}
         skipped: dict[Retriever, str] = {}
         count = None
@@ -149,7 +191,9 @@ class Ranker:
                 if retriever in weights and (index == 0 or not text_free):
                     by_retriever.setdefault(retriever, []).append(hits)
 
-        if plan.aggregation == Aggregation.COUNT and count is None:
+        if blind:
+            count = None
+        elif plan.aggregation == Aggregation.COUNT and count is None:
             raise RankingUnavailable(
                 f"Counting needs the event store: {skipped.get(Retriever.SQL_EVENTS, 'no count')}."
             )
@@ -180,6 +224,24 @@ class Ranker:
             low_confidence=low and plan.aggregation != Aggregation.COUNT,
         )
         return RankingReport(results=results, skipped=skipped, dropped=dropped)
+
+    def _blind_cameras(self, plan: QueryPlan, scope: SearchScope) -> set[UUID]:
+        """Cameras in scope that cannot record any planned event type: no line or zone for
+        it in their configuration, and no such event recorded. Empty when the event store
+        cannot tell, so the SQL count is kept."""
+        store = getattr(self.search.events, "store", None)
+        if not plan.event_types or not hasattr(store, "areas"):
+            return set()
+        kinds: dict[UUID, set[str]] = {}
+        for area in store.areas(scope):
+            kinds.setdefault(area.camera_id, set()).add(area.kind)
+        blind = {c for c in scope.camera_ids if unrecordable(plan, kinds.get(c, set()))}
+        if blind and hasattr(store, "count_by"):
+            recorded = store.count_by(
+                EventQuery(event_types=tuple(plan.event_types)), scope, "camera", "UTC"
+            )
+            blind = {c for c in blind if not recorded.get(str(c))}
+        return blind
 
     @staticmethod
     def _fuse(weighted_lists: list[tuple[float, list[RetrievalHit]]]):

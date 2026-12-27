@@ -24,6 +24,7 @@ from recallcam_backend.query.ranking import (
     grounding_window,
     route,
 )
+from recallcam_backend.query.retrieval import SearchScope
 from recallcam_shared.contracts.query import QuestionType, RankedResults, Retriever
 
 
@@ -116,6 +117,82 @@ def test_counting_without_event_type_also_searches_the_clips(search):
     assert results.count is not None  # still returned; R11 decides whether it answers
     found = {h.retriever for c in results.candidates for h in c.found_by}
     assert found - {Retriever.SQL_EVENTS}, found
+
+
+def test_counting_events_no_camera_can_record_gives_no_count_but_clips():
+    # gheith-mahmoud-036: "How many times did she go through the door?" planned with ENTRY on
+    # a camera without lines. Its SQL count of 0 says nothing: no count, and the clips.
+    from recallcam_backend.query.retrieval import HybridSearch
+    from recallcam_backend.query.retrieval.hybrid import EventRetriever
+    from recallcam_backend.query.retrieval.memory import InMemoryEventStore
+
+    search = build_search()
+    no_lines = InMemoryEventStore(CHUNKS, [], [])  # no configuration, no event
+    blind = HybridSearch(**{**search.__dict__, "events": EventRetriever(no_lines)})
+    counting = plan(
+        question="How many times did the person go through the door?",
+        question_type="Q2",
+        aggregation="count",
+        event_types=["ENTRY"],
+    )
+    results = Ranker(blind).rank(QUERY, counting, SCOPE, CATALOGUE).results
+    assert results.count is None  # unknown, not zero: R11 counts with its tools
+    assert {h.retriever for c in results.candidates for h in c.found_by} - {Retriever.SQL_EVENTS}
+
+
+def test_one_camera_without_lines_in_scope_is_enough_to_drop_the_count():
+    # The diagnostic run of gheith-mahmoud-036 searched HallWide (a line) and citic-pc (none):
+    # a count over both would miss citic-pc, so there is no count.
+    from uuid import UUID as Id
+
+    from recallcam_backend.query.retrieval import HybridSearch
+    from recallcam_backend.query.retrieval.hybrid import EventRetriever
+    from recallcam_backend.query.retrieval.memory import InMemoryEventStore
+    from recallcam_backend.query.retrieval.ports import StoredConfiguration
+
+    other = Id("99999999-9999-4999-8999-0000000000b1")
+    lined = StoredConfiguration(
+        Id("99999999-9999-4999-8999-0000000000b2"),
+        CAM,
+        1,
+        {"lines": [{"line_id": str(other), "name": "Door"}], "zones": []},
+    )
+    store = InMemoryEventStore(CHUNKS, [], [], [lined])  # CAM has a line, `other` has none
+    search = build_search()
+    two = HybridSearch(**{**search.__dict__, "events": EventRetriever(store)})
+    scope = SearchScope(camera_ids=frozenset({CAM, other}), revision_ids=SCOPE.revision_ids)
+    counting = plan(
+        question="How many entries?", question_type="Q2", aggregation="count", event_types=["ENTRY"]
+    )
+    assert Ranker(two)._blind_cameras(counting, scope) == {other}
+    only_lined = SearchScope(camera_ids=frozenset({CAM}), revision_ids=SCOPE.revision_ids)
+    assert Ranker(two)._blind_cameras(counting, only_lined) == set()
+
+
+def test_recorded_events_keep_the_sql_count_even_without_known_lines(search):
+    # The synthetic store has ENTRY events but no configuration rows: events prove the type
+    # is recordable, so the count stands and Q2 stays on SQL events.
+    counting = plan(
+        question="How many entries?", question_type="Q2", aggregation="count", event_types=["ENTRY"]
+    )
+    results = Ranker(search).rank(QUERY, counting, SCOPE, CATALOGUE).results
+    assert results.count and results.count > 0
+    assert {h.retriever for c in results.candidates for h in c.found_by} == {Retriever.SQL_EVENTS}
+
+
+def test_unrecordable_needs_every_planned_type_to_be_impossible():
+    from recallcam_backend.query.ranking import unrecordable
+
+    def kinds(*types):
+        return plan(question_type="Q2", aggregation="count", event_types=list(types))
+
+    assert unrecordable(kinds("ENTRY"), set())
+    assert unrecordable(kinds("ENTRY", "DWELL"), set())
+    assert not unrecordable(kinds("ENTRY"), {"line"})
+    assert unrecordable(kinds("DWELL"), {"line"})  # dwell needs a zone
+    assert not unrecordable(kinds("STOP"), set())  # stops need no area
+    assert not unrecordable(kinds("ENTRY", "STOP"), set())
+    assert not unrecordable(kinds(), set())
 
 
 def test_counting_without_event_store_is_unavailable(search):

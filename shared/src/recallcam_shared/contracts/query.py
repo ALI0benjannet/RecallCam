@@ -224,8 +224,10 @@ class RankedResults(QueryRecord):
         if scores != sorted(scores, reverse=True):
             raise ValueError("Candidates must be ordered by descending score.")
         unique([c.candidate_id for c in self.candidates], "candidate_id")
-        if (self.count is not None) != (self.plan.aggregation == Aggregation.COUNT):
-            raise ValueError("count is required for counting plans and only for them.")
+        # A counting plan may have no count: none of its cameras can record the planned
+        # events (R05 `unrecordable`), so a SQL count of 0 would say nothing.
+        if self.count is not None and self.plan.aggregation != Aggregation.COUNT:
+            raise ValueError("count belongs to counting plans only.")
         plan_cameras = set(self.plan.camera_ids)
         window = self.plan.time_range
         for candidate in self.candidates:
