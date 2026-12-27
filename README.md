@@ -19,6 +19,12 @@ Dockerfile   Python app and worker targets, with shared application layers
 compose.yaml Full development stack; native LLM/VLM remain outside Docker
 ```
 
+## Camera simulator
+
+To replay one or more videos as a camera, run `python scripts/camera_simulator.py`
+on your desktop. [Setup and usage](docs/Camera_Simulator.md) cover FFmpeg, the
+camera picker and two-minute uploads. Processing is manual.
+
 ## Requirements and configuration
 
 For a small shared development dataset, the [MEVID sample download guide](configs/footage/mevid-sample/README.md)
