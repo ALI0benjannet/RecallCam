@@ -100,6 +100,8 @@ Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 (all 20, Q3 included) | 20 | 17 | 35.3 % | **70.6 %** | 70.6 % | 48.5 % | 0/3 |
 | 2 (after the R02 fixes below, Q3 left out) | 18 | 15 | 33.3 % | **73.3 %** | 80.0 % | 48.2 % | 0/3 |
+| 3 (27 Dec, + camera-day `citic-dev-hallseg`) | 35 | 29 | 31.0 % | **72.4 %** | 86.2 % | 50.2 % | 1/6 |
+| 4 (27 Dec, + R05 0.3: no count of 0 for events a camera cannot record) | 35 | 29 | 41.4 % | **79.3 %** | 96.6 % | 58.6 % | 1/6 |
 
 Reading the misses:
 
@@ -110,7 +112,20 @@ Reading the misses:
 - **Run-to-run variation.** The planner's search text changes between runs, so ranks moved by one to three places (boutheina-001 4 → 5, gheith-mahmoud-040 2 → 6, gheith-mahmoud-042 3 → 5). Twenty questions are too few to separate a 3-point change from noise.
 - **Unanswerable questions are never flagged** (0/3): `low_confidence` still uses the uncalibrated placeholder threshold (R11).
 
-Next: the same command after the SurvQA blind review, on more camera-days, and per question type.
+**Two cameras (runs 3 and 4, 27 December 2026).** A second camera-day, `citic-dev-hallseg` (CITIC HallSeg, 8 min 54 s), built from the same release with `recallcam_shared.camera_days` and imported the same way on an app camera `citic-hallseg` (no line or zone; its configuration was saved before processing, which then needed one attempt). Questions: the 37 SurvQA development questions on `citic-pc` or `citic-hallseg` alone, by Boutheina, Gheith Mahmoud and Ons; Q3 left out (4), 35 scored, 29 answerable, 6 unanswerable, still unreviewed. Run 3 used the main branch with the years change (#92) but before R05 0.3 (#91, #93); run 4 after them.
+
+| Run | Camera | Answerable | Recall@1 | Recall@5 | Recall@10 |
+| --- | --- | --- | --- | --- | --- |
+| 3 | citic-pc | 15 | 33.3 % | 80.0 % | 80.0 % |
+| 3 | citic-hallseg | 14 | 28.6 % | 64.3 % | 92.9 % |
+| 4 | citic-pc | 15 | 40.0 % | 80.0 % | 93.3 % |
+| 4 | citic-hallseg | 14 | 42.9 % | 78.6 % | 100 % |
+
+- **Counts on cameras without lines (R05 0.3).** gheith-mahmoud-036 (citic-pc) and gheith-mahmoud-046 (citic-hallseg) returned no candidate in run 3: their plans name an event type that a camera without a line cannot record, so the count went to SQL events only and found 0. In run 4 they rank their evidence first and third. Their answers still need a line on the door (Ons's R11 now says they cannot be counted).
+- **Generic clips first on HallSeg.** In run 3, gheith-mahmoud-047 to 050 ranked their evidence sixth to eighth behind the same three clips (22:00:00, 22:00:08, 22:02:56), whose captions match most questions. A reranker (R05) is the next step for Recall@1.
+- **Variation between runs.** Without a code change, gheith-mahmoud-048 moved from 6 to 1, ons-002 from 3 to 1, gheith-mahmoud-040 from 2 to 6, and boutheina-006 and ons-009 from 4 to 5: with 29 questions, a difference of one question is 3.4 points.
+
+Next: the same command after the SurvQA blind review, on the three other camera-days, and per question type.
 
 ## Status
 
