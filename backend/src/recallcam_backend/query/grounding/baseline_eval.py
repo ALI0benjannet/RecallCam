@@ -8,8 +8,15 @@ Protocol (UCA temporal sentence grounding): each source video is one window, eac
 sentence one query with its annotated span. Frames are decoded once per video at the
 baseline rate and encoded once, then reused for all of its sentences. The report holds
 R1@0.3/0.5/0.7, mIoU and mAP (shared R06/R07 metrics), latency, and an error analysis
-by span length and by failure kind. Needs FFmpeg and the `embeddings` runtime (worker
-image). Footage and reports stay under the git-ignored data/ folder.
+by span length and by failure kind.
+
+With `--survqa` instead of `--uca`, the queries are the SurvQA development questions
+answered by moments (Q1, Q4) on one camera-day, and `--videos` holds the camera-day
+videos (<camera-day id>.mp4). Without `--padding` the windows are whole days: raise
+`--max-window` above the day's length. These are pilot figures on unreviewed labels.
+
+Needs FFmpeg and the `embeddings` runtime (worker image). Footage and reports stay under
+the git-ignored data/ folder.
 """
 
 import argparse
@@ -136,12 +143,54 @@ def load_uca(path: Path) -> list[Query]:
     return queries
 
 
+SURVQA_MOMENT_TYPES = ("Q1", "Q4")  # questions answered by moments of one video
+
+
+def survqa_queries(items: Sequence[dict[str, Any]]) -> list[Query]:
+    """Exported SurvQA items as grounding queries on their camera-day video.
+
+    Keeps answerable Q1 (one moment) and Q4 (all the moments) questions on a single
+    camera-day: the video is the camera-day, named by its id, and the evidence
+    intervals become spans in seconds from the start of the day.
+    """
+    queries = []
+    for item in items:
+        if (
+            item["type"] not in SURVQA_MOMENT_TYPES
+            or not item["answerable"]
+            or len(item["camera_days"]) != 1
+            or not item["evidence"]
+        ):
+            continue
+        start = datetime.fromisoformat(item["period"]["start"])
+        end = datetime.fromisoformat(item["period"]["end"])
+        spans = tuple(
+            sorted(
+                (
+                    (datetime.fromisoformat(span["start"]) - start).total_seconds(),
+                    (datetime.fromisoformat(span["end"]) - start).total_seconds(),
+                )
+                for span in item["evidence"]
+            )
+        )
+        queries.append(
+            Query(
+                item["id"],
+                item["camera_days"][0],
+                item["question"].strip(),
+                (end - start).total_seconds(),
+                spans,
+            )
+        )
+    return queries
+
+
 def _window(query: Query, padding: float | None) -> TimeRange:
-    """Whole video, or the annotated span padded on each side like R05 `grounding_window`."""
+    """Whole video, or the annotated spans padded on each side like R05 `grounding_window`."""
     start, end = 0.0, query.duration
     if padding is not None:
-        span = query.spans[0]
-        start, end = max(0.0, span[0] - padding), min(query.duration, span[1] + padding)
+        first, last = query.spans[0][0], max(span[1] for span in query.spans)
+        start, end = max(0.0, first - padding), min(query.duration, last + padding)
     origin = datetime(2000, 1, 1, tzinfo=UTC)
     return TimeRange(
         t_start=start,
@@ -205,12 +254,14 @@ def run(
                 )
             )
             top = predicted[0] if predicted else None
-            truth = query.spans[0]
+            # With several spans (SurvQA Q4), the top moment is read against its best match.
+            truth = max(query.spans, key=lambda span: iou(top[:2], span)) if top else query.spans[0]
             rows.append(
                 {
                     "query_id": query.query_id,
                     "query": query.text,
                     "truth": truth,
+                    "spans": len(query.spans),
                     "top": top,
                     "iou": iou(top[:2], truth) if top else 0.0,
                     "bucket": _bucket(truth),
@@ -244,7 +295,13 @@ def run(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--uca", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--uca", type=Path, help="UCA JSON annotations")
+    source.add_argument(
+        "--survqa",
+        action="store_true",
+        help="SurvQA development questions (Q1/Q4, one camera-day each)",
+    )
     parser.add_argument("--videos", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=0, help="first N queries (0: all)")
@@ -282,7 +339,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         min_peak=args.min_peak,
         max_window_seconds=args.max_window,
     )
-    queries = load_uca(args.uca)
+    if args.survqa:
+        from recallcam_backend.query.evaluation.survqa import benchmark
+        from recallcam_backend.query.evaluation.survqa.__main__ import ROOT
+        from recallcam_backend.query.evaluation.survqa.records import load
+
+        data = load(ROOT)
+        if data.problems:
+            print("SurvQA has problems: run `survqa check` first.", file=sys.stderr)
+            return 1
+        queries = survqa_queries(benchmark.export_items(data, "development", unreviewed=True))
+        annotations = "SurvQA development questions (unreviewed included)"
+    else:
+        queries = load_uca(args.uca)
+        annotations = args.uca.name
     if args.limit:
         queries = queries[: args.limit]
 
@@ -305,7 +375,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "revision": args.revision,
         "params": asdict(params),
         "model_version": grounder_version,
-        "annotations": args.uca.name,
+        "annotations": annotations,
         "windows": "whole video" if args.padding is None else f"span ± {args.padding:g} s",
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -56,10 +56,41 @@ The report holds:
 
 Footage and reports stay under the git-ignored `data/` folder (specification §4).
 
+### SurvQA development questions
+
+```text
+python -m recallcam_backend.query.grounding.baseline_eval --survqa \
+    --videos <folder of <camera-day id>.mp4> --out data/evaluation/r06-survqa-dev.json \
+    --revision 8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6 --max-window 600 [--padding 30]
+```
+
+- The queries are the SurvQA development questions answered by moments: answerable Q1 (one moment) and Q4 (all the moments) on a single camera-day, unreviewed questions included. Counts (Q2), summaries (Q3), multi-camera (Q5) and yes/no (Q6) questions are left out.
+- The video is the camera-day (`data/camera_days/<id>/<id>.mp4`), and the evidence intervals become spans in seconds from the start of the day.
+- A Q4 question has several spans: the metrics match each prediction with its best span, and the error analysis reads the top moment against the span it overlaps most. With `--padding`, the window runs from the first span to the last, padded on each side.
+- Without `--padding` the window is the whole day (8 min 54 s for CITIC), so `--max-window` must be above it.
+
 ## Status
 
 - 20 December 2026 · Baseline and evaluation tool implemented. 14 tests with fake encoders, including FFmpeg sampling and a full report on a synthetic video. The opt-in real SigLIP check (`RECALLCAM_SIGLIP_TEST=1`, worker image) grounds red and blue segments of a synthetic video from English and French queries. The evaluation tool, run with the pinned SigLIP revision on a synthetic 12 s two-colour video, scored R1@0.7 100 % on its two queries. This only checks the tool works; it is not a quality result.
-- Not measured: UCA results, the comparison with R07 and threshold tuning. The UCA footage is not available locally yet.
+- 26 December 2026 · **First measurement on real footage: SurvQA development questions on the five CITIC camera-days.** 29 questions (15 with one evidence span, 14 with two or three), by Ali, Boutheina, Ons and Gheith Mahmoud, each checked on the video by its author but **not yet reviewed by a second person**: pilot figures, never validation or test results. SigLIP multilingual at the pinned revision, default parameters (1 frame per second, 3 s smoothing, threshold 0.6), worker container on Gheith Mahmoud's PC (CPU).
+
+  | Windows | R1@0.3 | R1@0.5 | R1@0.7 | mIoU | mAP@0.5 | Hit | Too short | Wrong place | Mean latency |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Whole day (534 s) | 13.8 % | 3.4 % | 3.4 % | 7.3 % | 2.6 % | 1 | 5 | 23 | 14.6 s |
+  | Evidence ± 30 s | 24.1 % | 6.9 % | 3.4 % | 17.4 % | 3.4 % | 2 | 14 | 13 | 31.2 s |
+
+  Reading the results:
+
+  - **The curve follows presence, not the question.** On a whole day, the top moment is almost the same for every question of a camera-day (382–390 s on HallWide and HallSeg, 194–196 s on PC), whatever the person, door or direction asked. The two CITIC participants are both dressed in dark colours, and SigLIP frames do not separate "the person dressed all in black" from "the person in the green-print T-shirt", nor "came out of the door" from "went through the door".
+  - **Order words are not grounded.** "The last time" or "the first time" (Q1) cannot be read from a similarity curve: gheith-mahmoud-039 and 040 (the last exit, 507–523 s) get a moment at 194–196 s or 480–484 s.
+  - **Moments are too short.** Around the evidence, 11 of the 15 one-span questions land in the right place but stop short: the median top moment lasts 4 s against 14 s for the labelled span. The threshold at 0.6 of the window's range keeps only the peak of the passage.
+  - **Several spans give nearly whole-day windows.** With several spans, the padded window runs from the first span to the last, so 9 of these 14 questions still miss the place.
+  - Latency includes decoding and encoding the window's frames on CPU; the first query of a whole day takes about 86 s.
+
+  Reports: `data/evaluation/r06-survqa-dev-whole.json` and `r06-survqa-dev-pad30.json` (git-ignored).
+
+  Next: tune the threshold and smoothing on these development questions (lower threshold, longer smoothing for 10–20 s passages), then compare with R07 on the same windows. Real gains on who and which door need person and track information (P08/P09) rather than whole-frame similarity.
+- Not measured: UCA results (the UCF-Crime footage, about 99 GB to download, does not fit on the PC) and the comparison with R07.
 - Not integrated: no backend `FrameSamples` reads stored originals yet, and the backend image has no embeddings runtime. Choosing where query and frame encoding run is the same pending decision as for P13 query encoders (Mohamed Elgheith, Boutheina).
 
 ## HTTP serving integration
