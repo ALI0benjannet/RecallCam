@@ -104,6 +104,7 @@ Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 
 | 4 (27 Dec, + R05 0.3: no count of 0 for events a camera cannot record) | 35 | 29 | 41.4 % | **79.3 %** | 96.6 % | 58.6 % | 1/6 |
 | 5 (27 Dec, same code, 20 scored candidates per question in the report) | 35 | 29 | 37.9 % | **79.3 %** | 96.6 % | 57.9 % | 1/6 |
 | 6 (27 Dec, + R05 0.4: first or last time) | 35 | 29 | **58.6 %** | **86.2 %** | 96.6 % | 70.1 % | 1/6 |
+| 7 (28 Dec, same code; citic-pc processed again, new captions and index) | 35 | 29 | **62.1 %** | **86.2 %** | 89.7 % | 71.4 % | 1/6 |
 
 Reading the misses:
 
@@ -138,6 +139,10 @@ Reading the misses:
 | 80-85 % | 48.3 % | 86.2 % |
 
 R05 0.4 uses 90 %. Run 6, with new planner calls, gave the simulated figures: boutheina-001, gheith-mahmoud-039, -040, -049, -050 and ons-001 rank their evidence first; boutheina-006 stays fourth. Other questions moved by planner variation only (ons-009 1 → 4, ons-002 3 → 1). **The threshold was chosen on the same seven questions**: it needs new first/last questions, ideally written by others, before it can be called a result.
+
+**Processing again changes the figures (run 7, 28 December 2026).** citic-pc was processed twice more (a door line, then without it, below), with the same code and the same configuration as runs 1-6 for the second one. New captions and a new index moved 11 questions by one to fifteen ranks: boutheina-001 fell from 1st to 16th, gheith-mahmoud-037 from 9th to 11th, boutheina-006 rose from 4th to 1st. Recall@1 and Recall@5 held (62.1 %, 86.2 %), Recall@10 fell from 96.6 % to 89.7 %. A difference of a few points between two runs is within this noise.
+
+**A side door cannot be counted with a line (28 December 2026).** citic-pc's SurvQA questions count passages through the door on the right of the corridor. A line in front of that door (configuration version 2) recorded no entry or exit over 25 tracks. Frame by frame, the detector first sees a person once she has stepped out into the corridor, about 60 px from the door, and she then walks along the right wall, parallel to the line: no ground point is ever observed in the doorway. Version 3 removed the line, so the camera stays unable to record ENTRY/EXIT and R05 0.3 still drops its count instead of answering 0.
 
 Next: the same command after the SurvQA blind review, on the three other camera-days, and per question type.
 
