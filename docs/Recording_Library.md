@@ -8,6 +8,20 @@ An administrator selects an active camera, the original file, a title and the ca
 
 Upload first registers metadata (`pending`), then sends the raw file with an authenticated streaming PUT. Video bytes are written to a generated scratch path, checked against the registered size and configured limit, and hashed with SHA-256. They are not converted to base64 or placed in PostgreSQL/Redis. After validation and private storage, the upload becomes `ready`. No indexing job is created. The library and detail view initially display **Not indexed**. Administrators can then choose [Process](Indexing_Queue.md) to request indexing and open the queue.
 
+**Camera archive** (`/archive`) groups ready [simulator clips](Camera_Simulator.md)
+by camera, captured timezone and local date. The web library sends
+`include_camera_clips=false` to keep manual uploads separate and retain administrator
+access to incomplete transfers. The API defaults to including all visible recordings
+for existing callers and upload recovery. The simulator reserves original filenames
+of the form `sim-<32 lowercase hex digits>-<at least 5 digits>.mp4`. A manual upload
+with that exact pattern also appears in the archive. This display convention does
+not grant permissions. Renaming the title has no effect on grouping.
+
+The archive paginates days before listing clips. A recording spanning midnight
+appears in both days with its original ID and playback offsets. Coverage uses the
+union of recorded intervals within the local day, including daylight saving changes.
+Playback requests a private URL for the selected clip through the usual audited route.
+
 The library has search, camera/upload-state filters, UTC period bounds and pagination. Period matching includes recordings overlapping the selected interval; the upper bound is exclusive. Entries without a known duration are matched by their start time. Each row displays the recording time in its own saved camera timezone. Upload time and recording time are distinct.
 
 All active authenticated roles can view stored recordings. Only administrators can register/upload, edit or delete. Incomplete, failed and deleting entries are visible only to administrators. The detail page supports retries with the original filename/size and keeps camera, source identity and recording timestamps immutable; a correction of that timeline currently requires replacing the unindexed entry.
@@ -57,6 +71,7 @@ A process killed without cleanup can leave scratch files or incomplete S3 multip
 | `POST /api/videos`                           | Administrator; register camera, filename, size, title/description and offset-aware recording start. |
 | `PUT /api/videos/{id}/content`               | Administrator; raw file body, streamed to bounded scratch storage.                                  |
 | `GET /api/videos`                            | Authenticated footage readers; paginated search/filter results with temporary thumbnail links.      |
+| `GET /api/videos/archive`                    | Footage readers. Filter camera days by `search` and local `day`. Page size defaults to 6, maximum 12. |
 | `GET /api/videos/{id}`                       | Same read policy; recording metadata, no storage credentials.                                       |
 | `PATCH /api/videos/{id}`                     | Administrator; title and description only.                                                          |
 | `POST /api/videos/{id}/playback`             | Footage readers; authorize a temporary original/thumbnail link, with administrative audit.          |

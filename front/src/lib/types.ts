@@ -238,3 +238,20 @@ export type CameraConfiguration = {
   created_at: string;
   reference_thumbnail_url: string | null;
 };
+
+export type ArchiveClip = {
+  video_id: string;
+  start: string;
+  end: string;
+  indexing_status: Video["indexing_status"];
+};
+
+export type CameraDay = {
+  camera_id: string;
+  camera_name: string;
+  day: string;
+  timezone: string;
+  start: string;
+  end: string;
+  clips: ArchiveClip[];
+};

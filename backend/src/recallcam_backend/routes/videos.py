@@ -2,7 +2,7 @@
 
 import asyncio
 import hashlib
-from datetime import UTC
+from datetime import UTC, date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.security import require_permission
 from recallcam_backend.services.audit import record_audit
+from recallcam_backend.services.camera_archive import SIMULATOR_CLIP, ArchivePage, camera_days
 from recallcam_backend.services.playback import read_preparation, request_preparation
 from recallcam_backend.services.videos import (
     claim_upload,
@@ -124,6 +125,7 @@ def list_videos(
     search: str = Query(default="", max_length=200),
     camera_id: UUID | None = None,
     upload_state: UploadState | None = None,
+    include_camera_clips: bool = True,
     start_from: AwareDatetime | None = None,
     end_before: AwareDatetime | None = None,
     page: int = Query(default=1, ge=1),
@@ -132,6 +134,9 @@ def list_videos(
     if start_from and end_before and start_from >= end_before:
         raise HTTPException(status_code=422, detail="The period end must be later than its start.")
     filters = []
+    if not include_camera_clips:
+        # Keep incomplete drafts reachable for administrator upload recovery.
+        filters.append(or_(Video.upload_state != "ready", ~SIMULATOR_CLIP))
     if current.role != Role.ADMINISTRATOR:
         filters.append(Video.upload_state == "ready")
     if upload_state:
@@ -199,6 +204,21 @@ def list_videos(
                 )
     response.headers["Cache-Control"] = "no-store"
     return VideoPage(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/archive", response_model=ArchivePage)
+@require_permission(Permission.FOOTAGE_READ)
+def list_camera_days(
+    response: Response,
+    current: CurrentUser,
+    session: DatabaseSession,
+    search: str = Query(default="", max_length=200),
+    day: date | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=6, ge=1, le=12),
+) -> ArchivePage:
+    response.headers["Cache-Control"] = "no-store"
+    return camera_days(session, search, day, page, page_size)
 
 
 @router.get("/{video_id}", response_model=VideoRead)

@@ -1,6 +1,7 @@
 import type {
   IndexingJob,
   JobPage,
+  CameraDay,
   Camera,
   CameraConfiguration,
   CameraGeometry,
@@ -125,6 +126,8 @@ export const api = {
   checkModel: (name: "llm" | "vlm", signal?: AbortSignal) =>
     request<ModelServiceStatus>(`/api/services/models/${name}/check`, { method: "POST", signal }),
   uploadPolicy: () => request<UploadPolicy>("/api/videos/upload-policy"),
+  cameraArchive: (params: URLSearchParams, signal?: AbortSignal) =>
+    request<Page<CameraDay>>(`/api/videos/archive?${params}`, { signal }),
   videos: (params: URLSearchParams) => request<Page<Video>>(`/api/videos?${params}`),
   video: (id: string) => request<Video>(`/api/videos/${id}`),
   createVideo: (body: VideoInput) =>

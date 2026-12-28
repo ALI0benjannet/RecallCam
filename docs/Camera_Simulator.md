@@ -1,7 +1,7 @@
 # Camera upload simulator (P16)
 
 Run one simulated camera per desktop window. Each sends clips from a local playlist
-to the existing [recording library](Recording_Library.md) at playback speed. Use this
+to the existing [recording API](Recording_Library.md) at playback speed. Use this
 for testing capture and storage before connecting a live RTSP recorder. **Process**
 is a separate administrator action. Each uploaded MP4 is an individual recording.
 
@@ -32,6 +32,20 @@ per playlist. Files play once, back to back. Original dates and gaps between fil
 ignored. Use a dedicated test camera if you need to distinguish simulated footage.
 The normal recording permissions, deletion and retention policies apply.
 
+## Camera archive in the web app
+
+Open **Workspace → Camera archive** (`/archive`) beneath **Recording library**.
+The first ready clip appears after upload on the next refresh (every 30 seconds).
+Search by camera name or choose a date in the camera's saved timezone. Select
+**View day** for playback. The timeline shows recorded intervals in green. Seek by
+camera time or choose a clip for finer seeking in the player. Contiguous clips play
+in sequence. Playback stops at a gap so you can choose the next recording.
+
+The daily view groups separate MP4s without merging files or filling missing time.
+Recorded duration counts overlapping footage once. The index count reflects the
+latest job per clip. Administrators can select **Open recording** to process a clip
+manually. There is no day-level processing job.
+
 ## Timing and storage
 
 The first frame starts at the simulation's current time after the playlist check.
@@ -57,7 +71,7 @@ content endpoint. A single local encoder prepares at most one clip ahead of the
 ordered uploader. Confirmed clips are removed from the temporary folder. An interrupted
 transfer retries with the same recording ID after checking storage state. An uncertain
 registration is looked up by its unique filename and camera. If the response cannot
-be matched safely, check the library before starting over.
+be matched safely, check the Camera archive and any incomplete drafts in Recording library before starting over.
 
 **Stop** interrupts preparation or the countdown and lets an in-flight transfer
 finish. **Resume uploads** continues the same playlist clock, catching up on delayed
@@ -71,12 +85,23 @@ and your system temporary folder before replaying a playlist.
 
 Run `python -m pytest -q tests/test_camera_simulator.py` with the development
 dependencies for generated MP4 joins, time offsets, permission checks, resume and
-lost upload acknowledgements. The HTTP target is mocked. The P16 RTSP transport,
-daily archive grouping and automated scheduling remain separate work.
+lost upload acknowledgements. The HTTP target is mocked. Run `tests/test_camera_archive.py` against
+the disposable test database and `npm test` in `front` for grouping and timeline tests.
+
+The simulator registers finished files over HTTP. The Stage 2
+[streaming requirement](RecallCam_Cahier_des_Charges.md#32-stage-2--weeks-8-to-10-advanced)
+still requires a MediaMTX RTSP source, continuous ingestion and a bounded delay to
+searchable results. A two-minute clip is an archive unit. Waiting for a complete clip
+before analysis can exceed the separate 30-second standing-query target in M7.
 
 Seven focused simulator tests passed, including real FFmpeg output against a
 mock backend with a controlled clock. A local offline check encoded a pair of
 five-minute G419 and G421 MEVID samples into five 120-second MP4s of 3,000
-frames each. The full isolated `python scripts/check.py` passed (1,753 Python
-tests passed, 3 skipped, 11 frontend tests, schema, build and cleanup).
-Interactive desktop acceptance and real server uploads from this tool are pending.
+frames each. The full isolated `python scripts/check.py` passed (1,788 Python
+tests passed, 3 skipped, 13 frontend tests, schema, build and cleanup).
+Archive verification used synthetic PostgreSQL rows for a local midnight, a
+23-hour day, filtering, permissions, pagination and separation of manual uploads.
+Frontend timeline tests cover gaps, overlaps and clip-relative seeking. Local HTTP
+checks returned 200 for the page, verified the navigation and viewer resources and
+returned 401 for signed-out archive requests. Interactive playback, desktop
+acceptance and real server uploads from this tool are pending.

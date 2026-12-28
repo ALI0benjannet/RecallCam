@@ -1,5 +1,6 @@
 import {
   Activity,
+  Archive,
   Bell,
   ScanSearch,
   Camera,
@@ -27,6 +28,13 @@ export const navigation: NavigationItem[] = [
   { href: "/", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
   { href: "/cameras", label: "Cameras", icon: Camera, group: "Workspace" },
   { href: "/library", label: "Recording library", icon: FileVideo, group: "Workspace" },
+  {
+    href: "/archive",
+    label: "Camera archive",
+    icon: Archive,
+    group: "Workspace",
+    permission: "footage:read",
+  },
   { href: "/chat", label: "Investigate", icon: MessageSquare, group: "Workspace" },
   {
     href: "/watch-rules",

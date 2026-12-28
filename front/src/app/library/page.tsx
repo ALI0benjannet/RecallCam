@@ -102,6 +102,7 @@ export default function LibraryPage() {
     const params = new URLSearchParams(query);
     params.set("page", String(page));
     params.set("page_size", "20");
+    params.set("include_camera_clips", "false");
     api
       .videos(params)
       .then((result) => {
@@ -146,7 +147,7 @@ export default function LibraryPage() {
     <>
       <PageHeading
         title="Recording library"
-        description="Browse original footage by camera and recording period. Stored videos are available before indexing."
+        description="Browse manual uploads by camera and recording period."
         action={
           canManage ? (
             <Button asChild>

@@ -15,6 +15,7 @@ export type RecordingPlaybackState = {
 };
 
 export type RecordingPlayerHandle = {
+  pause: () => void;
   getPlaybackState: () => RecordingPlaybackState | undefined;
   /** Seconds relative to the original recording, including before metadata loads. */
   seekTo: (seconds: number, options?: { play?: boolean }) => void;
@@ -28,6 +29,8 @@ type RecordingPlayerProps = {
   initialState?: RecordingPlaybackState;
   onPlaybackError: (code: number) => void;
   onResumeBlocked: () => void;
+  onEnded?: () => void;
+  onPosition?: (seconds: number) => void;
 };
 
 function boundedTime(seconds: number, duration: number) {
@@ -43,6 +46,8 @@ export function RecordingPlayer({
   initialState,
   onPlaybackError,
   onResumeBlocked,
+  onEnded,
+  onPosition,
 }: RecordingPlayerProps) {
   const media = useRef<HTMLVideoElement>(null);
   const restored = useRef(false);
@@ -51,6 +56,9 @@ export function RecordingPlayer({
   const errorReported = useRef(false);
 
   useImperativeHandle(ref, () => ({
+    pause() {
+      media.current?.pause();
+    },
     getPlaybackState() {
       const element = media.current;
       if (!element || element.readyState === 0) return initialState;
@@ -114,6 +122,10 @@ export function RecordingPlayer({
           playsInline
           preload="metadata"
           onLoadedMetadata={restorePlayback}
+          onEnded={onEnded}
+          onTimeUpdate={
+            onPosition ? (event) => onPosition(event.currentTarget.currentTime) : undefined
+          }
           onError={(event) => {
             if (errorReported.current) return;
             errorReported.current = true;
