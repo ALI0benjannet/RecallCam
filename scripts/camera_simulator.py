@@ -1,7 +1,8 @@
-"""Local P16 camera simulator. Run with python scripts/camera_simulator.py."""
+"""RecallCam desktop simulator. Replay a local playlist over RTSP."""
 
 import argparse
 import json
+import os
 import subprocess
 import time
 from collections.abc import Callable
@@ -257,264 +258,10 @@ class Simulation:
 
 
 def launch(api: CameraAPI):
-    # Keep Tk on the desktop only. The headless checks exercise the same simulation and HTTP code.
-    import tkinter as tk
-    from queue import Empty, SimpleQueue
-    from tkinter import filedialog, messagebox, ttk
+    # The publisher and CI remain usable on headless hosts without a Tk installation.
+    from camera_simulator_ui import Simulator
 
-    root = tk.Tk()
-    root.title("RecallCam · Camera simulator")
-    root.minsize(660, 510)
-    style = ttk.Style()
-    style.theme_use("clam")
-    style.configure(".", background="#F5F6F2", foreground="#203831", font=("Segoe UI", 11))
-    style.configure("TButton", padding=(10, 7), background="white", bordercolor="#E2E8DF")
-    style.configure("Primary.TButton", background="#246B54", foreground="white")
-    style.map(
-        "Primary.TButton",
-        background=[("disabled", "#E2E8DF"), ("active", "#163D32")],
-        foreground=[("disabled", "#64736B")],
-    )
-    style.configure("TEntry", padding=7, fieldbackground="white")
-    style.configure("TCombobox", padding=7)
-    root.columnconfigure(0, weight=1)
-    root.rowconfigure(0, weight=1)
-    form = ttk.Frame(root, padding=24)
-    form.grid(sticky="nsew")
-    form.columnconfigure(0, weight=1)
-    form.rowconfigure(6, weight=1)
-    ttk.Label(form, text="Camera simulator", font=("Segoe UI", 20, "bold")).grid(row=0, sticky="w")
-    ttk.Label(
-        form, text=f"{api.client.base_url}    ·    RTSP via MediaMTX    ·    Manual processing"
-    ).grid(row=1, sticky="w", pady=(4, 16))
-
-    account = ttk.Frame(form)
-    account.grid(row=2, sticky="ew")
-    for column, label in enumerate(["Administrator email", "Password"]):
-        account.columnconfigure(column, weight=1)
-        ttk.Label(account, text=label).grid(row=0, column=column, sticky="w")
-    email = ttk.Entry(account, width=24)
-    password = ttk.Entry(account, show="*", width=20)
-    email.grid(row=1, column=0, sticky="ew", padx=(0, 8))
-    password.grid(row=1, column=1, sticky="ew", padx=(0, 8))
-    renew = tk.BooleanVar(value=False)
-    remember = ttk.Checkbutton(
-        account, text="Keep password in memory to renew long sessions", variable=renew
-    )
-    remember.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
-    ttk.Label(form, text="Destination camera").grid(row=3, sticky="w", pady=(16, 4))
-    target = ttk.Combobox(form, state="disabled")
-    target.grid(row=4, sticky="ew")
-    bar = ttk.Frame(form)
-    bar.grid(row=5, sticky="ew", pady=(22, 8))
-    ttk.Label(bar, text="Playlist", font=("Segoe UI", 13, "bold")).pack(side="left")
-    playlist = tk.Listbox(
-        form,
-        height=7,
-        activestyle="dotbox",
-        exportselection=False,
-        bg="white",
-        fg="#203831",
-        selectbackground="#DDEBCE",
-        selectforeground="#163D32",
-        font=("Segoe UI", 11),
-        borderwidth=0,
-        highlightthickness=1,
-        highlightbackground="#E2E8DF",
-    )
-    playlist.grid(row=6, sticky="nsew")
-    scroll = ttk.Scrollbar(form, command=playlist.yview)
-    scroll.grid(row=6, column=1, sticky="ns")
-    playlist.configure(yscrollcommand=scroll.set)
-    ttk.Label(form, text="Files stream once in order. Stop closes the current clip.").grid(
-        row=7, sticky="w", pady=(8, 16)
-    )
-    status = tk.StringVar(value="Connect to load active cameras.")
-    ttk.Label(form, textvariable=status, wraplength=560).grid(row=8, sticky="w")
-    actions = ttk.Frame(form)
-    actions.grid(row=9, sticky="ew", pady=(16, 0))
-    files = []
-    cameras = []
-    messages = SimpleQueue()
-    session = None
-    busy = False
-
-    def refresh():
-        connect.configure(state="disabled" if busy else "normal")
-        for field in (email, password, remember):
-            field.configure(state="disabled" if busy else "normal")
-        target.configure(state="readonly" if cameras and not busy and not session else "disabled")
-        for button in edits:
-            button.configure(state="disabled" if busy or session else "normal")
-        start.configure(
-            text="Resume stream" if session else "Start camera",
-            state="normal" if not busy and cameras and files else "disabled",
-        )
-        stop.configure(state="normal" if busy and session else "disabled")
-        reset.configure(state="normal" if session and not busy else "disabled")
-
-    def edit(action):
-        if action == "Add videos":
-            paths = filedialog.askopenfilenames(
-                title="Choose footage",
-                filetypes=[
-                    ("Videos", "*.mp4 *.m4v *.mov *.mkv *.avi *.webm *.mpg *.mpeg"),
-                    ("All files", "*"),
-                ],
-            )
-            files.extend(sorted(Path(p) for p in paths))
-            index = len(files) - 1
-        elif playlist.curselection():
-            index = playlist.curselection()[0]
-            if action == "Remove":
-                files.pop(index)
-            else:
-                new = index + (1 if action == "Down" else -1)
-                if 0 <= new < len(files):
-                    files[index], files[new] = files[new], files[index]
-                    index = new
-        else:
-            return
-        playlist.delete(0, tk.END)
-        for i, path in enumerate(files, 1):
-            playlist.insert(tk.END, f"  {i:02d}     {path.name}")
-        if files:
-            index = min(index, len(files) - 1)
-            playlist.selection_set(index)
-            playlist.see(index)
-        refresh()
-
-    def work(action):
-        nonlocal busy
-        busy = True
-        refresh()
-
-        def task():
-            try:
-                result = action()
-                messages.put(("done", result))
-            except Exception as exc:
-                messages.put(("error", explain(exc)))
-
-        Thread(target=task, daemon=True).start()
-
-    def sign_in():
-        address, secret = email.get().strip(), password.get()
-        password.delete(0, tk.END)
-        status.set("Connecting…")
-        cameras.clear()
-        target.set("")
-        retain = renew.get()
-        work(lambda: connect_camera(api, address, secret, retain))
-
-    def clear_renewal():
-        if not renew.get():
-            api.credentials = None
-
-    remember.configure(command=clear_renewal)
-
-    def begin():
-        nonlocal session
-        if target.current() < 0:
-            status.set("Choose a camera first.")
-            return
-        if session is None:
-            session = Simulation(cameras[target.current()], files.copy())
-        session.stop.clear()
-        work(lambda: session.run(api, lambda message: messages.put(("status", message))))
-
-    def halt():
-        session.stop.set()
-        stop.configure(state="disabled")
-        status.set("Stopping the stream and closing the last clip…")
-
-    def discard():
-        nonlocal session
-        if session and not messagebox.askyesno(
-            "End this simulation?",
-            "Reset the playlist position? Stored recordings stay in RecallCam.",
-        ):
-            return
-        session = None
-        status.set("Ready to start a new simulation.")
-        refresh()
-
-    def poll():
-        nonlocal busy, session, cameras
-        while True:
-            try:
-                kind, value = messages.get_nowait()
-            except Empty:
-                break
-            if kind == "status":
-                status.set(value)
-                continue
-            busy = False
-            if kind == "error":
-                status.set(value)
-            elif value is not None:
-                cameras = value
-                target.configure(values=[f"{c['name']}   ·   {c['timezone']}" for c in cameras])
-                if cameras:
-                    target.current(
-                        next(
-                            (
-                                n
-                                for n, c in enumerate(cameras)
-                                if session and c["camera_id"] == session.camera["camera_id"]
-                            ),
-                            0,
-                        )
-                    )
-                if session and session.camera not in cameras:
-                    cameras = []
-                    target.set("")
-                    status.set(
-                        "The selected camera changed. Check its settings and end this session."
-                    )
-                else:
-                    status.set(
-                        "Connected. Choose a camera and add videos."
-                        if cameras
-                        else "Create an active camera first."
-                    )
-            elif session and session.finished:
-                session = None
-            refresh()
-        root.after(150, poll)
-
-    def close():
-        if busy:
-            if session:
-                halt()
-            return
-        if session:
-            discard()
-            if session:
-                return
-        root.destroy()
-
-    connect = ttk.Button(account, text="Connect", command=sign_in)
-    connect.grid(row=1, column=2)
-    edits = []
-    for name in ("Add videos", "Up", "Down", "Remove"):
-        btn = ttk.Button(
-            bar, text=name, width=11 if name == "Add videos" else 7, command=lambda a=name: edit(a)
-        )
-        btn.pack(side="left", padx=(10, 0))
-        edits.append(btn)
-    start = ttk.Button(actions, text="Start camera", style="Primary.TButton", command=begin)
-    start.pack(side="right")
-    stop = ttk.Button(actions, text="Stop", command=halt)
-    stop.pack(side="right", padx=8)
-    reset = ttk.Button(actions, text="End session", command=discard)
-    reset.pack(side="left")
-    password.bind("<Return>", lambda _: sign_in() if not busy else None)
-    root.protocol("WM_DELETE_WINDOW", close)
-    refresh()
-    email.focus_set()
-    poll()
-    root.mainloop()
+    Simulator(api).mainloop()
 
 
 def connect_camera(api, address, password, retain):
@@ -531,7 +278,7 @@ def explain(exc):
             return "Choose an active camera and reconnect."
         return f"RecallCam returned HTTP {code}. Check the camera and recorder services."
     if isinstance(exc, httpx.TransportError):
-        return "Cannot reach RecallCam. Check the backend connection and try again."
+        return "Cannot reach RecallCam. Start the local server and try again."
     if isinstance(exc, (FileNotFoundError, subprocess.SubprocessError)):
         return "Check the video files and that FFmpeg and FFprobe are installed."
     if isinstance(exc, ValueError):
@@ -539,10 +286,32 @@ def explain(exc):
     return "Camera simulation interrupted. Check the files, disk space and server."
 
 
+def local_port(name: str, fallback: int) -> int:
+    """Read only the two published ports. Never source or evaluate the project .env."""
+    value = os.environ.get(name)
+    config = Path(__file__).resolve().parents[1] / ".env"
+    if value is None and config.is_file():
+        for line in config.read_text(encoding="utf-8").splitlines():
+            key, _, setting = line.partition("=")
+            if key.strip() == name:
+                value = setting.split("#", 1)[0].strip().strip("\"'")
+    return int(value) if value and value.isdecimal() and 1 <= int(value) <= 65535 else fallback
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8000, help="Local RecallCam backend port")
-    parser.add_argument("--rtsp-port", type=int, default=8554, help="Local MediaMTX TCP port")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=local_port("BACKEND_PORT", 8000),
+        help="Local RecallCam backend port",
+    )
+    parser.add_argument(
+        "--rtsp-port",
+        type=int,
+        default=local_port("RTSP_PORT", 8554),
+        help="Local MediaMTX TCP port",
+    )
     args = parser.parse_args()
     if not all(1 <= port <= 65535 for port in (args.port, args.rtsp_port)):
         parser.error("Use ports from 1 to 65535.")
