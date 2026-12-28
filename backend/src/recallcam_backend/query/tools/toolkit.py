@@ -1084,7 +1084,9 @@ class Toolkit:
     ) -> tuple[RankedResults, dict[Retriever, str]]:
         """`filters` are R03 event filters that the plan cannot hold."""
         scope = self._scope(plan)
-        ranker, events = self.ranker, self.ranker.search.events
+        # Tool counts keep the SQL count: R05 drops it only for the question's first ranking.
+        ranker = replace(self.ranker, drop_blind_counts=False)
+        events = ranker.search.events
         if events is not None and (filters or by_track):
             only = _FilteredEvents(events.store, filters=filters or {}, by_track=by_track)
             search = HybridSearch(events=only, limit=ranker.search.limit)

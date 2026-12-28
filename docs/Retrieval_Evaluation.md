@@ -100,17 +100,46 @@ Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 (all 20, Q3 included) | 20 | 17 | 35.3 % | **70.6 %** | 70.6 % | 48.5 % | 0/3 |
 | 2 (after the R02 fixes below, Q3 left out) | 18 | 15 | 33.3 % | **73.3 %** | 80.0 % | 48.2 % | 0/3 |
+| 3 (27 Dec, + camera-day `citic-dev-hallseg`) | 35 | 29 | 31.0 % | **72.4 %** | 86.2 % | 50.2 % | 1/6 |
+| 4 (27 Dec, + R05 0.3: no count of 0 for events a camera cannot record) | 35 | 29 | 41.4 % | **79.3 %** | 96.6 % | 58.6 % | 1/6 |
+| 5 (27 Dec, same code, 20 scored candidates per question in the report) | 35 | 29 | 37.9 % | **79.3 %** | 96.6 % | 57.9 % | 1/6 |
+| 6 (27 Dec, + R05 0.4: first or last time) | 35 | 29 | **58.6 %** | **86.2 %** | 96.6 % | 70.1 % | 1/6 |
 
 Reading the misses:
 
 - **Seconds in clock times were ignored (R02, fixed).** boutheina-009 ("…avant 22:00:40 ?") became "before 22:00", an empty period before the recording, and was refused. A clock time alone ("22:05:15", copied without "at") was refused too (gheith-mahmoud-041); it now means around that time, and gheith-mahmoud-041 ranked its evidence second in run 2. A bare number is still not a time.
 - **Q3 summaries** (boutheina-005, gheith-mahmoud-044) returned no candidate in run 1, as designed: they are left out from run 2.
 - **A "no" answer outside the asked period.** boutheina-009 asks whether something happened before 22:00:40; the label says no and cites the passage that starts at 22:00:45. The ranking only searches the asked period, so it cannot reach that evidence; such Q6 cases measure the answer (R17) more than retrieval.
-- **Counting on a camera without lines.** gheith-mahmoud-036 ("How many times did the person dressed all in black go through the door…?") ranked its evidence first in run 1 and returned nothing in run 2: the planner chose an event type the second time, so the count went to SQL events only (R05), and a camera without lines has no ENTRY or EXIT events. To look at with R05 routing (a count whose event types the scope's cameras cannot produce) and the camera setup.
+- **Counting on a camera without lines.** gheith-mahmoud-036 ("How many times did the person dressed all in black go through the door…?") ranked its evidence first in run 1 and returned nothing in run 2: the planner chose an event type the second time, so the count went to SQL events only (R05), and a camera without lines has no ENTRY or EXIT events. Fixed on 27 December 2026 in R05 0.3 ([Fusion and ranking](Fusion_Ranking.md#status)): such a count now searches every chunk retriever and returns no count.
 - **Run-to-run variation.** The planner's search text changes between runs, so ranks moved by one to three places (boutheina-001 4 → 5, gheith-mahmoud-040 2 → 6, gheith-mahmoud-042 3 → 5). Twenty questions are too few to separate a 3-point change from noise.
 - **Unanswerable questions are never flagged** (0/3): `low_confidence` still uses the uncalibrated placeholder threshold (R11).
 
-Next: the same command after the SurvQA blind review, on more camera-days, and per question type.
+**Two cameras (runs 3 and 4, 27 December 2026).** A second camera-day, `citic-dev-hallseg` (CITIC HallSeg, 8 min 54 s), built from the same release with `recallcam_shared.camera_days` and imported the same way on an app camera `citic-hallseg` (no line or zone; its configuration was saved before processing, which then needed one attempt). Questions: the 37 SurvQA development questions on `citic-pc` or `citic-hallseg` alone, by Boutheina, Gheith Mahmoud and Ons; Q3 left out (4), 35 scored, 29 answerable, 6 unanswerable, still unreviewed. Run 3 used the main branch with the years change (#92) but before R05 0.3 (#91, #93); run 4 after them.
+
+| Run | Camera | Answerable | Recall@1 | Recall@5 | Recall@10 |
+| --- | --- | --- | --- | --- | --- |
+| 3 | citic-pc | 15 | 33.3 % | 80.0 % | 80.0 % |
+| 3 | citic-hallseg | 14 | 28.6 % | 64.3 % | 92.9 % |
+| 4 | citic-pc | 15 | 40.0 % | 80.0 % | 93.3 % |
+| 4 | citic-hallseg | 14 | 42.9 % | 78.6 % | 100 % |
+
+- **Counts on cameras without lines (R05 0.3).** gheith-mahmoud-036 (citic-pc) and gheith-mahmoud-046 (citic-hallseg) returned no candidate in run 3: their plans name an event type that a camera without a line cannot record, so the count went to SQL events only and found 0. In run 4 they rank their evidence first and third. Their answers still need a line on the door (Ons's R11 now says they cannot be counted).
+- **Generic clips first on HallSeg.** In run 3, gheith-mahmoud-047 to 050 ranked their evidence sixth to eighth behind the same three clips (22:00:00, 22:00:08, 22:02:56), whose captions match most questions. A reranker (R05) is the next step for Recall@1.
+- **Variation between runs.** Without a code change, gheith-mahmoud-048 moved from 6 to 1, ons-002 from 3 to 1, gheith-mahmoud-040 from 2 to 6, and boutheina-006 and ons-009 from 4 to 5: with 29 questions, a difference of one question is 3.4 points.
+
+**First or last time (runs 5 and 6, 27 December 2026).** Seven answerable questions ask when something happened for the first or the last time; six ranked their evidence second to seventh in run 5, behind other passages of the same person, which look alike. The report now keeps the 20 candidates of each question with their scores, so a reordering rule could be tried offline on run 5 without new planner calls: among the candidates scoring at least a share of the best one, the earliest (first) or latest (last) first.
+
+| Share of the best score | Recall@1 | Recall@5 |
+| --- | --- | --- |
+| none (run 5) | 37.9 % | 79.3 % |
+| 95 % | 51.7 % | 79.3 % |
+| 90-92 % | 58.6 % | 86.2 % |
+| 88 % | 48.3 % | 86.2 % |
+| 80-85 % | 48.3 % | 86.2 % |
+
+R05 0.4 uses 90 %. Run 6, with new planner calls, gave the simulated figures: boutheina-001, gheith-mahmoud-039, -040, -049, -050 and ons-001 rank their evidence first; boutheina-006 stays fourth. Other questions moved by planner variation only (ons-009 1 → 4, ons-002 3 → 1). **The threshold was chosen on the same seven questions**: it needs new first/last questions, ideally written by others, before it can be called a result.
+
+Next: the same command after the SurvQA blind review, on the three other camera-days, and per question type.
 
 ## Status
 

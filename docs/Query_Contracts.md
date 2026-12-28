@@ -8,7 +8,7 @@ Models live in [`contracts/query.py`](../shared/src/recallcam_shared/contracts/q
 | --- | --- | --- |
 | `QueryPlan` | R02 planner → R03–R05, R08/R09 | Question type Q1–Q6, language, cameras, resolved time range, visible-appearance subjects, event types, actions, aggregation, search text |
 | `QueryRejection` | R02 → R08/R12 | Explicit error (`SENSITIVE_ATTRIBUTE`, `UNRESOLVED_TIME`, …). Sensitive rejections are never retryable |
-| `RankedResults` / `RankedCandidate` | R03–R05 → R06/R07, R09–R11 | Fused candidates ranked 1..n by score, each citing a `ClipReference` with per-retriever provenance (`found_by`). Counting plans carry the SQL `count` |
+| `RankedResults` / `RankedCandidate` | R03–R05 → R06/R07, R09–R11 | Fused candidates ranked 1..n by score, each citing a `ClipReference` with per-retriever provenance (`found_by`). Counting plans carry the SQL `count`, or none when a camera in scope cannot record the planned events |
 | `GroundedMoment` | R06/R07 → R09/R11 | Moment in recording time, window-relative offsets and absolute time, with score, method and model version |
 | `Answer` / `Citation` / `ToolTrace` ([`answer.py`](../shared/src/recallcam_shared/contracts/answer.py)) | R08/R11 → R12, R13, R17 | Status, checked text with `[cN]` markers, cited and other clips, `confidence`, the SQL `count` of a Q2 question, failure code and tool trace (specification §8.2) |
 
@@ -20,7 +20,7 @@ Models live in [`contracts/query.py`](../shared/src/recallcam_shared/contracts/q
 - Candidates stay inside the planned cameras and time range, and their absolute times match the cited clip. Each retriever appears once in `found_by`.
 - Grounded moments lie inside their window, and offsets equal recording time minus window start.
 - Answer citations are exactly the clips marked `[cN]` in the text; `ANSWERED`, and only it, carries citations. Each clip may keep the `candidate_id` of the R05 `RankedCandidate` it comes from (empty for clips found without R05, such as summaries).
-- `count` belongs to counting plans only. An answered Q2 question needs it; `NOT_FOUND` allows only `0` or nothing. The number comes from SQL: the R05 count of the initial ranking (`RankedResults.count`), or a `query_events` call, whose `ToolTrace.count` keeps it for the audit. The initial ranking is not a `ToolTrace` entry, so a rule "count equals a traced count" is not enforced yet.
+- `count` belongs to counting plans only. `RankedResults.count` of a question's first ranking is empty for a counting plan whose event types some camera in scope cannot record (ENTRY or EXIT without a line, zone events or DWELL without a zone, and none recorded there) and whose SQL count is 0: that 0 would say nothing. A positive count stays, and the agent counts with its tools (since 26 December 2026, R05 0.3). An answered Q2 question needs it; `NOT_FOUND` allows only `0` or nothing. The number comes from SQL: the R05 count of the initial ranking (`RankedResults.count`), or a `query_events` call, whose `ToolTrace.count` keeps it for the audit. The initial ranking is not a `ToolTrace` entry, so a rule "count equals a traced count" is not enforced yet.
 
 ## Fixtures and verification
 
