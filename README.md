@@ -115,6 +115,10 @@ Use a disposable frontend container for production-build checks to avoid conflic
 
 At the user's request, this containerization change was not built, started or tested. Earlier scaffold/authentication setup results do not validate these container images. No real indexing/model-quality result is claimed.
 
+During development, run `python scripts/check.py front`, `backend` or `worker` for the affected service.
+Combine scopes in one command, for example `python scripts/check.py backend worker`.
+Use `python scripts/check.py full` for shared changes and before merging. [Scope details](docs/CI_and_Deployment.md#choose-a-scope-during-development)
+
 Before completing a code feature, run `python scripts/check.py` from the repository root with Docker running. It builds and tests an isolated stack, then removes its temporary data. See [local validation](docs/CI_and_Deployment.md) for platform commands and scope. GitHub Actions is deferred.
 
 ## Read before implementation

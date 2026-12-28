@@ -16,4 +16,4 @@ Reuse [root instructions](../AGENTS.md) already in context. Consult them once if
 - **Health and audit** — Preserve [manual model checks](../docs/Manual_Model_Health.md), gaps in measured samples, unknown usage, retry totals and the 24-hour activity window. Playback presence is distinct from indexing readiness. Use API-resolved audit names.
 - **Deployment** — Consult [Containers](../docs/Containers.md) only for deployment changes. For acceptance status use the relevant [team testing](../docs/Team_Testing.md) section.
 
-Check the changed flow at relevant sizes. Reuse verified results and keep output brief. Follow the root full validation gate before merging. Reuse its result for the same tested revision. Update shared UI guidance only when its conventions change.
+For frontend-only iterations run `python scripts/check.py front` from the repo root. Check the changed flow at relevant sizes. Reuse verified results and keep output brief. Follow the root full validation gate before merging. Reuse its result for the same tested revision. Update shared UI guidance only when its conventions change.

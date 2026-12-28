@@ -1,11 +1,35 @@
 # P04 local validation pipeline
 
+## Choose a scope during development
+
+From the repository root, pick the smallest relevant check. Each run uses its own
+disposable Compose project. Python scopes include the infrastructure their service
+requires, including an isolated PostgreSQL test database and Redis.
+
+| Command | Coverage |
+| --- | --- |
+| `python scripts/check.py front` | Build the frontend image only. Run npm tests, typecheck and the production build without starting backend, worker or databases. `frontend` is an alias. |
+| `python scripts/check.py backend` | Build and start the API with dependencies, check lightweight runtimes, lint and format backend code and selected tests, migrate the test DB, check drift and run backend tests. |
+| `python scripts/check.py worker` | Build the worker image, reuse it for migration, start the worker with dependencies, check cache permissions, offline CV and embedding runtimes and dependencies, lint and format worker code and selected tests, check migrations and run worker tests. |
+| `python scripts/check.py backend worker` | Combine scopes in one project. Run shared setup and overlapping tests once. |
+| `python scripts/check.py full` | Complete pre-merge gate. Calling the script with no scope does the same. |
+
+Flags work too, e.g. `python scripts/check.py --frontend --backend`. Use `full` alone.
+An unknown scope fails before Docker starts. Output defaults to step labels, test
+counts and a bounded error tail. Add `--verbose` for full command output when diagnosing a failure.
+
+Python scopes select whole `tests/**/test_*.py` modules by direct imports of
+`recallcam_backend` or `recallcam_worker`, including imports inside functions.
+Modules importing both run in either scope. Indirect-only imports, shared contracts,
+scripts, migration changes and cross-stack integration need `full`. Even combining
+all three service names runs only scoped checks. A scoped pass cannot authorize a merge.
+
 ## Run before completing a feature
 
 From the repository root, with Docker and Compose v2 running, use the following command. The host needs Python 3.11 or newer, with no additional Python or npm packages installed locally.
 
 ```sh
-python scripts/check.py
+python scripts/check.py full
 ```
 
 On macOS use `python3 scripts/check.py` if that is your Python command. On Windows use `py -3 scripts/check.py` if Python is installed through the Windows launcher. The same script runs on both platforms. The first image build requires access to the dependency and container registries.
