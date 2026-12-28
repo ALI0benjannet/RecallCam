@@ -19,11 +19,11 @@ Dockerfile   Python app and worker targets, with shared application layers
 compose.yaml Full development stack; native LLM/VLM remain outside Docker
 ```
 
-## Camera simulator
+## RTSP camera simulator
 
 To replay one or more videos as a camera, run `python scripts/camera_simulator.py`
 on your desktop. [Setup and usage](docs/Camera_Simulator.md) cover FFmpeg, the
-camera picker and two-minute uploads. In the web app, open **Workspace → Camera archive**
+camera picker and MediaMTX recording in two-minute segments. In the web app, open **Workspace → Camera archive**
 to review each camera day. Processing is manual.
 
 ## Requirements and configuration

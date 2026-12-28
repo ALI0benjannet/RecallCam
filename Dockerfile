@@ -42,7 +42,7 @@ COPY front/src/lib/sample-investigation.json ./front/src/lib/sample-investigatio
 COPY scripts/ ./scripts/
 
 RUN python -m pip install --no-cache-dir --no-deps -e . \
-    && mkdir -p /app/data /home/app/.cache/huggingface \
+    && mkdir -p /app/data /app/streams /home/app/.cache/huggingface \
     && chown -R app:app /app /home/app/.cache
 
 USER app
@@ -55,7 +55,7 @@ ENV YOLO_CONFIG_DIR=/home/app/.cache/ultralytics \
     YOLO_OFFLINE=true
 COPY --from=app --chown=app:app /app /app
 RUN python -m pip install --no-cache-dir --no-deps -e . \
-    && mkdir -p /app/data /home/app/.cache/huggingface /home/app/.cache/ultralytics \
+    && mkdir -p /app/data /app/streams /home/app/.cache/huggingface /home/app/.cache/ultralytics \
     && chown -R app:app /app /home/app/.cache
 USER app
 CMD ["python", "-m", "recallcam_worker", "--media"]

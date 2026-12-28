@@ -2,11 +2,10 @@
 
 import asyncio
 import hashlib
-from datetime import UTC, date
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import anyio
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -26,6 +25,7 @@ from recallcam_backend.services.videos import (
     fail_upload,
     finish_upload,
     read_video,
+    register_video,
     visible_video,
 )
 from recallcam_shared.contracts.access import Permission, Role
@@ -65,54 +65,7 @@ def create_video(
     body: VideoCreate, request: Request, current: CurrentUser, session: DatabaseSession
 ) -> VideoRead:
     settings = request.app.state.settings
-    S3Storage(settings)  # Reject an unsupported storage setup before creating an unusable draft.
-    if body.expected_byte_size > settings.upload_max_bytes:
-        raise HTTPException(
-            status_code=413, detail="The selected file exceeds the configured upload limit."
-        )
-    camera = session.get(Camera, body.camera_id)
-    if camera is None:
-        raise HTTPException(status_code=404, detail="Camera not found.")
-    if not camera.is_active:
-        raise HTTPException(status_code=409, detail="Choose an active camera for this recording.")
-    if (
-        body.recording_start.utcoffset()
-        != body.recording_start.astimezone(ZoneInfo(camera.timezone)).utcoffset()
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail=[
-                {
-                    "loc": ["body", "recording_start"],
-                    "msg": "The timestamp offset does not match the camera timezone on this date.",
-                }
-            ],
-        )
-    video = Video(
-        camera_id=camera.camera_id,
-        uploaded_by=current.user_id,
-        title=body.title,
-        description=body.description,
-        original_filename=body.original_filename,
-        expected_byte_size=body.expected_byte_size,
-        content_type=VIDEO_TYPES[Path(body.original_filename).suffix.lower()],
-        source_bucket=settings.s3_bucket,
-        recording_start=body.recording_start.astimezone(UTC),
-        recording_timezone=camera.timezone,
-    )
-    session.add(video)
-    session.flush()
-    record_audit(
-        session,
-        actor_id=current.user_id,
-        action="video.registered",
-        resource_type="video",
-        resource_id=video.video_id,
-        details={"camera_id": str(camera.camera_id)},
-    )
-    session.commit()
-    session.refresh(video)
-    return read_video(session, video, camera)
+    return register_video(session, body, current, settings)
 
 
 @router.get("", response_model=VideoPage)

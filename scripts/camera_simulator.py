@@ -3,21 +3,15 @@
 import argparse
 import json
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event, Thread
-from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import httpx
 
 FPS = 25
-CLIP_SECONDS = 120
 MEDIA_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,avi,matroska,webm,mpeg"]
 
 
@@ -67,29 +61,21 @@ def probe(path: Path) -> Source:
     )
 
 
-def batches(sources: list[Source], seconds: int = CLIP_SECONDS):
-    """Fill the current clip across file boundaries, on one integer frame clock."""
-    size = seconds * FPS
+def remaining(sources: list[Source], played: int):
+    """Trim just the beginning of a resumed playlist. Keep one continuous RTSP session."""
     parts = []
-    filled = 0
     for source in sources:
-        offset = 0
-        while offset < source.frames:
-            count = min(source.frames - offset, size - filled)
-            parts.append((source, offset, count))
-            offset += count
-            filled += count
-            if filled == size:
-                yield parts
-                parts, filled = [], 0
-    if parts:
-        yield parts
+        offset = min(played, source.frames)
+        played -= offset
+        if offset < source.frames:
+            parts.append((source, offset, source.frames - offset))
+    return parts
 
 
-def encode(parts, canvas: tuple[int, int], audio: bool, path: Path, stop: Event):
-    """Generate independently seekable MP4s, including mixed-resolution joins."""
+def publisher_command(parts, canvas: tuple[int, int], audio: bool, url: str):
+    """Normalize each input as before, then pace the joined stream on one media clock."""
     width, height = canvas
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-filter_complex_threads", "2"]
+    cmd = ["ffmpeg", "-stdin", "-xerror", "-v", "error", "-y", "-filter_complex_threads", "2"]
     filters, labels = [], []
     for n, (source, offset, count) in enumerate(parts):
         duration = count / FPS
@@ -114,7 +100,9 @@ def encode(parts, canvas: tuple[int, int], audio: bool, path: Path, stop: Event)
     filters.append(
         "".join(labels) + f"concat=n={len(parts)}:v=1:a={int(audio)}[v]" + ("[a]" if audio else "")
     )
-    cmd.extend(["-filter_complex", ";".join(filters), "-map", "[v]"])
+    # Pace after concat so later inputs neither run ahead nor restart the publisher.
+    filters.append("[v]realtime[live]")
+    cmd.extend(["-filter_complex", ";".join(filters), "-map", "[live]"])
     if audio:
         cmd.extend(["-map", "[a]", "-c:a", "aac"])
     cmd.extend(
@@ -123,31 +111,33 @@ def encode(parts, canvas: tuple[int, int], audio: bool, path: Path, stop: Event)
             "libx264",
             "-preset",
             "veryfast",
+            "-tune",
+            "zerolatency",
             "-crf",
             "18",
             "-g",
             str(2 * FPS),
-            "-movflags",
-            "+faststart",
-            str(path),
+            "-sc_threshold",
+            "0",
+            "-bf",
+            "0",
+            "-progress",
+            "pipe:1",
+            "-f",
+            "rtsp",
+            "-rtsp_transport",
+            "tcp",
+            "-muxdelay",
+            "0.1",
+            url,
         ]
     )
-    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
-        while proc.poll() is None:
-            if stop.wait(0.2):
-                proc.kill()
-                proc.wait()
-                return
-        if proc.returncode:
-            raise ValueError(
-                f"FFmpeg failed near {parts[0][0].path.name}. Check the file and libx264."
-            )
-    if probe(path).frames != sum(count for _, _, count in parts):
-        raise ValueError("Clip duration differs from the playlist. Check the source timestamps.")
+    return cmd
 
 
 class CameraAPI:
-    def __init__(self, client: httpx.Client):
+    def __init__(self, client: httpx.Client, rtsp_port: int = 8554):
+        self.rtsp_port = rtsp_port
         self.client = client
         self.renew_at = 0.0
         self.credentials = None
@@ -161,7 +151,7 @@ class CameraAPI:
             .json()
         )
         if "videos:manage" not in data["user"]["permissions"]:
-            raise ValueError("Sign in as a RecallCam administrator to upload recordings.")
+            raise ValueError("Sign in as a RecallCam administrator to publish a camera stream.")
         self.renew_at = time.monotonic() + max(1, data["expires_in"] - 30)
         self.client.headers["Authorization"] = f"Bearer {data['access_token']}"
 
@@ -182,103 +172,24 @@ class CameraAPI:
                 return items
             page += 1
 
-    def send(self, clip):
+    def publish(self, camera_id: str):
         if self.credentials and time.monotonic() >= self.renew_at:
-            credentials = self.credentials
-            self.login(*credentials, renew=True)
-        # A lost registration response needs reconciliation before repeating the POST.
-        if clip.registration_uncertain:
-            result = (
-                self.client.get(
-                    "/api/videos",
-                    params={
-                        "camera_id": clip.metadata["camera_id"],
-                        "search": clip.path.name,
-                    },
-                )
-                .raise_for_status()
-                .json()
-            )
-            matches = [row for row in result["items"] if row["original_filename"] == clip.path.name]
-            if len(matches) != 1:
-                raise ValueError(
-                    "Registration was interrupted. Check the library before restarting."
-                )
-            clip.video_id = matches[0]["video_id"]
-            clip.registration_uncertain = False
-        if not clip.video_id:
-            clip.registration_uncertain = True
-            try:
-                draft = (
-                    self.client.post("/api/videos", json=clip.metadata).raise_for_status().json()
-                )
-                clip.video_id = draft["video_id"]
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code < 500:
-                    clip.registration_uncertain = False
-                raise
-            clip.registration_uncertain = False
-        else:
-            # A timed-out PUT may already have committed. Never register a replacement.
-            existing = self.client.get(f"/api/videos/{clip.video_id}").raise_for_status().json()
-            if (
-                existing["camera_id"] != clip.metadata["camera_id"]
-                or existing["original_filename"] != clip.path.name
-                or existing["expected_byte_size"] != clip.metadata["expected_byte_size"]
-            ):
-                raise ValueError("The pending recording no longer matches this clip.")
-            if existing["upload_state"] == "ready":
-                return
-        with clip.path.open("rb") as stream:
-            result = (
-                self.client.put(
-                    f"/api/videos/{clip.video_id}/content",
-                    content=stream,
-                    headers={
-                        "Content-Type": "application/octet-stream",
-                        "Content-Length": str(clip.metadata["expected_byte_size"]),
-                    },
-                    timeout=180,
-                )
-                .raise_for_status()
-                .json()
-            )
-        if result["upload_state"] != "ready" or result["video_id"] != clip.video_id:
-            raise ValueError("Storage has not confirmed this clip.")
-
-
-@dataclass
-class Clip:
-    path: Path
-    metadata: dict
-    video_id: str | None = None
-    registration_uncertain: bool = False
+            self.login(*self.credentials, renew=True)
+        grant = self.client.post(f"/api/cameras/{camera_id}/publish").raise_for_status().json()
+        # The one-time grant is scoped to one publisher. Never forward the account token.
+        return f"rtsp://sim:{grant['password']}@127.0.0.1:{self.rtsp_port}/{grant['path']}"
 
 
 class Simulation:
-    """One virtual camera, a bounded local buffer and a single ordered uploader."""
+    """One publisher. Resume starts a new live session, leaving real downtime visible."""
 
-    def __init__(self, camera, files, seconds=CLIP_SECONDS):
+    def __init__(self, camera, files):
         self.camera = camera
-        if not files or seconds <= 0:
-            raise ValueError("Select footage and a positive clip duration.")
         self.files = files
-        self.seconds = seconds
         self.stop = Event()
-        self.saved = 0
         self.finished = False
-        self.pending = None
-        self.started = None
-        self.folder = None
+        self.played = 0
         self.sources = []
-        self.session_id = uuid4().hex
-        self.origin = None
-
-    def discard(self):
-        if self.folder and self.folder.exists():
-            for path in self.folder.glob(f"sim-{self.session_id}-*.mp4"):
-                path.unlink()
-            self.folder.rmdir()
 
     def run(self, api, report: Callable[[str], None]):
         report("Checking playlist…")
@@ -286,108 +197,63 @@ class Simulation:
             sources = []
             for path in self.files:
                 if self.stop.is_set():
-                    report("Stopped before recording.")
-                    self.sources = []
+                    report("Stopped before streaming.")
                     return
                 sources.append(probe(path))
             self.sources = sources
         first = self.sources[0]
         canvas = first.width + first.width % 2, first.height + first.height % 2
-        audio = any(source.audio for source in self.sources)
-        zone = ZoneInfo(self.camera["timezone"])
-        total_frames = sum(source.frames for source in self.sources)
-        clip_frames = self.seconds * FPS
-        total = (total_frames + clip_frames - 1) // clip_frames
-        if self.started is None:
-            self.folder = Path(tempfile.mkdtemp(prefix="recallcam-camera-"))
-            self.started = datetime.now(UTC)
-            self.origin = time.monotonic()
-        # Encode only one clip ahead. While the previous clip uploads, the next can
-        # already be recording. Keep all session state changes on the calling thread.
-        plan = list(batches(self.sources, self.seconds))
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        total = sum(source.frames for source in self.sources)
+        parts = remaining(self.sources, self.played)
+        if not parts or self.stop.is_set():
+            self.finished = not parts
+            return
+        report("Connecting to MediaMTX…")
+        url = api.publish(self.camera["camera_id"])
+        command = publisher_command(parts, canvas, any(s.audio for s in self.sources), url)
+        start = self.played
+        # Credentials in the RTSP URL are one-shot. Do not echo FFmpeg's command or stderr.
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ) as process:
 
-            def prepare(index):
-                path = self.folder / f"sim-{self.session_id}-{index+1:05d}.mp4"
-                encode(plan[index], canvas, audio, path, self.stop)
-                if self.stop.is_set():
-                    path.unlink(missing_ok=True)
-                    return None
-                start = (self.started + timedelta(seconds=index * self.seconds)).astimezone(zone)
-                return Clip(
-                    path,
-                    {
-                        "camera_id": self.camera["camera_id"],
-                        "recording_start": start.isoformat(),
-                        "original_filename": path.name,
-                        "expected_byte_size": path.stat().st_size,
-                        "title": f"Simulated · {self.camera['name']} · {start:%Y-%m-%d %H:%M:%S}"[
-                            :200
-                        ],
-                        "description": "Simulator replay time, not original capture time.",
-                    },
-                )
-
-            upcoming = None
-            try:
-                while self.saved < total and not self.stop.is_set():
-                    number = self.saved + 1
-                    if self.pending is None:
-                        report(f"Preparing clip {number} of {total}   ·   {self.saved} stored")
-                        self.pending = upcoming.result() if upcoming else prepare(self.saved)
-                    if self.stop.is_set() or self.pending is None:
-                        break
-                    end = min(number * self.seconds, total_frames / FPS)
-                    while (left := self.origin + end - time.monotonic()) > 0:
+            def progress():
+                for line in process.stdout:
+                    key, _, value = line.strip().partition("=")
+                    if key == "out_time_us" and value.isdigit():
+                        frames = round(int(value) * FPS / 1_000_000)
+                        self.played = min(total, max(self.played, start + frames))
                         report(
-                            f"Clip {number} of {total}   ·   Upload in {int(left+0.999)}s"
-                            f"   ·   {self.saved} stored"
+                            f"Streaming via RTSP   ·   {self.played / FPS:.1f} of "
+                            f"{total / FPS:.1f} seconds   ·   {self.camera['name']}"
                         )
-                        if self.stop.wait(min(left, 1)):
-                            break
-                    if self.stop.is_set():
-                        break
-                    if number < total:
-                        upcoming = pool.submit(prepare, number)
-                    report(f"Uploading clip {number} of {total}   ·   {self.saved} stored")
-                    self._upload(api, self.pending, report)
-                    self.saved += 1
-                    path = self.pending.path
-                    self.pending = None
-                    path.unlink()
-            finally:
-                # Stop a speculative encode immediately if its preceding upload fails.
-                if self.saved < total:
-                    self.stop.set()
-        if self.saved == total:
-            self.discard()
-            self.finished = True
-            report(f"Finished   ·   {total} clips stored on {self.camera['name']}")
-        else:
-            report(f"Stopped   ·   {self.saved} of {total} clips stored")
 
-    def _upload(self, api, clip, report):
-        for attempt in range(4):
-            try:
-                api.send(clip)
-                break
-            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
-                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (
-                    408,
-                    409,
-                    429,
-                    500,
-                    502,
-                    503,
-                    504,
-                ):
-                    raise
-                if attempt == 3 or self.stop.is_set():
-                    raise
-                delay = 2 ** (attempt + 1)
-                report(f"Upload interrupted. Retrying in {delay} seconds…")
-                if self.stop.wait(delay):
-                    raise
+            monitor = Thread(target=progress, daemon=True)
+            monitor.start()
+            while process.poll() is None:
+                if self.stop.wait(0.2):
+                    try:
+                        process.stdin.write("q\n")
+                        process.stdin.flush()
+                        process.wait(timeout=5)
+                    except (BrokenPipeError, subprocess.TimeoutExpired):
+                        process.kill()
+                        process.wait()
+                    break
+            monitor.join()
+            if process.returncode:
+                raise ValueError(
+                    "RTSP failed. Check MediaMTX, the recorder, FFmpeg and the RTSP port."
+                )
+        self.finished = not self.stop.is_set() or self.played >= total
+        if self.finished:
+            report("Stream ended. Check the final clip in Camera archive. Processing is manual.")
+        else:
+            report("Stopped. Resume to continue from this position in a new live session.")
 
 
 def launch(api: CameraAPI):
@@ -419,7 +285,7 @@ def launch(api: CameraAPI):
     form.rowconfigure(6, weight=1)
     ttk.Label(form, text="Camera simulator", font=("Segoe UI", 20, "bold")).grid(row=0, sticky="w")
     ttk.Label(
-        form, text=f"{api.client.base_url}    ·    2-minute uploads    ·    Manual processing"
+        form, text=f"{api.client.base_url}    ·    RTSP via MediaMTX    ·    Manual processing"
     ).grid(row=1, sticky="w", pady=(4, 16))
 
     account = ttk.Frame(form)
@@ -460,9 +326,9 @@ def launch(api: CameraAPI):
     scroll = ttk.Scrollbar(form, command=playlist.yview)
     scroll.grid(row=6, column=1, sticky="ns")
     playlist.configure(yscrollcommand=scroll.set)
-    ttk.Label(
-        form, text="Files play once, in order. The final short clip uploads at the end."
-    ).grid(row=7, sticky="w", pady=(8, 16))
+    ttk.Label(form, text="Files stream once in order. Stop closes the current clip.").grid(
+        row=7, sticky="w", pady=(8, 16)
+    )
     status = tk.StringVar(value="Connect to load active cameras.")
     ttk.Label(form, textvariable=status, wraplength=560).grid(row=8, sticky="w")
     actions = ttk.Frame(form)
@@ -481,7 +347,7 @@ def launch(api: CameraAPI):
         for button in edits:
             button.configure(state="disabled" if busy or session else "normal")
         start.configure(
-            text="Resume uploads" if session else "Start camera",
+            text="Resume stream" if session else "Start camera",
             state="normal" if not busy and cameras and files else "disabled",
         )
         stop.configure(state="normal" if busy and session else "disabled")
@@ -560,17 +426,15 @@ def launch(api: CameraAPI):
     def halt():
         session.stop.set()
         stop.configure(state="disabled")
-        status.set("Stopping after any upload in progress…")
+        status.set("Stopping the stream and closing the last clip…")
 
     def discard():
         nonlocal session
-        if session and session.folder and session.folder.exists():
-            if not messagebox.askyesno(
-                "End this simulation?",
-                "Discard local clips and reset the clock? Stored recordings stay in RecallCam.",
-            ):
-                return
-            session.discard()
+        if session and not messagebox.askyesno(
+            "End this simulation?",
+            "Reset the playlist position? Stored recordings stay in RecallCam.",
+        ):
+            return
         session = None
         status.set("Ready to start a new simulation.")
         refresh()
@@ -663,9 +527,9 @@ def explain(exc):
         code = exc.response.status_code
         if code == 401:
             return "Check your credentials or reconnect to renew your session."
-        if code == 413:
-            return "Clip exceeds the server's upload limit."
-        return f"RecallCam returned HTTP {code}. Check the recording library and reconnect."
+        if code == 409:
+            return "Choose an active camera and reconnect."
+        return f"RecallCam returned HTTP {code}. Check the camera and recorder services."
     if isinstance(exc, httpx.TransportError):
         return "Cannot reach RecallCam. Check the backend connection and try again."
     if isinstance(exc, (FileNotFoundError, subprocess.SubprocessError)):
@@ -678,13 +542,14 @@ def explain(exc):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000, help="Local RecallCam backend port")
+    parser.add_argument("--rtsp-port", type=int, default=8554, help="Local MediaMTX TCP port")
     args = parser.parse_args()
-    if not 1 <= args.port <= 65535:
-        parser.error("Use a backend port from 1 to 65535.")
+    if not all(1 <= port <= 65535 for port in (args.port, args.rtsp_port)):
+        parser.error("Use ports from 1 to 65535.")
     with httpx.Client(
         base_url=f"http://127.0.0.1:{args.port}", trust_env=False, timeout=20
     ) as client:
-        launch(CameraAPI(client))
+        launch(CameraAPI(client, args.rtsp_port))
 
 
 if __name__ == "__main__":

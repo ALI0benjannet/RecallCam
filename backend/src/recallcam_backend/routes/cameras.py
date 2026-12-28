@@ -11,6 +11,7 @@ from recallcam_backend.services.camera_configurations import (
     latest_configuration,
     read_configuration,
 )
+from recallcam_backend.services.camera_streams import issue_grant
 from recallcam_shared.contracts.access import Permission
 from recallcam_shared.contracts.accounts import CameraCreate, CameraPage, CameraRead, CameraUpdate
 from recallcam_shared.contracts.camera_configuration import (
@@ -22,6 +23,20 @@ from recallcam_shared.contracts.camera_configuration import (
 from recallcam_shared.database.models import Camera, CameraConfiguration
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
+
+
+@router.post("/{camera_id}/publish", status_code=201)
+@require_permission(Permission.VIDEOS_MANAGE)
+def publish_camera(
+    camera_id: UUID,
+    request: Request,
+    response: Response,
+    current: CurrentUser,
+    session: DatabaseSession,
+) -> dict[str, str]:
+    """Authorize one RTSP publisher. No media crosses this endpoint."""
+    response.headers["Cache-Control"] = "no-store"
+    return issue_grant(session, request.app.state.settings, current.user_id, camera_id)
 
 
 @router.get("", response_model=CameraPage)

@@ -316,6 +316,59 @@ services:
     stop_grace_period: 60s
     restart: unless-stopped
 
+  # P16: only loopback RTSP is published. The recorder's authorization callback
+  # and the private recording spool stay inside this Compose deployment.
+  recorder:
+    <<: *python-service
+    command: ["python", "-m", "uvicorn", "recallcam_worker.camera_recorder:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+    volumes:
+      - ./backend/src:/app/backend/src
+      - ./shared/src:/app/shared/src
+      - ./worker/src:/app/worker/src
+      - camera_spool:/app/streams
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/live', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+  mediamtx:
+    image: ${MEDIAMTX_IMAGE:-bluenviron/mediamtx:1.15.5-ffmpeg}
+    user: "10001:10001"
+    ports:
+      - "127.0.0.1:${RTSP_PORT:-8554}:8554/tcp"
+    environment:
+      MTX_RTSPTRANSPORTS: tcp
+      MTX_RTMP: "no"
+      MTX_HLS: "no"
+      MTX_WEBRTC: "no"
+      MTX_SRT: "no"
+      MTX_AUTHMETHOD: http
+      MTX_AUTHHTTPADDRESS: http://recorder:8080/authorize
+      MTX_PATHDEFAULTS_OVERRIDEPUBLISHER: "no"
+      MTX_PATHDEFAULTS_RECORD: "yes"
+      MTX_PATHDEFAULTS_RECORDPATH: /app/streams/%path/%s-%f
+      MTX_PATHDEFAULTS_RECORDFORMAT: fmp4
+      MTX_PATHDEFAULTS_RECORDSEGMENTDURATION: ${RTSP_SEGMENT_SECONDS:-120}s
+      MTX_PATHDEFAULTS_RECORDDELETEAFTER: 24h
+      MTX_PATHDEFAULTS_RUNONRECORDSEGMENTCOMPLETE: >-
+        /bin/sh -c 'mv "$$MTX_SEGMENT_PATH" "$$MTX_SEGMENT_PATH.ready"'
+    volumes:
+      - camera_spool:/app/streams
+    depends_on:
+      recorder:
+        condition: service_healthy
+    restart: unless-stopped
+
   front:
     image: ${FRONT_IMAGE:-recallcam-front:dev}
     build:
@@ -426,6 +479,7 @@ services:
     restart: "no"
 
 volumes:
+  camera_spool:
   app_data:
   model_cache:
   postgres_data:

@@ -12,7 +12,7 @@ Upload first registers metadata (`pending`), then sends the raw file with an aut
 by camera, captured timezone and local date. The web library sends
 `include_camera_clips=false` to keep manual uploads separate and retain administrator
 access to incomplete transfers. The API defaults to including all visible recordings
-for existing callers and upload recovery. The simulator reserves original filenames
+for existing callers and upload recovery. The recorder and legacy simulator reserve original filenames
 of the form `sim-<32 lowercase hex digits>-<at least 5 digits>.mp4`. A manual upload
 with that exact pattern also appears in the archive. This display convention does
 not grant permissions. Renaming the title has no effect on grouping.
@@ -71,6 +71,7 @@ A process killed without cleanup can leave scratch files or incomplete S3 multip
 | `POST /api/videos`                           | Administrator; register camera, filename, size, title/description and offset-aware recording start. |
 | `PUT /api/videos/{id}/content`               | Administrator; raw file body, streamed to bounded scratch storage.                                  |
 | `GET /api/videos`                            | Authenticated footage readers; paginated search/filter results with temporary thumbnail links.      |
+| `POST /api/cameras/{camera_id}/publish` | Administrator. Issues a one-time MediaMTX publish grant for the selected active camera. |
 | `GET /api/videos/archive`                    | Footage readers. Filter camera days by `search` and local `day`. Page size defaults to 6, maximum 12. |
 | `GET /api/videos/{id}`                       | Same read policy; recording metadata, no storage credentials.                                       |
 | `PATCH /api/videos/{id}`                     | Administrator; title and description only.                                                          |

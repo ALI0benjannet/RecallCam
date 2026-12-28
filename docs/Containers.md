@@ -23,6 +23,19 @@ gate on 19 December 2026. Packaging does not register a stage or activate indexi
 
 The worker starts with `--media`: one RQ SpawnWorker for explicitly requested playback conversion, backed by durable PostgreSQL media jobs and outbox recovery, plus the worker-only [retention sweep](Recording_Retention.md). It also runs the [indexing outbox](Indexing_Queue.md) after migration 0005. The [P03 consumer](Worker_Orchestration.md) reports indexing availability independently and now assembles all seven real handlers and a claim-bound publisher; jobs wait for complete captured configuration. The header identifies media presence as Playback, with a 30-second TTL. Optional `--standby` runs neither conversions nor retention; `--show-pipeline` prints the sequential indexing order without loading models. See [Playback preparation](Playback_Preparation.md) for migration 0003 and conversion recovery. Retention needs migration 0004 and uses the worker-only `RETENTION_SWEEP_INTERVAL_SECONDS` setting.
 
+## Simulated RTSP cameras
+
+The [desktop camera simulator](Camera_Simulator.md) publishes to MediaMTX on
+`127.0.0.1:8554` (TCP only). The private `recorder` service handles MediaMTX's
+HTTP authorization callback on the Compose network and consumes closed segments
+from the shared `camera_spool` volume. Both services run with the application UID.
+Rebuild the application image to initialize the spool directory with the correct
+owner. Start one recorder per volume. Configure the image, loopback port and
+segment target via `MEDIAMTX_IMAGE`, `RTSP_PORT` and `RTSP_SEGMENT_SECONDS`.
+Stop MediaMTX before the recorder to flush the active tail. The recorder stores
+footage independently of the existing indexing queue. Monitor pending files and
+free space during storage outages. Manual processing is still required.
+
 ## Configuration and network addresses
 
 Root `.env` supplies explicit Compose environment values. Application containers do not mount the whole `.env`; frontend does not receive database, storage, signing or model secrets. Build contexts exclude `.env*`, host environments/dependencies and caches. Images install locked dependencies; bind mounts preserve the same source across platforms.

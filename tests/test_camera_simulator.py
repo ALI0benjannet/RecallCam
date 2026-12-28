@@ -5,16 +5,12 @@ import json
 import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Event
 from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
 import pytest
-
-from recallcam_shared.contracts.videos import VideoCreate
 
 SPEC = importlib.util.spec_from_file_location(
     "camera_simulator", Path(__file__).resolve().parents[1] / "scripts/camera_simulator.py"
@@ -25,12 +21,14 @@ SPEC.loader.exec_module(sim)
 CAMERA = {"camera_id": str(uuid4()), "name": "Lobby", "timezone": "Africa/Tunis"}
 
 
-def test_two_minutes_across_playlist_and_short_tail():
+def test_resume_preserves_clock_and_order_across_playlist():
     a, b = [sim.Source(Path(name), 300 * sim.FPS, 320, 240, False) for name in ("a", "b")]
-    clips = list(sim.batches([a, b]))
-    assert [sum(part[2] for part in clip) / sim.FPS for clip in clips] == [120] * 5
-    assert clips[2] == [(a, 240 * sim.FPS, 60 * sim.FPS), (b, 0, 60 * sim.FPS)]
-    assert list(sim.batches([a]))[-1] == [(a, 240 * sim.FPS, 60 * sim.FPS)]
+    assert sim.remaining([a, b], 240 * sim.FPS) == [
+        (a, 240 * sim.FPS, 60 * sim.FPS),
+        (b, 0, 300 * sim.FPS),
+    ]
+    assert sim.remaining([a, b], 300 * sim.FPS) == [(b, 0, 300 * sim.FPS)]
+    assert not sim.remaining([a, b], 600 * sim.FPS)
 
 
 def sample(path, seconds, size, audio=False):
@@ -44,136 +42,46 @@ def sample(path, seconds, size, audio=False):
 @pytest.mark.skipif(
     not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="Needs FFmpeg"
 )
-def test_real_mp4_join_timing_and_raw_upload(tmp_path, monkeypatch):
-    files = [
-        sample(tmp_path / "first video.mp4", 1.4, "160x90"),
-        sample(tmp_path / "second.mp4", 3, "320x180", True),
+def test_mp4_playlist_is_one_real_time_rtsp_publisher(tmp_path):
+    inputs = [
+        sample(tmp_path / "first video.mp4", 0.6, "160x90"),
+        sample(tmp_path / "second.mp4", 1, "320x180", True),
     ]
-    now = 0.0
-    run = sim.Simulation(CAMERA, files, seconds=2)
+    sources = [sim.probe(path) for path in inputs]
+    url = "rtsp://sim:test@127.0.0.1:8554/sim/testing"
+    command = sim.publisher_command(sim.remaining(sources, 0), (160, 90), True, url)
+    assert command.count(url) == 1
+    assert command[command.index("-rtsp_transport") + 1] == "tcp"
+    assert command[command.index("-f") + 1] == "rtsp"
+    assert "realtime" in command[command.index("-filter_complex") + 1]
+    # Exercise the identical filter graph with a local sink, no listener needed in unit CI.
+    output = tmp_path / "joined.mp4"
+    subprocess.run([*command[: command.index("-progress")], str(output)], check=True, timeout=15)
+    joined = sim.probe(output)
+    assert joined.frames == sum(source.frames for source in sources)
+    assert joined.audio and (joined.width, joined.height) == (160, 90)
 
-    def wait(seconds):
-        nonlocal now
-        now += seconds
-        return False
 
-    # Pace the simulator independently of FFmpeg's real stop signal and httpx timeouts.
-    monkeypatch.setattr(sim, "time", Mock(monotonic=lambda: now))
-    run.stop = Mock(is_set=lambda: False, wait=wait)
-    original_encode = sim.encode
-    monkeypatch.setattr(sim, "encode", lambda *args: original_encode(*args[:-1], Event()))
-    drafts = []
-    uploaded = []
-
+def test_simulator_only_requests_a_publish_grant_over_http():
     def handle(request):
-        path = request.url.path
-        if path == "/api/auth/login":
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": "test",
-                    "expires_in": 3600,
-                    "user": {"permissions": ["videos:manage"]},
-                },
-            )
-        assert request.headers["authorization"] == "Bearer test"
-        if path == "/api/cameras":
-            return httpx.Response(200, json={"items": [CAMERA], "total": 1})
-        if path == "/api/videos":
-            data = json.loads(request.content)
-            VideoCreate.model_validate(data)
-            assert data["camera_id"] == CAMERA["camera_id"]
-            assert now == pytest.approx([2, 4, 4.4][len(drafts)])
-            drafts.append(data)
-            return httpx.Response(201, json={"video_id": str(len(drafts))})
-        assert path == f"/api/videos/{len(drafts)}/content"
-        assert (
-            len(request.content)
-            == drafts[-1]["expected_byte_size"]
-            == int(request.headers["Content-Length"])
+        assert request.method == "POST"
+        assert request.url.path == f"/api/cameras/{CAMERA['camera_id']}/publish"
+        assert request.content == b""
+        return httpx.Response(201, json={"path": "sim/example", "password": "temporary"})
+
+    with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(handle)) as client:
+        assert sim.CameraAPI(client, 18554).publish(CAMERA["camera_id"]) == (
+            "rtsp://sim:temporary@127.0.0.1:18554/sim/example"
         )
-        clip = tmp_path / f"received{len(drafts)}.mp4"
-        clip.write_bytes(request.content)
-        uploaded.append(sim.probe(clip))
-        return httpx.Response(200, json={"upload_state": "ready", "video_id": str(len(drafts))})
-
-    with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(handle)) as client:
-        api = sim.CameraAPI(client)
-        assert sim.connect_camera(api, "test@example.org", "fixture", False) == [CAMERA]
-        run.run(api, lambda _: None)
-    assert [s.frames for s in uploaded] == [50, 50, 10]
-    assert all(s.audio and (s.width, s.height) == (160, 90) for s in uploaded)
-    starts = [datetime.fromisoformat(d["recording_start"]) for d in drafts]
-    assert [s.astimezone(UTC) for s in starts] == [
-        run.started + timedelta(seconds=i) for i in (0, 2, 4)
-    ]
-    assert run.finished and run.saved == 3 and not run.folder.exists()
 
 
-@pytest.mark.parametrize("lost", ["registration", "storage"])
-def test_lost_acknowledgement_reuses_recording(tmp_path, lost):
-    path = tmp_path / "sim-unique.mp4"
-    path.write_bytes(b"fixture")
-    clip = sim.Clip(path, {"camera_id": "camera", "expected_byte_size": 7})
-    requests = []
-
-    def handle(request):
-        requests.append((request.method, request.url.path))
-        if request.method == "POST":
-            if lost == "registration":
-                raise httpx.ReadTimeout("lost POST acknowledgement")
-            return httpx.Response(201, json={"video_id": "first"})
-        if request.url.path == "/api/videos":
-            assert request.url.params["search"] == path.name
-            return httpx.Response(
-                200, json={"items": [{"original_filename": path.name, "video_id": "first"}]}
-            )
-        if request.method == "GET":
-            return httpx.Response(
-                200,
-                json={
-                    "upload_state": "ready" if lost == "storage" else "pending",
-                    "camera_id": "camera",
-                    "original_filename": path.name,
-                    "expected_byte_size": 7,
-                },
-            )
-        if lost == "storage":
-            raise httpx.ReadTimeout("lost PUT acknowledgement")
-        return httpx.Response(200, json={"video_id": "first", "upload_state": "ready"})
-
-    with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(handle)) as client:
-        api = sim.CameraAPI(client)
-        with pytest.raises(httpx.ReadTimeout):
-            api.send(clip)
-        api.send(clip)
-    assert requests.count(("POST", "/api/videos")) == 1
-    assert requests.count(("PUT", "/api/videos/first/content")) == 1
-
-
-def test_pause_keeps_unsent_clip_for_resume(tmp_path, monkeypatch):
-    source = sim.Source(tmp_path / "a.mp4", sim.FPS, 80, 80, False)
-    monkeypatch.setattr(sim, "probe", lambda _: source)
-
-    def fake_encode(parts, canvas, audio, path, stop):
-        path.write_bytes(b"fixture")
-
-    monkeypatch.setattr(sim, "encode", fake_encode)
-    session = sim.Simulation(CAMERA, [source.path])
-
-    def pause(message):
-        if "Upload in" in message:
-            session.stop.set()
-
+def test_stop_before_connection_does_not_request_a_grant():
+    run = sim.Simulation(CAMERA, [Path("fixture.mp4")])
+    run.stop.set()
     api = Mock()
-    session.run(api, pause)
-    assert session.saved == 0 and session.pending.path.exists()
-    api.send.assert_not_called()
-    session.stop.clear()
-    session.origin -= 2
-    session.run(api, lambda _: None)
-    api.send.assert_called_once()
-    assert session.finished and not session.folder.exists()
+    run.run(api, lambda _: None)
+    api.publish.assert_not_called()
+    assert not run.finished and run.played == 0
 
 
 def test_unauthorized_account_cannot_choose_camera():
@@ -203,15 +111,7 @@ def test_optional_password_retention_renews_long_sessions():
                 },
             )
         assert request.headers["Authorization"] == "Bearer 3"
-        return httpx.Response(
-            200,
-            json={
-                "upload_state": "ready",
-                "camera_id": "camera",
-                "expected_byte_size": 123,
-                "original_filename": "clip.mp4",
-            },
-        )
+        return httpx.Response(201, json={"path": "sim/example", "password": "temporary"})
 
     with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(handle)) as client:
         api = sim.CameraAPI(client)
@@ -219,11 +119,5 @@ def test_optional_password_retention_renews_long_sessions():
         assert api.credentials is None
         api.login("test@example.org", "fixture", renew=True)
         api.renew_at = 0
-        api.send(
-            sim.Clip(
-                Path("clip.mp4"),
-                {"camera_id": "camera", "expected_byte_size": 123},
-                video_id="saved",
-            )
-        )
+        assert "temporary" in api.publish(CAMERA["camera_id"])
         assert len(logins) == 3
