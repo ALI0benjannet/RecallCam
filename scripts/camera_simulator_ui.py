@@ -88,6 +88,7 @@ def theme(root):
         disabled = "#34594D" if name == "Rail" else "#ECF0EB"
         # Nine-slice surfaces retain ttk keyboard activation, focus and disabled states.
         if tk.TkVersion >= 9:
+
             def surface(fill, line):
                 svg = (
                     '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
@@ -98,14 +99,38 @@ def theme(root):
                 root.skins.append(skin)
                 return skin
 
-            element=name+".surface"
-            style.element_create(element,"image",surface(bg,edge),
-                ("disabled",surface(disabled,disabled)),("active",surface(hover,edge)),
-                ("focus",surface(bg,fg)),border=8,sticky="nsew")
-            style.layout(key,[(element,{"sticky":"nsew","children":[
-                ("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})
-            ]})])
-            style.configure(key,padding=(9,4))
+            element = name + ".surface"
+            style.element_create(
+                element,
+                "image",
+                surface(bg, edge),
+                ("disabled", surface(disabled, disabled)),
+                ("active", surface(hover, edge)),
+                ("focus", surface(bg, fg)),
+                border=8,
+                sticky="nsew",
+            )
+            style.layout(
+                key,
+                [
+                    (
+                        element,
+                        {
+                            "sticky": "nsew",
+                            "children": [
+                                (
+                                    "Button.padding",
+                                    {
+                                        "sticky": "nsew",
+                                        "children": [("Button.label", {"sticky": "nsew"})],
+                                    },
+                                )
+                            ],
+                        },
+                    )
+                ],
+            )
+            style.configure(key, padding=(9, 4))
         for setting in ("background", "lightcolor", "darkcolor"):
             style.map(key, **{setting: [("disabled", disabled), ("active", hover)]})
         style.map(
@@ -170,11 +195,18 @@ def theme(root):
         font=BODY,
     )
     style.map("Treeview", background=[("selected", SAGE)], foreground=[("selected", FOREST)])
-    style.layout("Horizontal.TProgressbar", [
-        ("Horizontal.Progressbar.trough", {"sticky":"nswe", "children":[
-            ("Horizontal.Progressbar.pbar", {"side":"left","sticky":"ns"})
-        ]})
-    ])
+    style.layout(
+        "Horizontal.TProgressbar",
+        [
+            (
+                "Horizontal.Progressbar.trough",
+                {
+                    "sticky": "nswe",
+                    "children": [("Horizontal.Progressbar.pbar", {"side": "left", "sticky": "ns"})],
+                },
+            )
+        ],
+    )
     style.configure(
         "Horizontal.TProgressbar",
         troughcolor="#E2EADF",
@@ -401,13 +433,14 @@ class Simulator(tk.Tk):
         self.track.column("name", width=230, minwidth=150)
         self.track.column("duration", width=80, anchor="e", stretch=False)
         scroll = ttk.Scrollbar(self.list_area, command=self.track.yview)
+
         def scroll_position(first, last):
             if float(first) > 0 or float(last) < 1:
                 if not scroll.winfo_manager():
                     scroll.pack(side="right", fill="y", before=self.track)
             else:
                 scroll.pack_forget()
-            scroll.set(first,last)
+            scroll.set(first, last)
 
         self.track.configure(yscrollcommand=scroll_position)
         self.track.pack(fill="both", expand=True)
@@ -417,7 +450,11 @@ class Simulator(tk.Tk):
         self.controls = band(panel)
         self.edits = {}
         for key in ("Up", "Down", "Remove"):
-            self.edits[key] = button(self.controls, {"Up":"Move up","Down":"Move down"}.get(key,key), lambda k=key: self.edit(k))
+            self.edits[key] = button(
+                self.controls,
+                {"Up": "Move up", "Down": "Move down"}.get(key, key),
+                lambda k=key: self.edit(k),
+            )
             self.edits[key].pack(side="right" if key == "Remove" else "left", padx=(0, 6))
         self.status = text(area, "", BODY, SUBTLE, wraplength=605, height=2)
         self.status.pack(fill="x", pady=(12, 4))
@@ -427,10 +464,10 @@ class Simulator(tk.Tk):
         bar.pack(fill="x")
         self.timer = text(bar, "00:00", BOLD)
         self.timer.pack(side="left")
-        self.go = button(bar, "Start camera", self.start, "Primary", width=16)
+        self.go = button(bar, "Start camera", self.toggle, "Primary", width=16)
         self.go.pack(side="right")
         self.end = button(bar, "End session", self.discard)
-        self.end.pack(side="right",padx=10)
+        self.end.pack(side="right", padx=10)
         self.set_cameras(self.cameras)
         self.bind(
             "<Command-o>" if sys.platform == "darwin" else "<Control-o>", lambda _: self.add_files()
@@ -597,6 +634,12 @@ class Simulator(tk.Tk):
                 else "Files play once in the order shown."
             )
         )
+
+    def toggle(self):
+        if self.busy and self.session:
+            self.stop()
+        else:
+            self.start()
 
     def start(self):
         if self.busy or not self.cameras or not self.files:
