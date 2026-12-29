@@ -6,8 +6,7 @@ The worker collects the [System Health dashboard](System_Health.md) snapshot in 
 separate thread; the backend serves protected read requests. Configure
 `HEALTH_COLLECTION_INTERVAL_SECONDS=10` (5–30) and optionally
 `HEALTH_MODEL_PROBES_ENABLED=false` in the root environment. Model discovery is
-enabled in Compose by default and uses read-only discovery. Separate LM Studio
-Model outcomes now come only from explicit short checks or actual requests; normal telemetry never warms models. See [manual model health](Manual_Model_Health.md). Recreate backend/worker after
+enabled in Compose by default and uses read-only discovery. Model outcomes now come only from explicit short checks or actual requests; normal telemetry never warms models. See [manual model health](Manual_Model_Health.md). Recreate backend/worker after
 environment changes; restart the worker after source changes. The frontend adds
 Overview links and a System health menu entry for administrators. There is no new
 dependency or migration, host agent, Docker socket mount or host-resource privilege.
@@ -131,7 +130,7 @@ Infrastructure volumes retain database, queue, vector index and object storage.
 
 This is a development stack with reload and bind mounts, not an immutable production deployment. Base images select supported ARM64/AMD64 architecture without forcing emulation on Apple Silicon.
 
-Linux containers on macOS do not expose Apple's MPS accelerator. Local CV/embedding configuration must suit the container (CPU/automatic fallback until another supported runtime is configured). Native Qwen/LLM serving can retain host acceleration. Linux/NVIDIA deployments need deliberate GPU/runtime configuration before selecting CUDA; an environment string alone does not expose the GPU.
+Linux containers on macOS do not expose Apple's MPS accelerator. Local CV/embedding configuration must suit the container (CPU/automatic fallback until another supported runtime is configured). Linux/NVIDIA deployments need deliberate GPU/runtime configuration before selecting CUDA; an environment string alone does not expose the GPU.
 
 The default worker is CPU-only on Linux ARM64/AMD64. `EMBEDDING_DEVICE=auto` resolves
 to CPU; explicit `cpu` works, while explicit `cuda` or `mps` fails rather than silently
@@ -239,12 +238,9 @@ GPU operation and live stage integration remain unverified/pending.
 
 ## Native model startup checks
 
-Compose enables worker-owned LM Studio VLM discovery and synthetic JIT warm-up, with
-LLM discovery remaining GET-only. See [System Health](System_Health.md#lm-studio-reachability-and-residency)
-for states, idle admission locking, deadlines and privacy. The backend serves saved
-status; it starts no background model work. Native/external serving remains outside
-Docker. Recreate backend and worker after changing these environment settings.
-The isolated validation runner overrides the two model flags to false.
+The Gemini baseline needs no local model server. Use [manual checks](Manual_Model_Health.md)
+to verify configured routes. Recreate backend and worker after environment changes.
+The isolated validation runner disables model probes and startup warm-up.
 
 ## Processing profile
 

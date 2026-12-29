@@ -143,6 +143,8 @@ No email is sent during automated checks.
 
 ## Verification
 
+See [29 December deployment measurements and Gemini spot checks](Live_VLM_Verification.md) for the recorded scope and limits.
+
 Implemented on `feat/r14-standing-queries`, based on main `1b9fd0a`. The complete
 local gate passed: **1,375 Python tests passed, 3 skipped**, **10 frontend tests**,
 Ruff/Black, all 37 processing contracts, migration 0015/schema drift, container

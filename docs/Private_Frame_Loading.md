@@ -101,8 +101,4 @@ The scope is component behavior, not live retrieval, index quality or model accu
 No dependency or migration change was needed. The two inspection settings were added
 to `.env.example`, Compose and the ignored local `.env` without replacing existing values.
 
-The configured local LM Studio API on port 1234 refused connections during the
-earlier session. A [later real Qwen smoke check](Live_VLM_Verification.md) started the
-localhost server and connected this decoder to actual inference, recording remaining
-quality/filter limitations. No external provider received footage,
-and no dataset bytes or generated frames are committed.
+See the [Gemini evaluation](Live_VLM_Verification.md) for current evidence and scope.

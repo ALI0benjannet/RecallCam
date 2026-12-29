@@ -97,7 +97,7 @@ def setup(body=REPLY, frames=None, *, style="lmstudio-native", handler=None, **s
             _env_file=None,
             vlm_api_style=style,
             vlm_base_url="http://vlm.test" + ("/v1" if style == "openai-compatible" else ""),
-            vlm_model_id="qwen/qwen3-vl-4b",
+            vlm_model_id="gemini-3.5-flash-lite",
             vlm_max_retries=0,
             **settings,
         ),
