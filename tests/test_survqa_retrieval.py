@@ -191,3 +191,47 @@ def test_summaries_and_other_cameras_are_left_out():
     kept, skipped = retrieval_items([ITEM, summary, hall], {"citic-pc"})
     assert [i["id"] for i in kept] == ["boutheina-001"]
     assert skipped["s"].startswith("Q3 summary") and skipped["h"] == "camera not in the app"
+
+
+# --- saved plans and ablations ------------------------------------------------
+
+
+def test_saved_plans_round_trip_with_refusals(tmp_path):
+    from recallcam_backend.query.evaluation.survqa_retrieval import load_plans, save_plans
+
+    plan = QueryPlan.model_validate(
+        {
+            "schema_version": "1.0",
+            "producer_version": "test",
+            "language": "en",
+            "question": ITEM["question"],
+            "question_type": "Q1",
+            "search_text": "person in black walking along the passageway",
+        }
+    )
+    path = tmp_path / "plans.json"
+    save_plans(path, {"a": plan, "b": "SENSITIVE_ATTRIBUTE"})
+    loaded = load_plans(path)
+    assert loaded["a"] == plan and loaded["b"] == "SENSITIVE_ATTRIBUTE"
+
+
+def test_weights_and_ablations():
+    from recallcam_backend.query.evaluation.survqa_retrieval import ABLATIONS, parse_weights
+    from recallcam_shared.contracts.query import Retriever
+
+    assert parse_weights(["bm25=0.5", "dense_visual=0"]) == {
+        Retriever.BM25: 0.5,
+        Retriever.DENSE_VISUAL: 0.0,
+    }
+    with pytest.raises(ValueError, match="RETRIEVER=WEIGHT"):
+        parse_weights(["colour=1"])
+    assert ABLATIONS["all"] == {}
+    assert ABLATIONS["without bm25"] == {Retriever.BM25: 0.0}
+    assert len(ABLATIONS) == 1 + len(Retriever)
+
+
+def test_ablation_needs_saved_plans():
+    from recallcam_backend.query.evaluation.survqa_retrieval import main
+
+    with pytest.raises(SystemExit):
+        main(["--user", "a@b.c", "--ablate"])

@@ -14,6 +14,13 @@ ranking, which has no search text to rank with. Only the planner calls the LLM;
 no answer is generated. Without `--items` it exports the development split itself,
 unreviewed questions included: pilot questions on development footage, never reported
 as validation or test results. The report goes to configs/evaluation/local (git-ignored).
+
+Ablations (R05 weights) reuse the plans of an earlier run, so only the ranking changes and
+no LLM is called:
+
+    ... survqa_retrieval --user ... --camera ... --save-plans configs/evaluation/local/plans.json
+    ... survqa_retrieval --user ... --camera ... --plans configs/evaluation/local/plans.json \\
+        --ablate
 """
 
 import argparse
@@ -35,7 +42,12 @@ from recallcam_backend.query.evaluation.retrieval_eval import (
     is_relevant,
     summarize,
 )
-from recallcam_shared.contracts.query import QueryPlan, QueryRejection, QueryTimeRange
+from recallcam_shared.contracts.query import (
+    QueryPlan,
+    QueryRejection,
+    QueryTimeRange,
+    Retriever,
+)
 
 TOP = 20  # candidates kept per question in the report, to read the misses offline
 
@@ -172,6 +184,44 @@ def evaluate_items(
     return summarize(cases, [r.outcome for r in results]), results
 
 
+def save_plans(path: Path, plans: Mapping[str, QueryPlan | str]) -> None:
+    """Each question's plan, or why it has none, to rank again without the planner."""
+    body = {
+        case_id: plan if isinstance(plan, str) else plan.model_dump(mode="json")
+        for case_id, plan in plans.items()
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def load_plans(path: Path) -> dict[str, QueryPlan | str]:
+    body = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        case_id: plan if isinstance(plan, str) else QueryPlan.model_validate(plan)
+        for case_id, plan in body.items()
+    }
+
+
+def parse_weights(values: list[str]) -> dict[Retriever, float]:
+    """`bm25=0.5`, `dense_visual=0` (0 leaves the retriever out)."""
+    weights = {}
+    for value in values:
+        name, _, weight = value.partition("=")
+        try:
+            weights[Retriever(name.strip())] = float(weight)
+        except ValueError as error:
+            known = ", ".join(r.value for r in Retriever)
+            raise ValueError(f"--weight {value!r}: use RETRIEVER=WEIGHT with {known}.") from error
+    return weights
+
+
+# Each retriever left out in turn, after the run with every routed weight.
+ABLATIONS: dict[str, dict[Retriever, float]] = {
+    "all": {},
+    **{f"without {r.value}": {r: 0.0} for r in Retriever},
+}
+
+
 def report(metrics: dict[str, float], results: list[ItemResult], items: list[dict]) -> dict:
     by_id = {item["id"]: item for item in items}
     return {
@@ -217,13 +267,31 @@ def main(argv: list[str] | None = None) -> int:
         "--warm-up", type=float, default=300, help="seconds to wait for the query encoders"
     )
     parser.add_argument("--pause", type=float, default=0, help="seconds between questions")
+    parser.add_argument("--save-plans", type=Path, help="write each question's plan here")
+    parser.add_argument(
+        "--plans", type=Path, help="rank these saved plans instead of calling the planner"
+    )
+    parser.add_argument(
+        "--weight",
+        action="append",
+        default=[],
+        metavar="RETRIEVER=W",
+        help="replace a routed weight, 0 leaves it out (evaluation only), e.g. bm25=0.5",
+    )
+    parser.add_argument(
+        "--ablate",
+        action="store_true",
+        help="with --plans: rank with every retriever, then without each one",
+    )
     args = parser.parse_args(argv)
+    if args.ablate and not args.plans:
+        parser.error("--ablate needs --plans: the same plans for every ranking.")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
         return _run(args)
-    except (Setup, OSError, json.JSONDecodeError) as error:
+    except (Setup, OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 
@@ -281,36 +349,63 @@ def _run(args: argparse.Namespace) -> int:
         }
     catalogue = PostgresCatalogue(factory)
 
+    saved = load_plans(args.plans) if args.plans else None
+    if saved is not None:
+        missing = [i["id"] for i in items if i["id"] not in saved]
+        if missing:
+            raise Setup(f"No saved plan for {', '.join(missing)}: plan them again.")
+    runs = ABLATIONS if args.ablate else {"weights": parse_weights(args.weight)}
+    planned: dict[str, QueryPlan | str] = {}
+
     with ExitStack() as resources:
         warm = settings.model_copy(update={"query_encoder_warmup_timeout_seconds": 0})
         warm_up(configured_search(resources, factory, warm), args.warm_up)
-        llm = resources.enter_context(HttpLLMClient(settings))
         search = configured_search(resources, factory, settings)
-        planner, ranker = QueryPlanner(llm), Ranker(search)
+        planner = None
+        if saved is None:
+            planner = QueryPlanner(resources.enter_context(HttpLLMClient(settings)))
 
         def plan_for(item: dict) -> QueryPlan | str:
             print(f"{item['id']}", file=sys.stderr, flush=True)
-            return plan_item(planner, item, camera_ids, cameras, settings.query_timezone)
+            if saved is not None:
+                return saved[item["id"]]
+            planned[item["id"]] = plan_item(
+                planner, item, camera_ids, cameras, settings.query_timezone
+            )
+            return planned[item["id"]]
 
-        def rank(case: RetrievalCase):
-            current = catalogue()
-            scope = build_scope(caller, case.plan, current)
-            return ranker.rank(case_id_uuid(case.case_id), case.plan, scope, current).results
+        outcomes = {}
+        for name, overrides in runs.items():
+            ranker = Ranker(search, weight_overrides=overrides)
 
-        metrics, results = evaluate_items(
-            items,
-            plan_for=plan_for,
-            rank=rank,
-            camera_ids=camera_ids,
-            camera_name=lambda cid: cameras[cid].name if cid in cameras else str(cid),
-            pause=lambda: sleep(args.pause),
-        )
+            def rank(case: RetrievalCase, ranker=ranker):
+                current = catalogue()
+                scope = build_scope(caller, case.plan, current)
+                return ranker.rank(case_id_uuid(case.case_id), case.plan, scope, current).results
 
+            outcomes[name] = evaluate_items(
+                items,
+                plan_for=plan_for,
+                rank=rank,
+                camera_ids=camera_ids,
+                camera_name=lambda cid: cameras[cid].name if cid in cameras else str(cid),
+                pause=lambda: sleep(args.pause if saved is None else 0),
+            )
+
+    if args.save_plans and planned:
+        save_plans(args.save_plans, planned)
+    metrics, results = next(iter(outcomes.values()))
     body = report(metrics, results, items)
+    if args.weight and not args.ablate:
+        body["weights"] = {r.value: w for r, w in parse_weights(args.weight).items()}
+    if args.ablate:
+        body["ablation"] = {
+            name: {k: round(v, 1) for k, v in m.items()} for name, (m, _) in outcomes.items()
+        }
     body["skipped"] = skipped
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(json.dumps(body["metrics"], indent=2))
+    print(json.dumps(body.get("ablation", body["metrics"]), indent=2))
     print(f"Per-question details: {args.output}", file=sys.stderr)
     return 0
 

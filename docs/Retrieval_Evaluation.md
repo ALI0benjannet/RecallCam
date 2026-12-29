@@ -105,6 +105,7 @@ Setup (Boutheina's Windows PC): camera-day `citic-dev-pc` (CITIC-MTMC PC, 8 min 
 | 5 (27 Dec, same code, 20 scored candidates per question in the report) | 35 | 29 | 37.9 % | **79.3 %** | 96.6 % | 57.9 % | 1/6 |
 | 6 (27 Dec, + R05 0.4: first or last time) | 35 | 29 | **58.6 %** | **86.2 %** | 96.6 % | 70.1 % | 1/6 |
 | 7 (28 Dec, same code; citic-pc processed again, new captions and index) | 35 | 29 | **62.1 %** | **86.2 %** | 89.7 % | 71.4 % | 1/6 |
+| 8 (29 Dec, same code and index, new plans saved for the ablations) | 35 | 29 | 62.1 % | 82.8 % | 89.7 % | 72.3 % | 1/6 |
 
 Reading the misses:
 
@@ -143,6 +144,19 @@ R05 0.4 uses 90 %. Run 6, with new planner calls, gave the simulated figures: bo
 **Processing again changes the figures (run 7, 28 December 2026).** citic-pc was processed twice more (a door line, then without it, below), with the same code and the same configuration as runs 1-6 for the second one. New captions and a new index moved 11 questions by one to fifteen ranks: boutheina-001 fell from 1st to 16th, gheith-mahmoud-037 from 9th to 11th, boutheina-006 rose from 4th to 1st. Recall@1 and Recall@5 held (62.1 %, 86.2 %), Recall@10 fell from 96.6 % to 89.7 %. A difference of a few points between two runs is within this noise.
 
 **A side door cannot be counted with a line (28 December 2026).** citic-pc's SurvQA questions count passages through the door on the right of the corridor. A line in front of that door (configuration version 2) recorded no entry or exit over 25 tracks. Frame by frame, the detector first sees a person once she has stepped out into the corridor, about 60 px from the door, and she then walks along the right wall, parallel to the line: no ground point is ever observed in the doorway. Version 3 removed the line, so the camera stays unable to record ENTRY/EXIT and R05 0.3 still drops its count instead of answering 0.
+
+**Which retrievers matter (ablation, 29 December 2026).** Run 8 saved each question's plan (`--save-plans`); `--plans ... --ablate` then ranked those same plans with every routed retriever, then without each one in turn. No LLM is called again, so only the ranking changes. Between runs 7 and 8 the planner alone moved Recall@5 from 86.2 % to 82.8 %.
+
+| Ranking | Recall@1 | Recall@5 | Recall@10 | MRR |
+| --- | --- | --- | --- | --- |
+| all routed retrievers | 62.1 % | 82.8 % | 89.7 % | 72.3 % |
+| without BM25 | 51.7 % | 79.3 % | 93.1 % | 64.7 % |
+| without captions (dense_caption) | 55.2 % | 75.9 % | 82.8 % | 65.6 % |
+| without visual embeddings (dense_visual) | 55.2 % | 82.8 % | 89.7 % | 69.3 % |
+| without summaries (dense_summary) | 62.1 % | 82.8 % | 89.7 % | 72.3 % |
+| without SQL events | 62.1 % | 82.8 % | 89.7 % | 72.3 % |
+
+Captions carry Recall@5 and Recall@10; BM25 and visual embeddings mostly bring the right clip to first place. Summaries are not routed for the Q1 and Q4 questions measured here (Q3 is left out), and SQL events find nothing on two cameras without a line or zone, so leaving either out changes nothing on this set, not in general. One question is 3.4 points: with 29 unreviewed questions, only the BM25 and caption drops are larger than a couple of questions. Weights are not tuned on this set.
 
 Next: the same command after the SurvQA blind review, on the three other camera-days, and per question type.
 
