@@ -152,8 +152,29 @@ def test_generate_review_and_edit(database, recording, settings, source, monkeyp
         saved = scenes.change_scene(
             session, recording.camera_id, recording.principal, settings, 0, save
         )
-        assert saved.method == "ai_assisted" and saved.prompt_version == "scene_reference.v1"
+        assert saved.method == "ai_assisted" and saved.prompt_version == "scene_reference.v2"
         assert saved.model_id == "synthetic" and saved.description == "Left door."
+
+
+@pytest.mark.parametrize(
+    "reply_text",
+    [
+        '```json\n{"description":"A door on the left."}\n```',
+        '```\n{"description":"A door on the left."}\n```',
+    ],
+)
+def test_generate_accepts_fenced_json(
+    database, recording, settings, source, monkeypatch, reply_text
+):
+    fake_frames(monkeypatch)
+    monkeypatch.setattr(
+        scenes.HttpVLMClient,
+        "describe",
+        lambda self, **kwargs: VLMReply(reply_text, self.model, 1),
+    )
+    with database() as session:
+        draft = scenes.generate(session, recording.camera_id, source, settings)
+        assert draft.description == "A door on the left."
 
 
 @pytest.mark.parametrize("status", [502, 504])

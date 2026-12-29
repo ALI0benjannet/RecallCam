@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,7 +24,7 @@ from recallcam_shared.media import create_thumbnail
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
-PROMPT_VERSION = "scene_reference.v1"
+PROMPT_VERSION = "scene_reference.v2"
 PROMPT = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 Description = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
@@ -155,7 +156,11 @@ def generate(
             )
         if reply.model != settings.vlm_model_id.strip():
             raise HTTPException(502, "The provider returned a different model. Check VLM settings.")
-        result = SceneText.model_validate_json(reply.text)
+        text = reply.text.strip()
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+        if fenced:
+            text = fenced.group(1).strip()
+        result = SceneText.model_validate_json(text)
     except (StorageUnavailable, OSError) as error:
         raise HTTPException(503, "Could not prepare the scene samples. Try again.") from error
     except VLMError as error:
