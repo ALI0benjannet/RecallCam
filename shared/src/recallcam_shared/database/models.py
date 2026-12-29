@@ -88,6 +88,25 @@ class Camera(VersionedRecord, TimestampedRecord, Base):
     )
 
 
+class CameraSceneReference(TimestampedRecord, Base):
+    """Current text or a cleared version marker for optimistic concurrency."""
+
+    __tablename__ = "camera_scene_references"
+
+    camera_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("cameras.camera_id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str | None] = mapped_column(String(2000))
+    method: Mapped[str] = mapped_column(String(16))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+    model_id: Mapped[str | None] = mapped_column(Text)
+    model_version: Mapped[str | None] = mapped_column(Text)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+
+
 class CameraConfiguration(VersionedRecord, Base):
     """Immutable line/zone geometry version; edits append a new version (task P07)."""
 

@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SceneReferenceEditor } from "@/components/scene-reference-editor";
 import { useAuth } from "@/components/auth-provider";
 import {
   EmptyState,
@@ -755,8 +756,8 @@ export default function CameraGeometryPage() {
         <ArrowLeft className="size-3.5" /> Cameras
       </Link>
       <PageHeading
-        title={`Lines and zones · ${camera.name}`}
-        description="Mark entrance lines and areas of interest. Perception uses them to count entries and exits and to measure zone occupancy and dwell time."
+        title={`Camera settings · ${camera.name}`}
+        description="Mark lines and zones for activity measurements and describe the fixed surroundings for future captions."
       />
       {!camera.is_active && (
         <p className="mb-5 rounded-lg border bg-muted/60 p-4 text-sm">
@@ -1079,6 +1080,13 @@ export default function CameraGeometryPage() {
           </aside>
         </div>
       )}
+      <SceneReferenceEditor
+        key={cameraId}
+        cameraId={cameraId}
+        editable={editable}
+        recording={reference}
+        hasRecordings={recordings.length > 0}
+      />
       <ConfigurationHistory cameraId={cameraId} revision={historyRevision} />
     </>
   );

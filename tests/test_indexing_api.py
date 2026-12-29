@@ -66,6 +66,7 @@ def test_process_creates_job_seven_stages_and_small_outbox_atomically(monkeypatc
     monkeypatch.setattr(service, "validate_source", Mock())
     staged = Mock()
     monkeypatch.setattr(service, "stage_revision", staged)
+    session.get.return_value = None  # No saved scene reference.
     monkeypatch.setattr(service, "latest_configuration", lambda *_: None)
     actor = SimpleNamespace(user_id=uuid4())
     job = service.request_processing(session, uuid4(), actor, Settings(_env_file=None))

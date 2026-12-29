@@ -25,7 +25,7 @@ from recallcam_shared.database.captions import (
 from recallcam_shared.database.models import CaptionOutputRecord, IndexingJob, JobStage, Video
 from recallcam_shared.database.perception import save_perception
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMError
-from recallcam_shared.processing_profiles import capture_configuration
+from recallcam_shared.processing_profiles import SceneContext, capture_configuration
 from recallcam_shared.recording_deletion import mark_for_deletion, purge_marked_recording
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
@@ -62,7 +62,7 @@ class Objects:
         }
 
 
-def setup(database):
+def setup(database, scene=None):
     queue = Queue()
     job_id = enqueue(database, queue)
     config = json.loads((FIXTURES / "config.json").read_text())
@@ -82,6 +82,7 @@ def setup(database):
             ),
             CameraConfiguration.model_validate(row.config_snapshot["camera_configuration"]),
             ProcessingConfig.model_validate(config),
+            scene,
         )
     claim = claim_next(database, queue, "caption-test", enabled=True)
     ctx = claim.context
@@ -251,8 +252,10 @@ def test_active_and_static_coverage_round_trip_and_deletion(database):
     assert not objects.data
 
 
-def test_interruption_after_http_before_checkpoint_reuses_durable_cache(database):
-    claim, store, objects, _ = setup(database)
+@pytest.mark.parametrize("scene", [None, SceneContext(version=7, description="Left doorway")])
+def test_interruption_after_http_before_checkpoint_reuses_durable_cache(database, scene):
+    claim, store, objects, _ = setup(database, scene)
+    assert claim.scene_reference == scene
     client, settings, calls = model()
     writer = store.started(claim.context, StageName.CAPTIONS)
     original_save = writer.save
@@ -266,6 +269,9 @@ def test_interruption_after_http_before_checkpoint_reuses_durable_cache(database
     with client:
         stage(database, objects, client, settings)(claim.context, writer)
     assert len(calls) == 1 and retried == []
+    if scene:
+        assert claim.settings.vlm_model.prompt_version == "caption.v4"
+        assert scene.description in json.dumps(calls[0]["input"])
 
 
 def test_resume_skips_committed_chunks_and_checks_plan(database):

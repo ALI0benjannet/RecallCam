@@ -435,8 +435,8 @@ export default function CamerasPage() {
                           asChild
                           variant="ghost"
                           size="icon"
-                          aria-label={`Lines and zones for ${item.name}`}
-                          title="Lines and zones"
+                          aria-label={`Lines, zones and scene reference for ${item.name}`}
+                          title="Lines, zones and scene reference"
                         >
                           <Link href={`/cameras/${item.camera_id}/geometry`}>
                             <Spline className="size-4" />

@@ -17,9 +17,10 @@ from recallcam_shared.contracts.preparation import Chunk, FrameReference
 from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.inference.vlm import VLMImage, VLMReply
+from recallcam_shared.processing_profiles import SceneContext
 
 PROMPT_VERSION = "caption.v3"
-SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2", "caption.v3")
+SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2", "caption.v3", "caption.v4")
 PRODUCER = "p11-captions/1.1"
 PROMPT_DIR = Path(__file__).resolve().parents[3] / "configs" / "prompts"
 
@@ -51,6 +52,7 @@ class CaptionInputs:
     frames: Sequence[CaptionFrame]
     tracks: Sequence[Track] = ()
     events: Sequence[Event] = ()
+    scene_reference: SceneContext | None = None
 
 
 @cache
@@ -69,6 +71,8 @@ def prepare(
 ) -> tuple[CaptionRequest | None, list[CaptionFrame], str]:
     if prompt_version not in SUPPORTED_PROMPT_VERSIONS:
         raise CaptionInputError("Unsupported caption prompt version.")
+    if (prompt_version == "caption.v4") != (inputs.scene_reference is not None):
+        raise CaptionInputError("Scene reference and caption prompt must agree.")
     chunk, selection = inputs.chunk, inputs.selection
     if (
         chunk.boundary_status != "final"
@@ -152,6 +156,8 @@ def prepare(
             for e in inputs.events
         ],
     }
+    if inputs.scene_reference:
+        context["scene_reference"] = inputs.scene_reference.model_dump(mode="json")
     return request, frames, json.dumps(context, sort_keys=True)
 
 
@@ -216,6 +222,9 @@ class Captioner:
             "model": self.model.model_dump(mode="json"),
             "system": system_prompt(self.model.prompt_version),
         }
+        # Skipped chunks have no prompt, but their coverage cache is revision-specific too.
+        if inputs.scene_reference and not request:
+            fingerprint["scene_reference"] = inputs.scene_reference.model_dump(mode="json")
         return hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
 
     def caption(self, inputs: CaptionInputs) -> Caption | None:

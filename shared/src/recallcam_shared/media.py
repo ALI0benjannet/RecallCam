@@ -130,7 +130,9 @@ def probe_video(path: Path, settings: Settings) -> MediaInfo:
         ) from error
 
 
-def create_thumbnail(source: Path, destination: Path, settings: Settings) -> bool:
+def create_thumbnail(
+    source: Path, destination: Path, settings: Settings, *, offset_seconds: float | None = None
+) -> bool:
     try:
         result = subprocess.run(
             [
@@ -144,6 +146,7 @@ def create_thumbnail(source: Path, destination: Path, settings: Settings) -> boo
                 MEDIA_DEMUXERS,
                 "-threads",
                 "1",
+                *(["-ss", str(offset_seconds)] if offset_seconds is not None else []),
                 "-i",
                 str(source),
                 "-map",

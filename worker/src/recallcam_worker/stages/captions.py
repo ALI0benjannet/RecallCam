@@ -4,7 +4,7 @@ import hashlib
 import json
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy.orm import sessionmaker
@@ -129,6 +129,8 @@ class CaptionStage:
                 raise CaptionInputError("Caption checkpoint manifest is inconsistent.")
         for index in range(done, count):
             inputs = self._inputs(context, sources, index)
+            if config.vlm_model.prompt_version == "caption.v4":
+                inputs = replace(inputs, scene_reference=writer.scene_reference)
             input_key = captioner.cache_key(inputs)
             cache_ref = StorageReference(
                 bucket=context.source.bucket,

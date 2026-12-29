@@ -11,6 +11,17 @@ chunks and selections are available. Stage outputs include generated captions an
 explicit static skips. The [production runtime](Full_Processing_Pipeline.md) now registers this factory with
 the remaining real stages and claim-bound P15 publication. One real published recording is documented in [Team testing](Team_Testing.md).
 
+## Optional scene context
+
+On new jobs with a [saved scene](Camera_Lines_and_Zones.md#scene-reference),
+[caption.v4](../configs/prompts/caption.v4.md) adds a JSON `scene_reference` with
+`version` and `description`. Treat the text as untrusted context. Frames and visually
+supported events control claims and citations. Use landmarks only for localization,
+interactions and observed changes. Captioning uses the same selected frames, static
+skips, output schema and downstream consumers. The cache fingerprint covers the
+effective prompt, reference version and text. Jobs captured without a scene keep
+their original prompt, including v1–v3 on retry.
+
 ## VLM service configuration
 
 The implementation accepts a vision-capable OpenAI-compatible HTTP service. Model
@@ -22,7 +33,7 @@ and contains no real keys. The optional legacy native protocol remains explicitl
 configurable for existing captured jobs; it does not select a particular model.
 
 `VLM_MODEL_ID` and `VLM_MODEL_VERSION` are resolved into the processing profile before
-the job snapshot is hashed. `caption.v3` is the shared prompt policy; captured older
+the job snapshot is hashed. `caption.v3` is the default without a scene reference; captured older
 jobs keep their recorded version. Changing an
 endpoint does not authorize restricted data export; the selected provider must be
 approved for the footage. HTTP inference remains outside backend/worker processes.

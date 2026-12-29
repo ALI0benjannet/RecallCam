@@ -39,6 +39,53 @@ Saving returns 409 when `base_version` is not the latest version (a concurrent e
 
 `/cameras/{id}/geometry`, linked from the camera directory for every role. Administrators choose a reference recording, then use **Add line** (two clicks) and **Add zone** (click corners, then the first point, double-click or Enter). Points can be dragged, or focused and moved with the arrow keys (Shift for larger steps). Backspace removes the last pending point and Esc cancels. Items can be renamed, flipped or deleted, and saved with an optional note. Unsaved changes are protected when leaving the page. Other roles and archived cameras show the geometry read-only.
 
+## Scene reference
+
+In **Cameras → Camera settings**, choose the same reference recording used for lines
+and zones. The recording must belong to this active camera, be fully uploaded and
+have known dimensions and a thumbnail. Indexing is unnecessary. An administrator can
+write up to 2,000 characters or select **Generate with AI**. Review the draft, remove
+personal details and choose **Save reference**. Regeneration replaces the draft only
+on success. **Clear** followed by **Confirm clear** removes the active text for future
+jobs. Saving geometry and saving the scene are independent.
+
+Generation uses the existing VLM deployment and [scene prompt](../configs/prompts/scene_reference.v1.md).
+For an approved external provider, set `SCENE_REFERENCE_EXTERNAL_PROVIDER_APPROVED=true`
+in the backend deployment only after the provider is approved for these frames.
+Up to three evenly spaced private previews are sampled locally within the configured
+frame limit. Temporary files are removed before the HTTP call. Only images go to
+the provider. Generation returns an editable draft and signed provenance.
+An upload, a camera edit or a Process request never triggers draft generation.
+
+| Under `/api/cameras/{id}/scene-reference` | Permission | Operation |
+| --- | --- | --- |
+| GET | `footage:read` | Current description or null, metadata and version (initially 0). |
+| POST `/generate` | `cameras:manage` | Send `reference_video_id` to prepare a draft. |
+| PUT | `cameras:manage` | Send `reference_video_id`, `base_version`, `description` and optional returned `draft`. |
+| DELETE `?base_version=N` | `cameras:manage` | Clear the text at the expected version. |
+
+Migration 0017 adds `camera_scene_references`, one row per camera. Saves record the
+method, actor, timestamps and applicable AI prompt and configured model/version.
+A clear keeps the version counter to reject stale writes (409). Audit entries omit
+scene text. The camera setting holds no recording link or extracted image. Review the
+description when moving a camera. [Job snapshots](Processing_Configuration.md#snapshot-and-recovery-boundary)
+preserve the input used for earlier jobs.
+
+### Scene verification
+
+The full local gate passed with 1,820 Python tests passed, three skipped and 15
+frontend tests passed. The [browser regression](../front/tests/browser/scene-reference.cjs)
+used disposable API responses at desktop and phone widths. It covers unavailable
+recordings, a timeout with manual edits, draft review, regeneration, keyboard focus,
+saving, clearing and drawing a line and zone. All inference was mocked. Live draft
+quality, caption quality and token use await a separate approved comparison.
+
+To repeat the browser check, serve the front locally on port 3447 with
+`npm --prefix front run dev -- --hostname 127.0.0.1 --port 3447`.
+Use a disposable installation of `playwright-core`. Set `NODE_PATH` to its
+`node_modules` directory and `CHROME_PATH` to the Chrome executable. Run
+`node --test front/tests/browser/scene-reference.cjs` from the repository root.
+
 ## Verification
 
 17 December 2026, on `feat/p07-camera-lines-zones` merged with `origin/main` at `85abfd6`:

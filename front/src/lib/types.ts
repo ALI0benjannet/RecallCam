@@ -217,6 +217,20 @@ export type CameraLine = {
   entry_direction: EntryDirection;
 };
 export type CameraZone = { zone_id: string; name: string; polygon: NormalizedPoint[] };
+export type SceneReference = {
+  camera_id: string;
+  version: number;
+  description: string | null;
+  method: string | null;
+};
+
+export type SceneDraft = {
+  description: string;
+  model_id: string;
+  model_version: string;
+  proof: string;
+};
+
 export type CameraGeometry = { lines: CameraLine[]; zones: CameraZone[] };
 /** The exact P01 record that processing jobs snapshot. */
 export type CameraConfigurationRecord = CameraGeometry & {

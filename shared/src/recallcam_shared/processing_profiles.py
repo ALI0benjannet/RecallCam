@@ -114,7 +114,16 @@ def pending(
     return issues
 
 
+class SceneContext(Contract):
+    version: int = Field(gt=0)
+    description: NonEmptyStr = Field(max_length=2000)
+
+
 class JobConfiguration(Contract):
+    # Keep the serialized form and revision of pre-scene jobs byte-compatible.
+    scene_reference: SceneContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     format_version: Literal["processing-snapshot/1"] = FORMAT
     profile_revision: NonEmptyStr | None
     processing_config: ProcessingConfig | None
@@ -126,6 +135,10 @@ class JobConfiguration(Contract):
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
+        if self.processing_config:
+            aware = self.processing_config.vlm_model.prompt_version == "caption.v4"
+            if aware != (self.scene_reference is not None):
+                raise ValueError("Scene context and caption prompt must agree.")
         expected = pending(self.processing_config, self.camera_configuration, self.selected_models)
         if self.pending != expected or self.execution_ready != (not expected):
             raise ValueError("Configuration readiness does not match its captured inputs.")
@@ -167,13 +180,20 @@ def load_profile(path: Path | None) -> ProcessingConfig | None:
 
 
 def capture_configuration(
-    settings: Settings, camera: CameraConfiguration | None, profile: ProcessingConfig | None
+    settings: Settings,
+    camera: CameraConfiguration | None,
+    profile: ProcessingConfig | None,
+    scene_reference: SceneContext | None = None,
 ) -> tuple[str, dict]:
     selected = SelectedModels(vlm=settings.vlm_model_id.strip(), llm=selected_llm_model(settings))
     if profile is not None:
         profile = resolve_http_models(profile, settings, selected)
+        if scene_reference:
+            model = profile.vlm_model.model_copy(update={"prompt_version": "caption.v4"})
+            profile = profile.model_copy(update={"vlm_model": model})
     issues = pending(profile, camera, selected)
     snapshot = JobConfiguration(
+        scene_reference=scene_reference,
         profile_revision=profile.config_revision if profile else None,
         processing_config=profile,
         camera_configuration=camera,

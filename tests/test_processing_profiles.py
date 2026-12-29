@@ -19,6 +19,7 @@ from recallcam_shared.database.models import AuditEvent, IndexingJob, IndexRevis
 from recallcam_shared.processing_profiles import (
     MAX_PROFILE_BYTES,
     ProcessingProfileError,
+    SceneContext,
     capture_configuration,
     configuration_summary,
     load_profile,
@@ -321,3 +322,21 @@ def test_attempted_job_cannot_resolve_and_retries_keep_snapshot(database, tmp_pa
             claim.runtime.bind(Settings(_env_file=None), claim.settings).vlm_model_id
             == "synthetic-vlm"
         )
+
+
+def test_scene_snapshot_is_immutable_and_absent_from_legacy_revisions():
+    settings, camera, profile = inputs()
+    revision, original = capture_configuration(settings, camera, profile)
+    assert "scene_reference" not in original
+    assert validate_configuration(original, revision).scene_reference is None
+    first = SceneContext(version=1, description="Door beside the counter.")
+    captured_revision, captured = capture_configuration(settings, camera, profile, first)
+    assert captured_revision != revision
+    assert captured["processing_config"]["vlm_model"]["prompt_version"] == "caption.v4"
+    second = SceneContext(version=2, description="Door behind a desk.")
+    assert capture_configuration(settings, camera, profile, second)[0] != captured_revision
+    assert validate_configuration(captured, captured_revision).scene_reference == first
+    assert capture_configuration(settings, camera, profile) == (revision, original)
+    captured["scene_reference"]["description"] = "Changed after capture"
+    with pytest.raises(ValueError):
+        validate_configuration(captured, captured_revision)

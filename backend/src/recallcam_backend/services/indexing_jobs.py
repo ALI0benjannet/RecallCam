@@ -16,6 +16,7 @@ from recallcam_shared.contracts.perception import CameraConfiguration as CameraC
 from recallcam_shared.database.models import (
     Artifact,
     Camera,
+    CameraSceneReference,
     IndexingJob,
     IndexRevision,
     JobAttempt,
@@ -26,6 +27,7 @@ from recallcam_shared.database.models import (
 from recallcam_shared.database.publication import snapshot_matches, stage_revision
 from recallcam_shared.processing_profiles import (
     ProcessingProfileError,
+    SceneContext,
     capture_configuration,
     configuration_summary,
     load_profile,
@@ -38,12 +40,17 @@ ACTIVE = ("pending_publication", "queued", "running")
 
 
 def configuration_snapshot(
-    settings: Settings, camera_configuration: CameraConfigurationRecord | None = None
+    settings: Settings,
+    camera_configuration: CameraConfigurationRecord | None = None,
+    scene_reference: SceneContext | None = None,
 ) -> tuple[str, dict]:
     """Capture versioned inputs, without endpoint addresses or credentials."""
     try:
         return capture_configuration(
-            settings, camera_configuration, load_profile(settings.processing_config_path)
+            settings,
+            camera_configuration,
+            load_profile(settings.processing_config_path),
+            scene_reference,
         )
     except ProcessingProfileError:
         raise HTTPException(
@@ -115,7 +122,9 @@ def resolve_configuration(
         if existing.execution_ready:
             return job
         camera = existing.camera_configuration
+        scene_reference = existing.scene_reference
     except (ValueError, TypeError):
+        scene_reference = None
         # Legacy snapshots still preserve their exact P07 configuration when valid.
         try:
             camera = CameraConfigurationRecord.model_validate(
@@ -130,7 +139,7 @@ def resolve_configuration(
         raise HTTPException(
             status_code=409, detail="The captured camera configuration belongs to another camera."
         )
-    config_revision, snapshot = configuration_snapshot(settings, camera)
+    config_revision, snapshot = configuration_snapshot(settings, camera, scene_reference)
     job.config_revision, job.config_snapshot = config_revision, snapshot
     revision.config_revision = config_revision
     record_audit(
@@ -181,8 +190,15 @@ def request_processing(
         return existing
     validate_source(video, settings)
     camera_configuration = latest_configuration(session, video.camera_id)
+    scene = session.get(CameraSceneReference, video.camera_id)
     revision, snapshot = configuration_snapshot(
-        settings, to_record(camera_configuration) if camera_configuration else None
+        settings,
+        to_record(camera_configuration) if camera_configuration else None,
+        (
+            SceneContext(version=scene.version, description=scene.description)
+            if scene and scene.description
+            else None
+        ),
     )
     job = IndexingJob(
         video_id=video_id,

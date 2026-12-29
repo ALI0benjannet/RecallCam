@@ -5,6 +5,8 @@ import type {
   Camera,
   CameraConfiguration,
   CameraGeometry,
+  SceneReference,
+  SceneDraft,
   Page,
   User,
   LoginResponse,
@@ -178,6 +180,31 @@ export const api = {
       body: JSON.stringify(body),
     }),
   camera: (id: string) => request<Camera>(`/api/cameras/${id}`),
+  sceneReference: (id: string, signal?: AbortSignal) =>
+    request<SceneReference>(`/api/cameras/${id}/scene-reference`, { signal }),
+  generateScene: (id: string, videoId: string, signal: AbortSignal) =>
+    request<SceneDraft>(`/api/cameras/${id}/scene-reference/generate`, {
+      method: "POST",
+      body: JSON.stringify({ reference_video_id: videoId }),
+      signal,
+    }),
+  saveScene: (
+    id: string,
+    body: {
+      reference_video_id: string;
+      base_version: number;
+      description: string;
+      draft: SceneDraft | null;
+    },
+  ) =>
+    request<SceneReference>(`/api/cameras/${id}/scene-reference`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  clearScene: (id: string, version: number) =>
+    request<SceneReference>(`/api/cameras/${id}/scene-reference?base_version=${version}`, {
+      method: "DELETE",
+    }),
   cameraConfiguration: (id: string, signal?: AbortSignal) =>
     request<{ current: CameraConfiguration | null }>(`/api/cameras/${id}/configuration`, {
       signal,

@@ -12,7 +12,12 @@ from recallcam_shared.contracts.jobs import JobContext
 from recallcam_shared.contracts.perception import CameraConfiguration
 from recallcam_shared.contracts.processing_config import ProcessingConfig
 from recallcam_shared.database.models import IndexingJob, JobAttempt, JobStage, OutboxEvent, Video
-from recallcam_shared.processing_profiles import FORMAT, RuntimePolicy, validate_configuration
+from recallcam_shared.processing_profiles import (
+    FORMAT,
+    RuntimePolicy,
+    SceneContext,
+    validate_configuration,
+)
 from recallcam_worker.indexing_outbox import INDEXING_QUEUE, WAITING, queue_member
 
 LEASE = timedelta(seconds=60)
@@ -35,6 +40,7 @@ class Claim:
     member: str
     runtime: RuntimePolicy | None = None
     queue_wait_seconds: float | None = None
+    scene_reference: SceneContext | None = None
 
 
 def locked_job(session: Session, video_id: UUID, job_id: UUID):
@@ -210,4 +216,14 @@ def claim_next(factory, client, worker_id: str, *, enabled: bool) -> Claim | str
                 started_at=now,
             )
         )
-        return Claim(context, token, number, settings, camera, member, captured.runtime, queue_wait)
+        return Claim(
+            context,
+            token,
+            number,
+            settings,
+            camera,
+            member,
+            captured.runtime,
+            queue_wait,
+            captured.scene_reference,
+        )

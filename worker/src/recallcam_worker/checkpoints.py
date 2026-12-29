@@ -63,6 +63,10 @@ class Batches:
     def camera(self):
         return self.claim.camera
 
+    @property
+    def scene_reference(self):
+        return self.claim.scene_reference
+
     def execution_settings(self, deployment: Settings) -> Settings:
         if self.claim.runtime is None:
             raise ValueError("Missing captured runtime policy.")

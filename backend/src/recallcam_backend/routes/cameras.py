@@ -5,6 +5,7 @@ from sqlalchemy import func, or_, select
 
 from recallcam_backend.dependencies import CurrentUser, DatabaseSession
 from recallcam_backend.security import require_permission
+from recallcam_backend.services import scene_references as scenes
 from recallcam_backend.services.audit import record_audit
 from recallcam_backend.services.camera_configurations import (
     create_configuration,
@@ -20,7 +21,7 @@ from recallcam_shared.contracts.camera_configuration import (
     CameraConfigurationPage,
     CameraConfigurationRead,
 )
-from recallcam_shared.database.models import Camera, CameraConfiguration
+from recallcam_shared.database.models import Camera, CameraConfiguration, CameraSceneReference
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
 
@@ -186,3 +187,55 @@ def save_configuration(
 ) -> CameraConfigurationRead:
     row = create_configuration(session, camera_id, body, current)
     return read_configuration(session, row, request.app.state.settings)
+
+
+@router.get("/{camera_id}/scene-reference")
+@require_permission(Permission.FOOTAGE_READ)
+def current_scene(
+    camera_id: UUID, response: Response, session: DatabaseSession
+) -> scenes.SceneRead:
+    _require_camera(session, camera_id)
+    response.headers["Cache-Control"] = "no-store"
+    row = session.get(CameraSceneReference, camera_id)
+    return scenes.SceneRead.model_validate(row) if row else scenes.SceneRead(camera_id=camera_id)
+
+
+@router.post("/{camera_id}/scene-reference/generate")
+@require_permission(Permission.CAMERAS_MANAGE)
+def generate_scene(
+    camera_id: UUID,
+    body: scenes.SceneSource,
+    request: Request,
+    response: Response,
+    session: DatabaseSession,
+) -> scenes.SceneDraft:
+    response.headers["Cache-Control"] = "no-store"
+    return scenes.generate(session, camera_id, body, request.app.state.settings)
+
+
+@router.put("/{camera_id}/scene-reference")
+@require_permission(Permission.CAMERAS_MANAGE)
+def save_scene(
+    camera_id: UUID,
+    body: scenes.SceneSave,
+    request: Request,
+    current: CurrentUser,
+    session: DatabaseSession,
+) -> scenes.SceneRead:
+    return scenes.change_scene(
+        session, camera_id, current, request.app.state.settings, body.base_version, body
+    )
+
+
+@router.delete("/{camera_id}/scene-reference")
+@require_permission(Permission.CAMERAS_MANAGE)
+def clear_scene(
+    camera_id: UUID,
+    request: Request,
+    current: CurrentUser,
+    session: DatabaseSession,
+    base_version: int = Query(ge=0),
+) -> scenes.SceneRead:
+    return scenes.change_scene(
+        session, camera_id, current, request.app.state.settings, base_version, None
+    )
