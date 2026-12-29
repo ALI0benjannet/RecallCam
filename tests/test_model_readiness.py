@@ -47,13 +47,15 @@ def harness(*, loaded=False, warm=True, idle=True):
         vlm_model_id="gemini-3.5-flash-lite",
         vlm_api_style="lmstudio-native",
         vlm_base_url="http://lmstudio.test",
-        vlm_api_key="private-key",
+        llm_api_key="private-key",
         llm_base_url="http://text.test/v1",
         llm_model_id="",
     )
 
     def route(request):
         calls.append(request)
+        if request.url.host == "lmstudio.test":
+            assert "authorization" not in request.headers
         if state["down"]:
             raise httpx.ConnectError("private endpoint and secret", request=request)
         if request.method == "POST":

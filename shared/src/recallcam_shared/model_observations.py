@@ -55,16 +55,21 @@ class ModelObservation(BaseModel):
 
 def configuration_id(settings: Settings, name: ModelName) -> str:
     fields = [
-        f"{name}_{suffix}"
-        for suffix in ("base_url", "api_style", "model_id", "model_version", "api_key")
+        f"{name}_{suffix}" for suffix in ("base_url", "api_style", "model_id", "model_version")
     ]
-    if name == "llm":
-        fields += ["llm_api_keys", "llm_router_enabled", "llm_external_provider_approved"]
-        fields += [
-            f"llm_route_{n}_{suffix}"
-            for n in range(1, MAX_LLM_ROUTES + 1)
-            for suffix in ("project", "base_url", "model_id", "api_key")
-        ]
+    if name == "vlm":
+        fields += ["llm_base_url", "llm_model_id"]
+    fields += [
+        "llm_api_key",
+        "llm_api_keys",
+        "llm_router_enabled",
+        "llm_external_provider_approved",
+    ]
+    fields += [
+        f"llm_route_{n}_{suffix}"
+        for n in range(1, MAX_LLM_ROUTES + 1)
+        for suffix in ("project", "base_url", "model_id", "api_key")
+    ]
     values = []
     for field in fields:
         value = getattr(settings, field)

@@ -210,12 +210,11 @@ DATA_DIR=/app/data
 VLM_API_STYLE=openai-compatible
 VLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 VLM_MODEL_ID=gemini-3.5-flash-lite
-VLM_API_KEY=
 VLM_TIMEOUT_SECONDS=180
 
 LLM_API_STYLE=openai-compatible
-LLM_BASE_URL=https://your-text-model-service.example/v1
-LLM_MODEL_ID=replace-with-served-model-id
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+LLM_MODEL_ID=gemini-3.5-flash-lite
 LLM_API_KEY=
 # Optional ordered failover keys; empty uses LLM_API_KEY (docs/LLM_Router.md).
 LLM_API_KEYS=

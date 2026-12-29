@@ -104,7 +104,7 @@ def test_reference_frame_id_is_stable_per_recording():
 
 
 def test_snapshot_captures_p01_record_and_changes_revision():
-    settings = Settings(_env_file=None, vlm_api_key=SecretStr("private-key"))
+    settings = Settings(_env_file=None, llm_api_key=SecretStr("private-key"))
     record = CameraConfiguration.model_validate(json.loads(FIXTURE.read_text()))
     bare_revision, bare = indexing_jobs.configuration_snapshot(settings)
     revision, snapshot = indexing_jobs.configuration_snapshot(settings, record)

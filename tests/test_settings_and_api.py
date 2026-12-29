@@ -15,7 +15,7 @@ from recallcam_shared.settings import Settings
 def test_model_endpoint_and_id_are_environment_configuration(monkeypatch):
     monkeypatch.setenv("VLM_BASE_URL", "http://model-server.example:1235")
     monkeypatch.setenv("VLM_MODEL_ID", "deployment-specific-model")
-    monkeypatch.setenv("VLM_API_KEY", "test-only-secret")
+    monkeypatch.setenv("LLM_API_KEY", "test-only-secret")
     settings = Settings(_env_file=None)
     assert str(settings.vlm_base_url) == "http://model-server.example:1235/"
     assert settings.vlm_model_id == "deployment-specific-model"

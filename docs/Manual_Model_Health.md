@@ -34,8 +34,8 @@ a provider URL, arbitrary prompt or API credential through this route.
   Transient retries are disabled for the check. Configured bounded failover can still
   try another eligible route after a failed route; do not describe that as exactly one
   physical provider request when failover occurs. Duplicate keys share project cooldowns.
-- VLM uses its configured native LM Studio chat or OpenAI-compatible endpoint, once,
-  with no retries. A text-only test verifies response availability, not vision accuracy
+- VLM uses the [same routing policy](LLM_Router.md#shared-vision-routing) with its
+  configured protocol, bounded failover and zero transient retries. A text-only test verifies response availability, not vision accuracy
   or the image encoder's warm-up. Native requests disable storage and integrations.
 - A well-formed accepted model response is enough. A tiny generation cap may truncate
   text or spend its allowance on reasoning; the check does not require the literal OK

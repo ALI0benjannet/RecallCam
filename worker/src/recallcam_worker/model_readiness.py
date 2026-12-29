@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from recallcam_shared.database.connection import database_url
+from recallcam_shared.inference.llm_router import vision_routes
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMImage
 from recallcam_shared.system_health import ServiceCheck
 from recallcam_worker.claims import CLAIM_LOCK
@@ -113,7 +114,9 @@ class ModelReadiness:
         )
 
     def _get(self, name, *, body=False):
-        key = getattr(self.settings, name + "_api_key").get_secret_value()
+        key = (
+            vision_routes(self.settings)[0].api_key if name == "vlm" else self.settings.llm_api_key
+        ).get_secret_value()
         deadline = time.monotonic() + 2
         with httpx.Client(timeout=1, follow_redirects=False, transport=self.transport) as http:
             with http.stream(

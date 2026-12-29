@@ -11,6 +11,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from recallcam_shared.inference.llm_router import (
+    Cooldowns,
+    LLMError,
+    LLMErrorCode,
+    failure_of_status,
+    policy_for,
+    transient,
+)
 from recallcam_shared.inference.measurements import measure_call
 from recallcam_shared.model_observations import observe
 from recallcam_shared.settings import Settings
@@ -55,12 +63,19 @@ def _metric(value: object) -> float | None:
     return None
 
 
+def _vision_error(error: LLMError) -> VLMError:
+    if error.code == LLMErrorCode.RATE_LIMITED:
+        return VLMError(VLMErrorCode.UNAVAILABLE, "All matching VLM routes are rate-limited.")
+    return VLMError(VLMErrorCode(error.code.value), str(error))
+
+
 class HttpVLMClient:
     def __init__(
         self,
         settings: Settings,
         *,
         transport: httpx.BaseTransport | None = None,
+        cooldowns: Cooldowns | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -80,12 +95,12 @@ class HttpVLMClient:
         suffix = "/api/v1/chat" if self.style == "lmstudio-native" else "/chat/completions"
         self._url = base + suffix
         self._settings, self._sleep, self._clock = settings, sleep, clock
-        key = settings.vlm_api_key.get_secret_value()
-        self._http = httpx.Client(
-            headers={"Authorization": f"Bearer {key}"} if key else {},
-            transport=transport,
-            follow_redirects=False,
-        )
+        try:
+            self._policy = policy_for(settings, cooldowns, vision=True)
+        except LLMError as error:
+            raise _vision_error(error) from None
+        self._owns_cooldowns = cooldowns is None
+        self._http = httpx.Client(transport=transport, follow_redirects=False)
 
     def __enter__(self) -> "HttpVLMClient":
         return self
@@ -95,6 +110,9 @@ class HttpVLMClient:
 
     def close(self) -> None:
         self._http.close()
+        close = getattr(self._policy.cooldowns, "close", None)
+        if self._owns_cooldowns and close:
+            close()
 
     @property
     def max_frames(self) -> int:
@@ -183,54 +201,51 @@ class HttpVLMClient:
                     },
                 ],
             )
-        start = self._clock()
-        deadline = start + budget
-        for attempt in range(self._settings.vlm_max_retries + 1):
-            remaining = deadline - self._clock()
+        try:
+            return self._send(payload, budget)
+        except LLMError as error:
+            raise _vision_error(error) from None
+
+    def _send(self, payload: dict, budget: float) -> VLMReply:
+        attempts = self._policy.start(budget, self._clock)
+        start = attempts.deadline - budget
+        route = attempts.first()
+        while True:
+            remaining = attempts.remaining()
             if remaining <= 0:
                 raise VLMError(VLMErrorCode.TIMEOUT, "The VLM time budget expired.")
-            delay = min(0.5 * 2**attempt, 8)
+            key = route.api_key.get_secret_value()
             try:
                 with measure_call("vlm") as measurement:
                     response = self._http.post(
                         self._url,
+                        headers={"Authorization": f"Bearer {key}"} if key else {},
                         json=payload,
                         timeout=httpx.Timeout(remaining, connect=min(5, remaining)),
                     )
-                    try:
-                        if len(response.content) <= 1_048_576:
-                            measurement.usage(
-                                response.json(), native=self.style == "lmstudio-native"
-                            )
-                    except ValueError:
-                        pass
-                    if self._clock() >= deadline:
+                    body = None
+                    if len(response.content) <= 1_048_576:
+                        try:
+                            body = response.json()
+                        except ValueError:
+                            pass
+                        if body is not None:
+                            measurement.usage(body, native=self.style == "lmstudio-native")
+                    now = self._clock()
+                    if now >= attempts.deadline:
                         raise VLMError(VLMErrorCode.TIMEOUT, "The VLM time budget expired.")
                     if response.status_code == 200:
-                        reply = self._reply(response, self._clock() - start)
+                        reply = self._reply(response, now - start)
                         measurement.succeeded = True
                         return reply
+                    failure = failure_of_status(response.status_code, response.headers, body)
             except httpx.TimeoutException:
-                error = VLMError(VLMErrorCode.TIMEOUT, "The VLM did not answer in time.")
+                failure = transient(LLMErrorCode.TIMEOUT, "The VLM did not answer in time.")
             except httpx.TransportError:
-                error = VLMError(VLMErrorCode.UNAVAILABLE, "Cannot reach the VLM service.")
-            else:
-                code = response.status_code
-                if code in (401, 403):
-                    raise VLMError(VLMErrorCode.AUTHENTICATION, "The VLM refused VLM_API_KEY.")
-                if code not in (408, 429, 500, 502, 503, 504):
-                    raise VLMError(
-                        VLMErrorCode.REJECTED,
-                        "The VLM rejected the request. Check its protocol and model ID.",
-                    )
-                error = VLMError(VLMErrorCode.UNAVAILABLE, f"The VLM returned HTTP {code}.")
-                retry = response.headers.get("retry-after", "")
-                if retry.isdecimal():
-                    delay = min(float(retry), 8)
-            if attempt == self._settings.vlm_max_retries or self._clock() + delay >= deadline:
-                raise error from None
-            self._sleep(delay)
-        raise AssertionError("unreachable")
+                failure = transient(LLMErrorCode.UNAVAILABLE, "Cannot reach the VLM service.")
+            route, delay = attempts.after(failure)
+            if delay:
+                self._sleep(delay)
 
     def _reply(self, response: httpx.Response, elapsed: float) -> VLMReply:
         try:

@@ -18,7 +18,7 @@ from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
 
 def test_configuration_snapshot_contains_no_credentials_and_changes_with_models():
-    settings = Settings(_env_file=None, vlm_api_key=SecretStr("private-key"))
+    settings = Settings(_env_file=None, llm_api_key=SecretStr("private-key"))
     revision, snapshot = service.configuration_snapshot(settings)
     assert "private-key" not in repr(snapshot)
     assert not snapshot["execution_ready"]

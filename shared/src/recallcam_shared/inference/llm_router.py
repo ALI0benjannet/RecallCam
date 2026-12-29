@@ -665,9 +665,12 @@ def policy_for(
     *,
     wall: Callable[[], float] = time.time,
     refused: RefusedKeys = REFUSED_KEYS,
+    vision: bool = False,
 ) -> RoutePolicy:
-    routes = routes_from(settings)
+    routes = vision_routes(settings) if vision else routes_from(settings)
     limits = RouterLimits.from_settings(settings)
+    if vision:
+        limits = replace(limits, max_retries=settings.vlm_max_retries)
     keys = key_mode(settings)
     if keys:  # each key once: LLM_ROUTER_MAX_SWITCHES belongs to the router's routes
         limits = replace(limits, max_switches=len(routes) - 1)
@@ -680,3 +683,30 @@ def policy_for(
         keys_mode=keys,
         refused=refused,
     )
+
+
+def vision_routes(settings: Settings) -> list[Route]:
+    """Keep footage pinned to the configured VLM destination, including during failover."""
+    base = str(settings.vlm_base_url).rstrip("/")
+    model = settings.vlm_model_id.strip()
+    if not model:
+        raise LLMError(LLMErrorCode.NOT_CONFIGURED, "Set VLM_MODEL_ID to a served model.")
+    if not settings.llm_router_enabled and not key_mode(settings):
+        # A separate, unauthenticated endpoint must never receive the text server's key.
+        key = (
+            settings.llm_api_key
+            if base == str(settings.llm_base_url).rstrip("/")
+            else SecretStr("")
+        )
+        return [Route("vision", LOCAL_PROJECT, base, model, key)]
+    matches = [
+        route
+        for route in routes_from(settings)
+        if route.base_url == base and route.model_id == model
+    ]
+    if not matches:
+        raise LLMError(
+            LLMErrorCode.NOT_CONFIGURED,
+            "No approved LLM route matches VLM_BASE_URL and VLM_MODEL_ID.",
+        )
+    return matches

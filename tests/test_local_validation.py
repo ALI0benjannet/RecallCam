@@ -11,14 +11,14 @@ def test_personal_configuration_cannot_redirect_test_services(monkeypatch):
     monkeypatch.setenv("S3_ENDPOINT_URL", "https://private-storage.example")
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "recallcam")
     monkeypatch.setenv("COMPOSE_FILE", "personal-compose.yaml")
-    monkeypatch.setenv("VLM_API_KEY", "private-key")
+    monkeypatch.setenv("LLM_API_KEY", "private-key")
     monkeypatch.setenv("DOCKER_CONTEXT", "desktop-linux")
     monkeypatch.setenv("WORKER_IMAGE", "private-worker:dev")
     env = RUNNER["environment"]()
     assert env["COMPOSE_PROJECT_NAME"].startswith("recallcam-check-")
     assert "@postgres:5432/recallcam_check" in env["DATABASE_URL"]
     assert env["S3_ENDPOINT_URL"] == "http://object-storage:9000"
-    assert env["VLM_API_KEY"] == ""
+    assert env["LLM_API_KEY"] == ""
     assert env["PROCESSING_CONFIG_PATH"] == ""
     assert env["VLM_MODEL_ID"] == env["LLM_MODEL_ID"] == ""
     assert env["QUERY_TEXT_EMBEDDING_BASE_URL"] == env["QUERY_VISUAL_EMBEDDING_BASE_URL"] == ""

@@ -65,14 +65,16 @@ def _slot(settings, name):
         local.release()
 
 
-def _llm(settings: Settings):
-    if settings.llm_api_style != "openai-compatible":
+def _probe(settings: Settings, name: ModelName):
+    vision = name == "vlm"
+    native = vision and settings.vlm_api_style == "lmstudio-native"
+    if not vision and settings.llm_api_style != "openai-compatible":
         raise LLMError(
             LLMErrorCode.NOT_CONFIGURED, "Probe needs an OpenAI-compatible LLM endpoint."
         )
     # No transient retries for a probe. Routing/cooldowns still honor configured projects.
-    configured = settings.model_copy(update={"llm_max_retries": 0})
-    policy = policy_for(configured)
+    configured = settings.model_copy(update={"llm_max_retries": 0, "vlm_max_retries": 0})
+    policy = policy_for(configured, vision=vision)
     attempts = policy.start(settings.model_health_probe_timeout_seconds, time.monotonic)
     try:
         route = attempts.first()
@@ -82,16 +84,25 @@ def _llm(settings: Settings):
                 if left <= 0:
                     raise LLMError(LLMErrorCode.TIMEOUT, "Probe timed out.")
                 try:
+                    key = route.api_key.get_secret_value()
+                    body = {"model": route.model_id, "stream": False}
+                    if native:
+                        body.update(
+                            input=PROMPT,
+                            store=False,
+                            integrations=[],
+                            max_output_tokens=MAX_OUTPUT_TOKENS,
+                        )
+                    else:
+                        body.update(
+                            messages=[{"role": "user", "content": PROMPT}],
+                            temperature=0,
+                            max_tokens=MAX_OUTPUT_TOKENS,
+                        )
                     response = client.post(
-                        route.base_url.rstrip("/") + "/chat/completions",
-                        headers={"Authorization": "Bearer " + route.api_key.get_secret_value()},
-                        json={
-                            "model": route.model_id,
-                            "messages": [{"role": "user", "content": PROMPT}],
-                            "stream": False,
-                            "temperature": 0,
-                            "max_tokens": MAX_OUTPUT_TOKENS,
-                        },
+                        route.base_url + ("/api/v1/chat" if native else "/chat/completions"),
+                        headers={"Authorization": "Bearer " + key} if key else {},
+                        json=body,
                         timeout=httpx.Timeout(left, connect=min(left, 5)),
                     )
                 except httpx.TimeoutException:
@@ -101,7 +112,12 @@ def _llm(settings: Settings):
                 else:
                     if response.status_code == 200:
                         try:
-                            message = response.json()["choices"][0]["message"]
+                            document = response.json()
+                            message = (
+                                document["output"][0]
+                                if native
+                                else document["choices"][0]["message"]
+                            )
                             if not isinstance(message, dict):
                                 raise ValueError("Invalid response")
                         except (ValueError, KeyError, TypeError, IndexError):
@@ -123,51 +139,12 @@ def _llm(settings: Settings):
             close()
 
 
-def _vlm(settings: Settings):
-    if not settings.vlm_model_id.strip():
-        raise LLMError(LLMErrorCode.NOT_CONFIGURED, "Set VLM_MODEL_ID before checking the service.")
-    native = settings.vlm_api_style == "lmstudio-native"
-    base = str(settings.vlm_base_url).rstrip("/")
-    if native:
-        body = {
-            "model": settings.vlm_model_id,
-            "input": PROMPT,
-            "stream": False,
-            "store": False,
-            "integrations": [],
-            "max_output_tokens": MAX_OUTPUT_TOKENS,
-        }
-        url = base + "/api/v1/chat"
-    else:
-        body = {
-            "model": settings.vlm_model_id,
-            "messages": [{"role": "user", "content": PROMPT}],
-            "stream": False,
-            "max_tokens": MAX_OUTPUT_TOKENS,
-        }
-        url = base + "/chat/completions"
-    key = settings.vlm_api_key.get_secret_value()
-    with httpx.Client(
-        timeout=settings.model_health_probe_timeout_seconds, follow_redirects=False
-    ) as client:
-        response = client.post(
-            url, json=body, headers={"Authorization": "Bearer " + key} if key else {}
-        )
-        response.raise_for_status()
-        document = response.json()
-        if native:
-            if not isinstance(document.get("output"), list) or not document["output"]:
-                raise ValueError("Invalid native model response")
-        elif not isinstance(document.get("choices"), list) or not document["choices"]:
-            raise ValueError("Invalid model response")
-
-
 def check_model(settings: Settings, name: ModelName) -> dict:
     with _slot(settings, name) as acquired:
         if not acquired:
             return read_observation(settings, name) | {"check_in_progress": True}
         try:
-            (_llm if name == "llm" else _vlm)(settings)
+            _probe(settings, name)
         except LLMError as error:
             observe(settings, name, False, source="manual", error_code=error.code.value)
         except httpx.HTTPStatusError as error:

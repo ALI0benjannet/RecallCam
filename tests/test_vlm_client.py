@@ -34,6 +34,7 @@ def client(*steps, **overrides):
         "vlm_max_retries": 0,
         "vlm_max_output_tokens": 512,
     } | overrides
+    config["llm_base_url"] = config["vlm_base_url"]
     return (
         HttpVLMClient(Settings(_env_file=None, **config), transport=httpx.MockTransport(handler)),
         requests,
@@ -54,7 +55,7 @@ def test_native_multi_image_stateless_payload_and_metrics():
             },
             model_instance_id="instance",
         ),
-        vlm_api_key="private-key",
+        llm_api_key="private-key",
     )
     with model:
         reply = describe(model, (IMAGE, IMAGE))
@@ -80,7 +81,7 @@ def test_openai_compatible_wire_format():
         response,
         vlm_api_style="openai-compatible",
         vlm_base_url="http://localhost:1234/v1",
-        vlm_api_key="",
+        llm_api_key="",
     )
     with model:
         assert describe(model).text == "answer"
@@ -108,7 +109,7 @@ def test_openai_compatible_arbitrary_base_url(base):
         vlm_api_style="openai-compatible",
         vlm_base_url=base,
         vlm_model_id="configured-vision-model",
-        vlm_api_key="private-key",
+        llm_api_key="private-key",
     )
     with model:
         assert describe(model).text == "answer"
@@ -254,3 +255,86 @@ def test_openai_truncation_is_not_success():
     with model, pytest.raises(VLMError) as error:
         describe(model)
     assert error.value.code == VLMErrorCode.INVALID_RESPONSE
+
+
+def routed_settings(**overrides):
+    config = dict(
+        llm_router_enabled=True,
+        llm_router_max_switches=4,
+        llm_external_provider_approved=True,
+        llm_model_id="vision",
+        vlm_model_id="vision",
+        llm_base_url="https://provider.test/v1",
+        vlm_base_url="https://provider.test/v1",
+        vlm_api_style="openai-compatible",
+        vlm_max_retries=0,
+    )
+    for i, project in enumerate(("a", "a", "b", "b", "c"), 1):
+        config[f"llm_route_{i}_project"] = project
+        config[f"llm_route_{i}_api_key"] = f"secret-{i}"
+    return Settings(_env_file=None, **(config | overrides))
+
+
+def test_vision_and_text_share_project_cooldowns_and_payload_survives_failover():
+    from recallcam_shared.inference.llm_router import MemoryCooldowns, policy_for
+
+    settings = routed_settings()
+    shared = MemoryCooldowns()
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        if len(calls) < 3:
+            return httpx.Response(429, headers={"Retry-After": "60"})
+        return httpx.Response(
+            200, json={"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}]}
+        )
+
+    with HttpVLMClient(settings, transport=httpx.MockTransport(respond), cooldowns=shared) as model:
+        assert describe(model).text == "ok"
+        assert describe(model).text == "ok"
+    assert [r.headers["authorization"] for r in calls] == [
+        "Bearer secret-1",
+        "Bearer secret-3",
+        "Bearer secret-5",
+        "Bearer secret-5",
+    ]
+    assert len({r.content for r in calls}) == 1
+    assert policy_for(settings, shared).eligible(set()).name == "route-5"
+
+
+def test_vision_excludes_other_destinations_models_and_cooling_projects():
+    from recallcam_shared.inference.llm_router import FailureKind, MemoryCooldowns
+
+    shared = MemoryCooldowns()
+    shared.block("a", 10**10, FailureKind.RATE_LIMIT)
+    settings = routed_settings(
+        llm_route_3_base_url="https://other.test", llm_route_4_model_id="text"
+    )
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(429, json={"error": {"message": "private"}})
+
+    with HttpVLMClient(settings, transport=httpx.MockTransport(respond), cooldowns=shared) as model:
+        for _ in range(2):
+            with pytest.raises(VLMError) as exc:
+                describe(model)
+            assert exc.value.code == VLMErrorCode.UNAVAILABLE
+            assert "private" not in str(exc.value)
+    assert len(calls) == 1 and calls[0].headers["authorization"] == "Bearer secret-5"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"llm_external_provider_approved": False},
+        {"vlm_model_id": "unmatched"},
+        {"vlm_base_url": "https://other.test"},
+    ],
+)
+def test_vision_fails_closed_without_approved_matching_route(override):
+    with pytest.raises(VLMError) as exc:
+        HttpVLMClient(routed_settings(**override))
+    assert exc.value.code == VLMErrorCode.NOT_CONFIGURED

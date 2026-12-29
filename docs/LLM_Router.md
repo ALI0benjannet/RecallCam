@@ -1,16 +1,30 @@
 # R08 LLM router (partial)
 
 Owner: Ons (R08). Code: [`inference/llm_router.py`](../shared/src/recallcam_shared/inference/llm_router.py).
-One routing policy serves both text-LLM paths:
+One routing policy serves text and vision requests:
 
 | Path | Used by | Code |
 | --- | --- | --- |
 | HTTP client | R02 planner, P12 summaries, evaluation CLI | [`inference/llm.py`](../shared/src/recallcam_shared/inference/llm.py) `HttpLLMClient` |
 | OpenAI Agents SDK model | R08 answering agent | [`query/answer_model.py`](../backend/src/recallcam_backend/query/answer_model.py) `RoutedChatModel` |
 
-**Off by default.** With `LLM_ROUTER_ENABLED=false`, the single `LLM_BASE_URL` server is
-used as before (one route, project `local`). The VLM, LM Studio readiness, the planner's
-logic and the frozen contracts are unchanged.
+## Shared vision routing
+
+P11 captions, camera scene drafts, R10 inspection and manual model probes use the
+[vision adapter](../shared/src/recallcam_shared/inference/vlm.py) or the same routing
+policy. Vision uses the existing LLM credentials. Configure only routes approved for
+footage at the selected endpoint. Keep the scene and inspection approvals in place.
+
+With `LLM_ROUTER_ENABLED=true`, only routes matching both `VLM_BASE_URL` and
+`VLM_MODEL_ID` qualify. No match fails before sending images. With routing off,
+`LLM_API_KEYS` uses the same matching rule. In single-key mode, `LLM_API_KEY` is
+sent only to the same API base. A separate unauthenticated vision server receives no key.
+
+A 429 blocks the project's other keys for both text and vision via Redis. Keep keys
+from the same quota project under the same project name. Switching is bounded by
+`LLM_ROUTER_MAX_SWITCHES` and the request deadline. VLM transient retries use
+`VLM_MAX_RETRIES`. Shared capacity can still be exhausted. No priority is reserved
+for either workload.
 
 ## Several keys on one endpoint (`LLM_API_KEYS`)
 

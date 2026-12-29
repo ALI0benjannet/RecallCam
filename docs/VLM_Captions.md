@@ -45,7 +45,10 @@ their model. A new model/version requires a new Process job and index revision.
 
 Limits are deployment defaults, separate from Ali's selection policy. Oversized images or selections fail explicitly. The adapter does not silently resize, sample or remove selected frames. The timeout budget spans retries and backoff, and each HTTP operation receives the remaining timeout. As with synchronous HTTP clients, socket timeouts do not provide hard process cancellation. Successful replies arriving after the deadline are rejected.
 
-Authentication errors and rejected requests are not retried. Transient connection/timeouts and HTTP 408, 429, 500, 502, 503 and 504 have bounded retries. Redirects are rejected. Errors exclude response bodies, prompts, images and credentials. LM Studio reasoning output is ignored, tool output is rejected and incomplete or empty content fails. The reply exposes elapsed request time and native token/first-token metrics when present. Cache hits are not inference measurements.
+Credentials and project cooldowns come from the [shared router](LLM_Router.md#shared-vision-routing).
+On 429 the client can switch to a matching route outside the blocked project. Refused
+credentials can trigger failover. Other rejected requests fail immediately. Transient
+transport errors and HTTP 408, 500, 502, 503 and 504 have bounded retries. Redirects are rejected. Errors exclude response bodies, prompts, images and credentials. LM Studio reasoning output is ignored, tool output is rejected and incomplete or empty content fails. The reply exposes elapsed request time and native token/first-token metrics when present. Cache hits are not inference measurements.
 
 ## Captioning interface
 

@@ -46,7 +46,7 @@ def test_snapshot_roundtrip_provenance_secrets_and_runtime_binding():
     settings, camera, profile = inputs()
     settings = settings.model_copy(
         update={
-            "vlm_api_key": SecretStr("private-secret"),
+            "llm_api_key": SecretStr("private-secret"),
             "vlm_base_url": "http://private-provider.test:1234",
         }
     )
@@ -69,7 +69,7 @@ def test_snapshot_roundtrip_provenance_secrets_and_runtime_binding():
     assert effective.vlm_max_frames == settings.vlm_max_frames
     assert effective.vlm_model_id == profile.vlm_model.model_id
     assert effective.vlm_base_url == rotated.vlm_base_url
-    assert effective.vlm_api_key.get_secret_value() == "private-secret"
+    assert effective.llm_api_key.get_secret_value() == "private-secret"
 
 
 def test_http_models_are_resolved_from_environment_before_capture():
