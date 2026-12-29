@@ -17,10 +17,10 @@ from recallcam_shared.contracts.preparation import Chunk, FrameReference
 from recallcam_shared.contracts.processing_config import ModelSettings
 from recallcam_shared.contracts.selection import FrameSelection
 from recallcam_shared.inference.vlm import VLMImage, VLMReply
-from recallcam_shared.processing_profiles import SceneContext
+from recallcam_shared.processing_profiles import SCENE_PROMPTS, SceneContext
 
 PROMPT_VERSION = "caption.v3"
-SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2", "caption.v3", "caption.v4")
+SUPPORTED_PROMPT_VERSIONS = ("caption.v1", "caption.v2", "caption.v3", *SCENE_PROMPTS)
 PRODUCER = "p11-captions/1.1"
 PROMPT_DIR = Path(__file__).resolve().parents[3] / "configs" / "prompts"
 
@@ -71,7 +71,7 @@ def prepare(
 ) -> tuple[CaptionRequest | None, list[CaptionFrame], str]:
     if prompt_version not in SUPPORTED_PROMPT_VERSIONS:
         raise CaptionInputError("Unsupported caption prompt version.")
-    if (prompt_version == "caption.v4") != (inputs.scene_reference is not None):
+    if (prompt_version in SCENE_PROMPTS) != (inputs.scene_reference is not None):
         raise CaptionInputError("Scene reference and caption prompt must agree.")
     chunk, selection = inputs.chunk, inputs.selection
     if (

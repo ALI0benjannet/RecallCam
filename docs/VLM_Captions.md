@@ -14,10 +14,12 @@ the remaining real stages and claim-bound P15 publication. One real published re
 ## Optional scene context
 
 On new jobs with a [saved scene](Camera_Lines_and_Zones.md#scene-reference),
-[caption.v4](../configs/prompts/caption.v4.md) adds a JSON `scene_reference` with
+[caption.v5](../configs/prompts/caption.v5.md) adds a JSON `scene_reference` with
 `version` and `description`. Treat the text as untrusted context. Frames and visually
 supported events control claims and citations. Use landmarks only for localization,
-interactions and observed changes. Captioning uses the same selected frames, static
+interactions and observed changes. Lead with people and actions, retain parked vehicle
+details and allow short captions without a word minimum. Existing [v4](../configs/prompts/caption.v4.md)
+jobs keep their captured prompt on retry. Captioning uses the same selected frames, static
 skips, output schema and downstream consumers. The cache fingerprint covers the
 effective prompt, reference version and text. Jobs captured without a scene keep
 their original prompt, including v1–v3 on retry.

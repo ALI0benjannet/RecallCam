@@ -332,7 +332,7 @@ def test_scene_snapshot_is_immutable_and_absent_from_legacy_revisions():
     first = SceneContext(version=1, description="Door beside the counter.")
     captured_revision, captured = capture_configuration(settings, camera, profile, first)
     assert captured_revision != revision
-    assert captured["processing_config"]["vlm_model"]["prompt_version"] == "caption.v4"
+    assert captured["processing_config"]["vlm_model"]["prompt_version"] == "caption.v5"
     second = SceneContext(version=2, description="Door behind a desk.")
     assert capture_configuration(settings, camera, profile, second)[0] != captured_revision
     assert validate_configuration(captured, captured_revision).scene_reference == first

@@ -49,7 +49,9 @@ personal details and choose **Save reference**. Regeneration replaces the draft 
 on success. **Clear** followed by **Confirm clear** removes the active text for future
 jobs. Saving geometry and saving the scene are independent.
 
-Generation uses the existing VLM deployment and [scene prompt](../configs/prompts/scene_reference.v2.md).
+Generation uses the existing VLM deployment and [scene prompt](../configs/prompts/scene_reference.v3.md).
+Drafts target 30–80 words of fixed landmarks and spatial relationships. Existing saved
+text stays unchanged until edited or regenerated and saved.
 For an approved external provider, set `SCENE_REFERENCE_EXTERNAL_PROVIDER_APPROVED=true`
 in the backend deployment only after the provider is approved for these frames.
 Up to three evenly spaced private previews are sampled locally within the configured

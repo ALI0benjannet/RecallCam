@@ -122,7 +122,7 @@ Upstream references: [SigLIP pinned config](https://huggingface.co/google/siglip
 
 Process captures the camera's optional [scene reference](Camera_Lines_and_Zones.md#scene-reference)
 as its exact version and description in the private job snapshot, independently of
-geometry. With this field the effective VLM prompt is `caption.v4`. Without it the
+geometry. With this field the effective VLM prompt is `caption.v5`. Without it the
 baseline remains `caption.v3`. The hash includes the scene and effective prompt.
 Absent references omit the field entirely so existing hashes still validate.
 Explicit resolution of incomplete settings retains the captured scene, including

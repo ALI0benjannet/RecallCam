@@ -270,7 +270,7 @@ def test_interruption_after_http_before_checkpoint_reuses_durable_cache(database
         stage(database, objects, client, settings)(claim.context, writer)
     assert len(calls) == 1 and retried == []
     if scene:
-        assert claim.settings.vlm_model.prompt_version == "caption.v4"
+        assert claim.settings.vlm_model.prompt_version == "caption.v5"
         assert scene.description in json.dumps(calls[0]["input"])
 
 

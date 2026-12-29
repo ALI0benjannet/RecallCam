@@ -24,7 +24,7 @@ from recallcam_shared.media import create_thumbnail
 from recallcam_shared.settings import Settings
 from recallcam_shared.storage.s3 import S3Storage, StorageUnavailable
 
-PROMPT_VERSION = "scene_reference.v2"
+PROMPT_VERSION = "scene_reference.v3"
 PROMPT = Path(__file__).resolve().parents[4] / "configs" / "prompts" / f"{PROMPT_VERSION}.md"
 Description = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)

@@ -14,6 +14,8 @@ from recallcam_shared.inference.llm_router import LLMError, routes_from
 from recallcam_shared.settings import Settings
 
 FORMAT = "processing-snapshot/1"
+CURRENT_SCENE_PROMPT = "caption.v5"
+SCENE_PROMPTS = ("caption.v4", CURRENT_SCENE_PROMPT)
 MAX_PROFILE_BYTES = 65536
 PENDING = {
     "profile_missing": "Select a processing profile with complete model versions.",
@@ -136,7 +138,7 @@ class JobConfiguration(Contract):
     @model_validator(mode="after")
     def consistent(self) -> Self:
         if self.processing_config:
-            aware = self.processing_config.vlm_model.prompt_version == "caption.v4"
+            aware = self.processing_config.vlm_model.prompt_version in SCENE_PROMPTS
             if aware != (self.scene_reference is not None):
                 raise ValueError("Scene context and caption prompt must agree.")
         expected = pending(self.processing_config, self.camera_configuration, self.selected_models)
@@ -189,7 +191,7 @@ def capture_configuration(
     if profile is not None:
         profile = resolve_http_models(profile, settings, selected)
         if scene_reference:
-            model = profile.vlm_model.model_copy(update={"prompt_version": "caption.v4"})
+            model = profile.vlm_model.model_copy(update={"prompt_version": CURRENT_SCENE_PROMPT})
             profile = profile.model_copy(update={"vlm_model": model})
     issues = pending(profile, camera, selected)
     snapshot = JobConfiguration(

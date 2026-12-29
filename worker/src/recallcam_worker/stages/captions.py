@@ -14,6 +14,7 @@ from recallcam_shared.contracts.common import StorageReference
 from recallcam_shared.contracts.jobs import JobContext, StageName
 from recallcam_shared.database.captions import load_caption_outputs, save_caption_output
 from recallcam_shared.inference.vlm import HttpVLMClient, VLMImage
+from recallcam_shared.processing_profiles import SCENE_PROMPTS
 from recallcam_shared.settings import Settings
 from recallcam_worker.caption_sources import (
     CaptionSources,
@@ -129,7 +130,7 @@ class CaptionStage:
                 raise CaptionInputError("Caption checkpoint manifest is inconsistent.")
         for index in range(done, count):
             inputs = self._inputs(context, sources, index)
-            if config.vlm_model.prompt_version == "caption.v4":
+            if config.vlm_model.prompt_version in SCENE_PROMPTS:
                 inputs = replace(inputs, scene_reference=writer.scene_reference)
             input_key = captioner.cache_key(inputs)
             cache_ref = StorageReference(

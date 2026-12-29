@@ -152,7 +152,7 @@ def test_generate_review_and_edit(database, recording, settings, source, monkeyp
         saved = scenes.change_scene(
             session, recording.camera_id, recording.principal, settings, 0, save
         )
-        assert saved.method == "ai_assisted" and saved.prompt_version == "scene_reference.v2"
+        assert saved.method == "ai_assisted" and saved.prompt_version == "scene_reference.v3"
         assert saved.model_id == "synthetic" and saved.description == "Left door."
 
 
