@@ -224,6 +224,8 @@ migration of the developer's application database is part of the local checks.
 
 ## Verification
 
+See [29 December deployment measurements and Gemini spot checks](Live_VLM_Verification.md) for the recorded scope and limits.
+
 Synthetic checks cover replay/resume baselines, failed saves, skipped stages, unknown
 counters, safe JSON reports, monitoring errors and waiting-job admission. A disposable
 PostgreSQL case checks real lease recovery and restored unit baselines.

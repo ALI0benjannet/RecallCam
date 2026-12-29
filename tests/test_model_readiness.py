@@ -44,7 +44,7 @@ def harness(*, loaded=False, warm=True, idle=True):
         _env_file=None,
         health_model_probes_enabled=True,
         vlm_startup_warmup_enabled=warm,
-        vlm_model_id="qwen/qwen3-vl-4b",
+        vlm_model_id="gemini-3.5-flash-lite",
         vlm_api_style="lmstudio-native",
         vlm_base_url="http://lmstudio.test",
         vlm_api_key="private-key",

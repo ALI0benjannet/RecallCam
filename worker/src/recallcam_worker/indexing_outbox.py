@@ -130,24 +130,37 @@ def _remove_stale(factory, client, cursor: int) -> int:
         return int(cursor)
 
     with factory() as session:
-        waiting = set(
-            session.scalars(
-                select(IndexingJob.job_id).where(
-                    IndexingJob.job_id.in_(list(candidates.values())),
+        waiting = {
+            job_id: queue_member(payload)
+            for job_id, payload in session.execute(
+                select(IndexingJob.job_id, OutboxEvent.payload)
+                .join(OutboxEvent)
+                .where(
+                    IndexingJob.job_id.in_(set(candidates.values())),
                     IndexingJob.status.in_(WAITING),
                 )
             )
-        )
+        }
     for member, job_id in candidates.items():
-        if job_id in waiting:
+        # Admission compares the exact serialized member. A second encoding of
+        # a waiting job can otherwise sit ahead of the canonical head forever.
+        expected = waiting.get(job_id)
+        if expected and member in (expected, expected.encode()):
             continue
         # Recheck under the job lock so a concurrent retry cannot lose its member.
         with factory() as session:
             status = session.scalar(
                 select(IndexingJob.status).where(IndexingJob.job_id == job_id).with_for_update()
             )
-            if status not in WAITING:
-                client.zrem(INDEXING_QUEUE, member)
+            if status in WAITING:
+                payload = session.scalar(
+                    select(OutboxEvent.payload).where(OutboxEvent.job_id == job_id)
+                )
+                if payload is not None:
+                    expected = queue_member(payload)
+                    if member in (expected, expected.encode()):
+                        continue
+            client.zrem(INDEXING_QUEUE, member)
     return int(cursor)
 
 

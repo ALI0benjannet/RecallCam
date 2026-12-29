@@ -294,7 +294,7 @@ Each module defines a **baseline** (mandatory, fallback) and an **advanced** app
 | **Level** | **Method** |
 | --- | --- |
 | **Visual embeddings** | Baseline: CLIP / SigLIP image embeddings of keyframes (mean or max pooled per chunk). Advanced: video-text encoder embeddings per chunk (e.g., X-CLIP / InternVideo-class models) and fine-tuning on UCA text–clip pairs with contrastive loss. |
-| **Dense captions** | An open VLM (e.g., Qwen-VL, InternVL or LLaVA-Video family, chosen after a week-1 benchmark) generates a factual caption per chunk with a structured prompt (people, objects, actions, colours, counts), forbidden from describing protected attributes. Optional fine-tuning on UCA captions. |
+| **Dense captions** | An open VLM (e.g., InternVL or LLaVA-Video family, chosen after a week-1 benchmark) generates a factual caption per chunk with a structured prompt (people, objects, actions, colours, counts), forbidden from describing protected attributes. Optional fine-tuning on UCA captions. |
 | **Text index** | Caption embeddings (sentence-transformer / multilingual embedding model, to support English, French and Arabic queries) + BM25 index. |
 | **Hierarchical summaries** | LLM summaries per 10 minutes and per hour built from chunk captions and event tables, each linked to its child chunks. |
 | **Vector DB** | Qdrant (recommended) or Milvus / FAISS; payload filters on camera, time range, object classes, event types. |

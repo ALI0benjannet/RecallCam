@@ -25,6 +25,8 @@ The page polls `GET /api/jobs` every five seconds. Its `consumer` field reads a 
 
 ## Verification
 
+See [disposable lifecycle checks](Full_Processing_Pipeline.md#disposable-lifecycle-checks) for process termination during a batch, lease recovery and Redis loss. The test advances lease expiry in PostgreSQL to avoid a one-minute sleep.
+
 On 17 December 2026 the [integration suite](../tests/test_indexing_worker.py) ran against disposable PostgreSQL and Redis. It covers lock contention, FIFO repair, lease expiry, resume, stale writes, atomic rollback, deletion, mismatched camera and checkpoint revisions, validation and publication gates. Stage handlers and publication are synthetic. Use the [test database instructions](Indexing_Queue.md#verification) with an empty database separate from any manual or browser tests.
 
 A headless Chrome check exercised the production Next.js build, real FastAPI routes, the worker dispatch and consumer loops, PostgreSQL and Redis. It used a test administrator, two synthetic ready recordings and a simulated object storage check. Both jobs reached **Waiting** in order. Clearing the stopped consumer's heartbeat changed the banner on the next poll. The full Compose stack, real uploads, model inference and index publication were outside this check.

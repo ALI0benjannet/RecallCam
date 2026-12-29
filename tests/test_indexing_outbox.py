@@ -208,6 +208,14 @@ def test_real_redis_fifo_repair_and_removal(database, monkeypatch):
             reconcile_indexing(database, client)
             members = client.zrange(key, 0, -1)
             assert [QueueMessage.model_validate_json(x).job_id for x in members] == [first, second]
+            # A valid reference with different JSON or producer metadata can outrank
+            # the canonical head forever, even while both real jobs are present.
+            alternate = json.loads(members[0])
+            client.zadd(key, {json.dumps(alternate): -2})
+            alternate["producer_version"] = "older/1"
+            client.zadd(key, {queue_member(alternate): -1, members[1]: 0})
+            reconcile_indexing(database, client)
+            assert client.zrange(key, 0, -1) == members
             client.zrem(key, members[0])
             reconcile_indexing(database, client)
             assert client.zrange(key, 0, -1) == members

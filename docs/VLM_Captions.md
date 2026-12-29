@@ -107,12 +107,7 @@ execution or publication.
 
 ## Verification
 
-The [18 December real local Qwen check](Live_VLM_Verification.md) exercised this
-captioner through the backend container and native LM Studio HTTP service. All three
-supplied caption cases were accepted: 35.04 s HTTP with the model initially unloaded,
-3.25 s for a warm distinct single frame and 4.88 s for four frames of another view.
-These are limited smoke observations with manually selected inputs, not an independent
-benchmark or live P06/P09 integration. The guide records R10 quality/filter findings.
+See the [Gemini evaluation](Live_VLM_Verification.md) for current results.
 
 [HTTP tests](../tests/test_vlm_client.py) use `httpx.MockTransport`; [caption tests](../tests/test_captioning.py) use synthetic P01 records and image bytes. They check provider payloads, retries, deadlines, static skips, context isolation, original timestamps, event citations, cache keys and the absence of live stage registration. They perform no real inference or quality benchmarking.
 
@@ -149,5 +144,5 @@ prompt guards, correction compatibility across all three versions, and detailed
 face-mask/laptop captions. The full local gate passed: **1,451 Python tests passed,
 3 skipped; 10 frontend tests; all 37 frozen contracts; migrations through 0016 without
 drift; Ruff/Black, frontend typecheck/build and disposable cleanup**. No live
-Gemini/Qwen request or real-footage quality comparison was run by this change;
+Gemini request or real-footage quality comparison was run by this change;
 real hosted-VLM caption quality remains to be measured.

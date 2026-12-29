@@ -107,6 +107,38 @@ invalid revision stays unpublished. A failed replacement keeps the previous vali
 revision searchable. Successful replacement schedules the prior revision's cleanup;
 manual deletion and retention use the existing worker cleanup/fence path.
 
+## Disposable lifecycle checks
+
+29 Dec 2026 · The full local gate passed with 1,803 Python tests, 3 skipped,
+13 frontend tests, schema checks, typecheck, production build and stack cleanup.
+All three lifecycle cases passed.
+
+Run `python scripts/check.py full` from the root. The runner provides the
+disposable stack flag, test database and Redis URL for the
+[lifecycle suite](../tests/test_indexing_lifecycle.py). Keep this flag out of
+personal deployments. The suite uses random schemas, Redis keys, recording IDs
+and Qdrant collections.
+
+- **P02** · Two concurrent authenticated Process requests return one job.
+  The [outbox regression](../tests/test_indexing_outbox.py) covers alternate
+  Redis encodings, incorrect ordering and missing entries.
+- **P03** · A child process runs the consumer, commits batch zero and pauses
+  inside the next transaction. Termination rolls back that write. The test
+  clears its queue key, checks the live lease still excludes a second worker,
+  expires the lease explicitly and reconciles. The restarted consumer resumes
+  batch one, preserves the next job's place and publishes on attempt two.
+- **P15** · An administrator requests replacement. A stage failure leaves the
+  prior pointer available. Retry publishes the same replacement revision.
+  Cleanup removes the old artifact and old visual, caption, summary and BM25
+  points, preserving the new revision and the original MP4 byte for byte.
+  Separate cases use authenticated DELETE and an enabled retention policy.
+  Both revoke visibility before physical purge and verify the audit reason.
+
+FastAPI runs in process. PostgreSQL, Redis, S3-compatible storage, Qdrant and
+the generated FFmpeg clip are real. The profile, camera data, stage outputs
+and P14 receipt are fixtures. These tests do not exercise the browser, external
+inference, provider outages or a production library.
+
 ## Manual acceptance and verification limits
 
 The database receipt confirms a successful real recording through all seven stages,
@@ -123,6 +155,5 @@ queue delivery or successful HTTP caption alone cannot establish this full flow.
 
 The successful run and current verification limits are recorded in [Team testing](Team_Testing.md). Earlier failures are preserved in [troubleshooting history](Processing_Troubleshooting_History.md).
 
-The existing local validation gate remains pending. Retrieval accuracy, temporal
-grounding service hosting, representative dataset evaluation and performance targets
-remain separate acceptance work; this wiring does not mark them verified.
+Retrieval accuracy, real-model grounding, representative dataset evaluation and
+performance targets remain separate acceptance work.
