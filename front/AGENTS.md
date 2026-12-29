@@ -1,6 +1,6 @@
 # RecallCam frontend
 
-Reuse [root instructions](../AGENTS.md) already in context. Consult them once if missing. Answer follow-ups from current context. Read only the component, shared pattern or document section needed for the next decision.
+Reuse [root instructions](../AGENTS.md) already in context. Consult them once if missing. Answer follow-ups from current context. Read only missing sections. Batch related lookups from root, e.g. `python scripts/context.py docs DESIGN#recording-player Playback_Preparation#user-flow-and-permissions` for player behavior.
 
 ## UI work
 

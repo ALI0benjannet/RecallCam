@@ -26,6 +26,9 @@ all three service names runs only scoped checks. A scoped pass cannot authorize 
 
 ## Run before completing a feature
 
+The full gate first runs [agent context validation](Agent_Context.md) on the host.
+Run `python scripts/context.py check` alone to diagnose routing errors without Docker.
+
 From the repository root, with Docker and Compose v2 running, use the following command. The host needs Python 3.11 or newer, with no additional Python or npm packages installed locally.
 
 ```sh
