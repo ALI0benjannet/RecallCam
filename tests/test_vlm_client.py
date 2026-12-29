@@ -28,7 +28,7 @@ def client(*steps, **overrides):
         return step
 
     config = {
-        "vlm_model_id": "qwen/qwen3-vl-4b",
+        "vlm_model_id": "gemini-3.5-flash-lite",
         "vlm_base_url": "http://localhost:1234",
         "vlm_api_style": "lmstudio-native",
         "vlm_max_retries": 0,
@@ -61,7 +61,7 @@ def test_native_multi_image_stateless_payload_and_metrics():
     request = requests[0]
     assert str(request.url) == "http://localhost:1234/api/v1/chat"
     body = json.loads(request.content)
-    assert body["model"] == "qwen/qwen3-vl-4b"
+    assert body["model"] == "gemini-3.5-flash-lite"
     assert body["store"] is False and body["integrations"] == []
     assert "previous_response_id" not in body
     assert body["stream"] is False and body["max_output_tokens"] == 512

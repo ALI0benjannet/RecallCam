@@ -48,7 +48,7 @@ def inputs():
 
 
 class VLM:
-    model = "qwen/qwen3-vl-4b"
+    model = "gemini-3.5-flash-lite"
 
     def __init__(self, text="A person carries a red backpack.", event_ids=()):
         self.text, self.event_ids, self.calls = text, event_ids, []

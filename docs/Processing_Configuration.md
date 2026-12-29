@@ -116,8 +116,7 @@ setup concern, not a completed readiness check. Users can provision caches later
 
 Upstream references: [SigLIP pinned config](https://huggingface.co/google/siglip-base-patch16-256-multilingual/blob/8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6/config.json),
 [E5 pinned config](https://huggingface.co/intfloat/multilingual-e5-base/blob/d128750597153bb5987e10b1c3493a34e5a4502a/config.json),
-[Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai),
-[Qwen upstream revision](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016eac8ec08e71b17).
+[Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai).
 
 ## Snapshot and recovery boundary
 

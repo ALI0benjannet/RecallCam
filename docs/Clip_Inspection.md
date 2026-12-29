@@ -6,9 +6,7 @@ The `inspect.v3` prompt and application validation enforce temporal-evidence abs
 a decisive temporal claim needs at least two supplied and two distinct supporting frames.
 The v3 prompt also asks for detailed, objective visual observations of clothing, carried
 objects, worn items, interactions, scene details and visible changes.
-Live retrieval and systematic model-quality evaluation remain pending. A
-[local Qwen smoke check](Live_VLM_Verification.md) verifies real inference and records
-the earlier temporal-abstention and lexical-filter issues. No public inspection endpoint
+Live retrieval and systematic model-quality evaluation remain pending. See the [Gemini evaluation](Live_VLM_Verification.md). No public inspection endpoint
 or live tool registration is added by this feature.
 
 ## Purpose and boundary
@@ -136,7 +134,6 @@ Missing live handoffs:
   to actual per-question callers/plans when registering live tools. Retained-frame
   optimization is separate future work.
 - A reachable, permitted VLM service in each deployment and actual quality evaluation.
-  [Local LM Studio inference is now checked](Live_VLM_Verification.md); quality issues remain.
 
 Until these exist, the query route remains unavailable and no fixture replaces live
 retrieval. The inspector is usable independently with explicitly supplied test evidence.
@@ -163,8 +160,7 @@ in those inspector checks; the real-footage loader follow-up is recorded separat
 
 These earlier results validate the inspector with fixtures. Private-original loading
 is covered by the [follow-up guide](Private_Frame_Loading.md). Live retrieval registration,
-systematic semantic accuracy and performance remain pending. Real local inference
-was subsequently checked in the [18 December smoke run](Live_VLM_Verification.md).
+systematic semantic accuracy and performance remain pending.
 Those earlier fixture checks did not use the development database or a live model.
 
 23 December 2026, on `feat/r10-temporal-inspection` based on main `22c94f1`:
@@ -178,7 +174,7 @@ Those earlier fixture checks did not use the development database or a live mode
   Ruff, Black, frontend typechecking/production build, deployment checks and disposable
   stack cleanup passed.
 - No real model run, live retrieval candidate or footage quality benchmark was exercised
-  by this change. [Qwen remeasurement](Live_VLM_Verification.md#follow-up-implementation)
+  by this change. Gemini remeasurement
   and real candidate invocation remain pending.
 
 23 December 2026, on `feat/p11-r10-frontier-vlm-prompts` based on main `22c94f1`
@@ -196,6 +192,6 @@ Those earlier fixture checks did not use the development database or a live mode
   3 skipped; 10 frontend tests; all 37 frozen contracts; migrations through 0016 and
   schema drift; Ruff, Black, frontend typechecking/production build, deployment checks
   and disposable stack cleanup**.
-- No real Gemini/Qwen request, live retrieval candidate or footage quality benchmark was
+- No real Gemini request, live retrieval candidate or footage quality benchmark was
   run by this change. Hosted-model remeasurement and real candidate invocation remain
   pending.

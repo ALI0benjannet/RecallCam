@@ -25,7 +25,7 @@ def test_configuration_snapshot_contains_no_credentials_and_changes_with_models(
     assert snapshot["processing_config"] is None
     assert "profile_missing" in snapshot["pending"]
     assert service.configuration_snapshot(settings) == (revision, snapshot)
-    changed = settings.model_copy(update={"vlm_model_id": "another-qwen"})
+    changed = settings.model_copy(update={"vlm_model_id": "another-model"})
     assert service.configuration_snapshot(changed)[0] != revision
 
 

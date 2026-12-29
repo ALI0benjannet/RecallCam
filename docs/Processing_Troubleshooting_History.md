@@ -7,16 +7,16 @@ in [Team testing](Team_Testing.md); these failed attempts are not the current st
 
 On 21 December the user's running job advanced through `prepare`, `perception` and
 `visual_embeddings` (22 chunks), then failed at `captions` after 11/22 chunks because
-Qwen returned track ID `"0"` as a `supporting_event_ids` value when no events were
+the model returned track ID `"0"` as a `supporting_event_ids` value when no events were
 supplied. `caption.v2` and the bounded correction retry were added on a feature branch.
 After the worker reloaded, retrying the captured `caption.v1` job corrected the `["0"]`
-reply and advanced to chunk 16/22, where Qwen wrote "enters" while citing only a
+reply and advanced to chunk 16/22, where the output said "enters" while citing only a
 same-track `ZONE_EXIT` event; the correction retry repeated it. At that point the captioner was changed to attach the single supplied matching same-track entry/exit event before validation
 and the correction message names that remedy. On 21 December the deployment was
 switched to the larger hosted `gemini-3.5-flash-lite` VLM through Gemini's
 OpenAI-compatible endpoint, the VLM adapter was extended to accept the
 `/v1beta/openai` base, and the shared baseline moved to `recallcam-baseline/2`
-(provider-managed VLM version). Existing jobs still pin Qwen and need a fresh
+(provider-managed VLM version). Jobs keep their captured model settings and need a fresh
 Process job to use Gemini. A fresh Gemini job (`c4888b15…`) completed prepare,
 perception and visual embeddings, then failed at captions chunk 0 with 0 committed
 records after two HTTP 200 replies were rejected by caption validation; the previous

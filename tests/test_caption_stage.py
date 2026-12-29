@@ -67,7 +67,9 @@ def setup(database):
     job_id = enqueue(database, queue)
     config = json.loads((FIXTURES / "config.json").read_text())
     config["vlm_model"] = dict(
-        model_id="qwen/qwen3-vl-4b", model_version="test-artifact/1", prompt_version="caption.v3"
+        model_id="gemini-3.5-flash-lite",
+        model_version="test-artifact/1",
+        prompt_version="caption.v3",
     )
     with database.begin() as session:
         # JSONB changes must be assigned to mark the snapshot dirty.
@@ -159,7 +161,7 @@ def model(response=None):
     calls = []
     settings = Settings(
         _env_file=None,
-        vlm_model_id="qwen/qwen3-vl-4b",
+        vlm_model_id="gemini-3.5-flash-lite",
         vlm_api_style="lmstudio-native",
         vlm_base_url="http://model.test:1234",
         vlm_max_retries=0,
