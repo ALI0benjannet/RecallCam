@@ -123,7 +123,7 @@ Before completing a code feature, run `python scripts/check.py` from the reposit
 
 ## Read before implementation
 
-- [Agent instructions](AGENTS.md)
+- [Agent instructions](AGENTS.md) and [one-command context lookups](docs/Agent_Context.md)
 - [Processing queue and migration 0005](docs/Indexing_Queue.md)
 - [Feature branch and merge workflow](docs/Feature_Branches.md)
 - [Feature status, available work and missing handoffs](docs/Feature_Status.md)

@@ -321,6 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     cleanup_ok = True
     result = 1
     try:
+        if full:
+            run("agent context", [sys.executable, "scripts/context.py", "check"], env)
         run(
             "Docker engine check",
             ["docker", "info", "--format", "{{.ServerVersion}}"],
