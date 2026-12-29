@@ -18,6 +18,7 @@ from test_hybrid_retrieval import (
 
 from recallcam_backend.query.authorization import Catalogue, DropReason, RecordingState
 from recallcam_backend.query.ranking import (
+    CHUNK_RETRIEVERS,
     Ranker,
     RankingUnavailable,
     expand_queries,
@@ -342,3 +343,19 @@ def test_ranker_puts_the_first_passage_first(search):
     near = [c for c in results.candidates if c.score >= 0.9 * results.candidates[0].score]
     assert [c.t_start_abs for c in near] == sorted(c.t_start_abs for c in near)
     assert starts[0] == min(c.t_start_abs for c in near)
+
+
+# --- R16 ablations: weight overrides (evaluation only) ------------------------
+
+
+def test_weight_override_leaves_a_retriever_out_or_reweights_it(search):
+    without = Ranker(search, weight_overrides={Retriever.BM25: 0.0}).rank(
+        QUERY, plan(), SCOPE, CATALOGUE
+    )
+    found = {hit.retriever for c in without.results.candidates for hit in c.found_by}
+    assert Retriever.BM25 not in found and Retriever.DENSE_CAPTION in found
+
+    ranker = Ranker(search, weight_overrides={Retriever.BM25: 2.0, Retriever.DENSE_SUMMARY: 1.0})
+    assert ranker._weights(CHUNK_RETRIEVERS)[Retriever.BM25] == 2.0
+    assert Retriever.DENSE_SUMMARY not in ranker._weights(CHUNK_RETRIEVERS)  # never added
+    assert Ranker(search)._weights(CHUNK_RETRIEVERS) == CHUNK_RETRIEVERS

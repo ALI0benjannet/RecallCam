@@ -13,7 +13,7 @@ The low-confidence threshold is a placeholder until R11 calibrates it on SurvQA.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Protocol
@@ -41,7 +41,7 @@ from recallcam_shared.contracts.query import (
     RetrieverHit,
 )
 
-PRODUCER_VERSION = "r05-ranking/0.4"
+PRODUCER_VERSION = "r05-ranking/0.5"
 RRF_K = 60
 
 CHUNK_RETRIEVERS = {
@@ -189,12 +189,15 @@ class Ranker:
     # (R09) keep theirs, since their line, zone or track filters choose the cameras.
     drop_blind_counts: bool = True
     max_variants: int = 3
+    # Evaluation only (R16 ablations): a weight per retriever replaces the routed one, and
+    # 0 leaves that retriever out. The chat never sets it.
+    weight_overrides: Mapping[Retriever, float] = field(default_factory=dict)
     id_factory: Callable[[str], UUID] = field(default=lambda key: uuid5(NAMESPACE_URL, key))
 
     def rank(
         self, query_id: UUID, plan: QueryPlan, scope: SearchScope, catalogue: Catalogue
     ) -> RankingReport:
-        weights = route(plan)
+        weights = self._weights(route(plan))
         # A count of 0 for events some camera in scope cannot record (no line or zone, and
         # none recorded there) says nothing: there is then no count, the clips are searched
         # instead, and the agent counts with its tools (R11 never trusts a missing count).
@@ -206,7 +209,7 @@ class Ranker:
             and bool(self._blind_cameras(plan, scope))
         )
         if maybe_blind:
-            weights = CHUNK_RETRIEVERS
+            weights = self._weights(CHUNK_RETRIEVERS)
         by_retriever: dict[Retriever, list[list[RetrievalHit]]] = {}
         skipped: dict[Retriever, str] = {}
         count = None
@@ -222,7 +225,7 @@ class Ranker:
 
         blind = maybe_blind and not count
         if maybe_blind and not blind:  # events were counted: back to the SQL-only route
-            weights = route(plan)
+            weights = self._weights(route(plan))
             by_retriever = {r: lists for r, lists in by_retriever.items() if r in weights}
             skipped = {r: reason for r, reason in skipped.items() if r in weights}
         if blind:
@@ -259,6 +262,15 @@ class Ranker:
             low_confidence=low and plan.aggregation != Aggregation.COUNT,
         )
         return RankingReport(results=results, skipped=skipped, dropped=dropped)
+
+    def _weights(self, routed: Mapping[Retriever, float]) -> dict[Retriever, float]:
+        weights = dict(routed)
+        for retriever, weight in self.weight_overrides.items():
+            if weight <= 0:
+                weights.pop(retriever, None)
+            elif retriever in weights:
+                weights[retriever] = weight
+        return weights
 
     def _blind_cameras(self, plan: QueryPlan, scope: SearchScope) -> set[UUID]:
         """Cameras in scope that cannot record any planned event type: no line or zone for
