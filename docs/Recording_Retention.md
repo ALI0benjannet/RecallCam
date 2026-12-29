@@ -25,8 +25,8 @@ docker compose run --rm migrate
 docker compose up -d --force-recreate backend worker
 ```
 
-To verify manually, use disposable recordings: preview with the policy off and confirm nothing is deleted, then enable it and verify only expired ready recordings disappear and that System audit entries appear. Check that a supervisor cannot open the settings or call its API. Turn retention off after verification if the library should not auto-expire. No tests, migrations, service restarts or deletions were run by the agent.
+To verify manually, use disposable recordings: preview with the policy off and confirm nothing is deleted, then enable it and verify only expired ready recordings disappear and that System audit entries appear. Check that a supervisor cannot open the settings or call its API. Turn retention off after verification if the library should not auto-expire.
 
 ## Publication catalogue
 
-[P15 migration 0008](Index_Publication.md) adds revision metadata and the active publication pointer. The shared manual/retention deletion path revokes that pointer with deletion intent, and purge cascades the new metadata. [P15 worker cleanup](Index_Cleanup.md) removes registered vectors/lexical entries before metadata purge and cleans superseded revisions with durable retry state. Live publication remains pending P14.
+[P15 migration 0008](Index_Publication.md) adds revision metadata and the active publication pointer. The shared manual/retention deletion path revokes that pointer with deletion intent, and purge cascades the new metadata. [P15 worker cleanup](Index_Cleanup.md) removes registered vectors/lexical entries before metadata purge and cleans superseded revisions with durable retry state. The [team receipt](Team_Testing.md#successful-real-recording) covers publication. [Disposable lifecycle checks](Full_Processing_Pipeline.md#disposable-lifecycle-checks) cover retention of an expired recording with a replaced revision.

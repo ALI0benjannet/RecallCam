@@ -4,7 +4,7 @@
 
 This delivers staged revision metadata, a transactional publisher and a PostgreSQL implementation of R04's existing `Catalogue` interface. It uses the unchanged P01 `IndexValidationResult` and P03 publication callback. It introduces no public publish endpoint, provider requests, model inference, scheduler or environment flag for bypassing validation.
 
-**Production integration is implemented; real acceptance is pending.** Gheith Mahmoud’s [P14 validator](Index_Validation.md) checks stored P13 entries, source records, summaries and evidence. The [full runtime](Full_Processing_Pipeline.md) registers its finalize factory and all preceding stages, and the consumer binds `ValidatedRevisionPublisher` to each admitted claim. All configured uploads are fenced. A configuration-ready, explicitly queued recording can now execute this path; no live recording was processed for this change.
+**One [real recording](Team_Testing.md#successful-real-recording) reached publication.** Gheith Mahmoud’s [P14 validator](Index_Validation.md) checks stored P13 entries, source records, summaries and evidence. The [full runtime](Full_Processing_Pipeline.md) registers its finalize factory and all preceding stages, and the consumer binds `ValidatedRevisionPublisher` to each admitted claim. All configured uploads are fenced. A configuration-ready, explicitly queued recording can now execute this path; the [replacement tests](Full_Processing_Pipeline.md#disposable-lifecycle-checks) use synthetic stage results.
 
 The publisher checks validation, identities, source snapshot, claim and stage state inside the completion transaction; it does not itself inspect Qdrant/BM25. Standalone runner defaults remain inert. The [normal investigator](Investigation_Runtime.md) is already wired and can report unavailable data before publication; real archive evidence requires a successfully published revision. Synthetic test receipts are never installed as application indexes.
 
@@ -58,7 +58,7 @@ A recording is searchable only when it is ready and has a published revision who
 
 The [shared deletion path](../shared/src/recallcam_shared/recording_deletion.py) revokes publication while holding the recording lock, in the same transaction as deletion intent. This applies to manual deletion and worker retention. Storage failure cannot make the recording searchable again after that intent commits. Removing the recording cascades through jobs, revision metadata and publication pointers.
 
-The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. Remaining production factories need upload fencing when registered. [Production registration](Full_Processing_Pipeline.md) is now implemented, with manual acceptance pending; a revoked pointer alone never counts as physical cleanup.
+The [P15 cleanup extension](Index_Cleanup.md) inventories P13 destinations before writes, fences configured producers and removes registered vectors/BM25 entries, revision objects and derived rows in the worker. Manual/retention deletion waits for outstanding index cleanup; the publisher schedules retired revisions. [Production registration](Full_Processing_Pipeline.md) is now implemented, with manual acceptance pending; a revoked pointer alone never counts as physical cleanup.
 
 ## Verification
 

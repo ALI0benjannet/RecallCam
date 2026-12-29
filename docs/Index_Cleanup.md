@@ -3,7 +3,7 @@
 This extends [publication](Index_Publication.md), [P13](Text_Indexes.md) and the
 shared deletion path for the specification's P6 requirement. The [full runtime](Full_Processing_Pipeline.md)
 now connects P14 and claim-bound publication. P12 and P14 share the saved recording
-timezone; real execution and acceptance remain pending.
+timezone. The [team receipt](Team_Testing.md#successful-real-recording) covers one real publication.
 
 ## Inventory and producer fencing
 
@@ -74,6 +74,8 @@ audits `video.index_revision_cleaned` and the existing recording deletion event.
 Interrupted shutdown leaves durable work to retry.
 
 ## Verification
+
+[Disposable lifecycle checks](Full_Processing_Pipeline.md#disposable-lifecycle-checks) exercise replacement, manual deletion and actual retention sweeps with isolated PostgreSQL, Redis, object storage and Qdrant. The earlier component results below retain their original scope.
 
 [Focused checks](../tests/test_index_cleanup.py) cover inventory, producer fences,
 current pointer protection, scoped cleanup, retention/manual deletion, outages,

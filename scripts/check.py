@@ -275,6 +275,8 @@ def python_checks(compose: list[str], env: dict[str, str], scopes: list[str], fu
         "RECALLCAM_TEST_DATABASE_URL=" + database,
         "-e",
         "RECALLCAM_TEST_REDIS_URL=redis://redis:6379/1",
+        "-e",
+        "RECALLCAM_TEST_DISPOSABLE_STACK=1",
         service,
         "python",
         "-m",
