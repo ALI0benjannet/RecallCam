@@ -9,6 +9,7 @@ import {
 } from "./capture.ts";
 import { SpeechWorkerClient, type LoadedModelInfo } from "./client.ts";
 import { speechErrorMessage, UNSUPPORTED_SPEECH_MESSAGE } from "./errors.ts";
+import type { SpeechLanguage } from "./protocol.ts";
 import { SpeechTranscriber } from "./session.ts";
 
 export type SpeechPhase =
@@ -26,6 +27,7 @@ type Session = {
 type SpeechOptions = {
   onTranscript: (text: string) => void;
   disabled?: boolean;
+  language?: SpeechLanguage;
 };
 
 export type SpeechController = {
@@ -49,9 +51,10 @@ function stopTracks(stream: MediaStream | null) {
 export function useSpeechToText({
   onTranscript,
   disabled = false,
+  language = "en",
 }: SpeechOptions): SpeechController {
-  const options = useRef({ onTranscript, disabled });
-  options.current = { onTranscript, disabled };
+  const options = useRef({ onTranscript, disabled, language });
+  options.current = { onTranscript, disabled, language };
   const [phase, setPhase] = useState<SpeechPhase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -126,6 +129,7 @@ export function useSpeechToText({
       transcriber: null,
     };
     sessionRef.current = session;
+    const sessionLanguage = options.current.language;
     setMessage(null);
     setProgress(null);
     setPreview("");
@@ -165,6 +169,7 @@ export function useSpeechToText({
             client.transcribe(
               audio,
               overlap,
+              sessionLanguage,
               (update) => {
                 if (session.cancelled || sessionRef.current !== session) return;
                 setModel({ model: update.model, device: update.device });

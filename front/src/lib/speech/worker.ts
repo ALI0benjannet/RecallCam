@@ -1,6 +1,6 @@
 import { env, pipeline, WhisperTextStreamer, type ProgressInfo } from "@huggingface/transformers";
 import { modelCandidates, modelDtype, type ModelCandidate } from "./models.ts";
-import type { SpeechDevice, WorkerRequest, WorkerResponse } from "./protocol.ts";
+import type { SpeechDevice, SpeechLanguage, WorkerRequest, WorkerResponse } from "./protocol.ts";
 
 type SpeechPipeline = {
   (
@@ -141,7 +141,11 @@ function outputText(output: { text?: string } | { text?: string }[]): string {
   return (output.text ?? "").trim();
 }
 
-async function transcribeWithFallback(requestId: number, audio: Float32Array): Promise<string> {
+async function transcribeWithFallback(
+  requestId: number,
+  audio: Float32Array,
+  language: SpeechLanguage,
+): Promise<string> {
   const options = await getCandidates();
   for (let attempt = 0; attempt <= options.length; attempt += 1) {
     const active = await ensurePipeline(requestId);
@@ -161,6 +165,7 @@ async function transcribeWithFallback(requestId: number, audio: Float32Array): P
         : null;
       const output = await active.pipeline(audio, {
         task: "transcribe",
+        language,
         return_timestamps: false,
         ...(streamer ? { streamer } : {}),
       });
@@ -202,7 +207,7 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
     return;
   }
   if (request.type === "transcribe") {
-    void transcribeWithFallback(request.id, request.audio)
+    void transcribeWithFallback(request.id, request.audio, request.language)
       .then((text) => {
         scope.postMessage({ type: "result", id: request.id, text });
       })

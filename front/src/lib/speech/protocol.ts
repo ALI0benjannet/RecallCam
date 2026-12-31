@@ -5,6 +5,8 @@ export type SpeechModelSpec = {
 
 export type SpeechDevice = "webgpu" | "wasm";
 
+export type SpeechLanguage = "en" | "fr" | "ar";
+
 export type ModelProgress = {
   phase: "loading" | "downloading";
   percent: number | null;
@@ -17,6 +19,7 @@ export type TranscribeRequest = {
   id: number;
   audio: Float32Array;
   overlap: boolean;
+  language: SpeechLanguage;
 };
 
 export type WorkerRequest = LoadRequest | TranscribeRequest;

@@ -1,14 +1,23 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
+import { ArrowUp, Check, LoaderCircle, Mic, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ContextIssue, questionContext, type SearchContext } from "@/lib/investigation-context";
 import type { Limits } from "@/lib/investigation";
+import { SPEECH_LANGUAGES } from "@/lib/speech/models.ts";
+import type { SpeechLanguage } from "@/lib/speech/protocol.ts";
 import { appendDictation } from "@/lib/speech/transcript.ts";
 import { useSpeechToText } from "@/lib/speech/use-speech.ts";
 import type { Camera } from "@/lib/types";
@@ -57,8 +66,12 @@ export function QuestionForm({
   const questionRef = useRef(question);
   questionRef.current = question;
   const [purposeError, setPurposeError] = useState("");
+  const [dictationLanguage, setDictationLanguage] = useState<SpeechLanguage>("en");
+  const selectedLanguage =
+    SPEECH_LANGUAGES.find((item) => item.id === dictationLanguage) ?? SPEECH_LANGUAGES[0];
   const speech = useSpeechToText({
     disabled: disabled || busy,
+    language: dictationLanguage,
     onTranscript: (text) => {
       const next = appendDictation(questionRef.current, text, 1000);
       if (next === questionRef.current) return;
@@ -206,6 +219,42 @@ export function QuestionForm({
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  variant="outline"
+                  aria-label={`Dictation language: ${selectedLanguage.label}`}
+                  title={`Dictation language: ${selectedLanguage.label}`}
+                  className={`shrink-0 rounded-full text-[11px] font-semibold tracking-wide ${
+                    listening ? "invisible" : ""
+                  }`}
+                  disabled={disabled || busy || speech.busy}
+                >
+                  {selectedLanguage.short}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" className="w-44">
+                <DropdownMenuLabel className="py-1.5">Dictation language</DropdownMenuLabel>
+                {SPEECH_LANGUAGES.map((item) => (
+                  <DropdownMenuItem
+                    key={item.id}
+                    onSelect={() => setDictationLanguage(item.id)}
+                    aria-current={item.id === dictationLanguage ? "true" : undefined}
+                  >
+                    <Check
+                      className={`size-4 ${
+                        item.id === dictationLanguage ? "text-primary" : "opacity-0"
+                      }`}
+                      aria-hidden
+                    />
+                    <span dir="auto">{item.label}</span>
+                    <span className="ml-auto text-[11px] text-muted-foreground">{item.short}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               type="button"
               size="icon-lg"

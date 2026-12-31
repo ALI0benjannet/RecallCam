@@ -2,6 +2,7 @@ import type {
   ModelProgress,
   ProgressMessage,
   SpeechDevice,
+  SpeechLanguage,
   WorkerRequest,
   WorkerResponse,
 } from "./protocol.ts";
@@ -56,11 +57,12 @@ export class SpeechWorkerClient {
   transcribe(
     audio: Float32Array,
     overlap: boolean,
+    language: SpeechLanguage,
     onProgress?: ProgressListener,
     onPartial?: (text: string) => void,
   ): Promise<string> {
     const id = this.nextId++;
-    const request: WorkerRequest = { type: "transcribe", id, audio, overlap };
+    const request: WorkerRequest = { type: "transcribe", id, audio, overlap, language };
     return new Promise<string>((resolve, reject) => {
       this.pending.set(id, {
         resolve: (value) => resolve(value as string),

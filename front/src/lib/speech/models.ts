@@ -1,8 +1,18 @@
-import type { SpeechDevice, SpeechModelSpec } from "./protocol.ts";
+import type { SpeechDevice, SpeechLanguage, SpeechModelSpec } from "./protocol.ts";
 
 export const SPEECH_MODELS: readonly SpeechModelSpec[] = [
   { id: "onnx-community/whisper-base", label: "Whisper Base" },
   { id: "Xenova/whisper-tiny", label: "Whisper Tiny" },
+];
+
+export const SPEECH_LANGUAGES: readonly {
+  id: SpeechLanguage;
+  label: string;
+  short: string;
+}[] = [
+  { id: "en", label: "English", short: "EN" },
+  { id: "fr", label: "Français", short: "FR" },
+  { id: "ar", label: "العربية", short: "AR" },
 ];
 
 export type ModelCandidate = { model: SpeechModelSpec; device: SpeechDevice };

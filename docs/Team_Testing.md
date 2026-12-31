@@ -116,7 +116,9 @@ and browser cache storage. Microphone audio is converted to mono 16 kHz PCM, sil
 chunks are skipped, and 4-second rolling chunks with a 1-second overlap run one
 inference at a time. `WhisperTextStreamer` streams generated tokens into a temporary
 live-transcript preview; overlap-word deduplication applies to both the preview and the
-final text appended to the existing editable question draft. No audio leaves the
+final text appended to the existing editable question draft. A compact microphone
+language selector explicitly passes `en`, `fr` or `ar` to each Whisper chunk (English
+by default), avoiding Transformers.js's implicit English fallback. No audio leaves the
 browser and no backend, worker, container, pipeline or endpoint changes were made.
 
 Typed Node tests cover resampling, silence gating, transcript deduplication in English,

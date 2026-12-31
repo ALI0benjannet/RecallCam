@@ -159,7 +159,8 @@ and `Xenova/whisper-tiny` as the lightweight fallback. Quantized weights are pre
 (q4 on WebGPU, q8 on WASM), with automatic WebGPU to WASM CPU fallback and base to tiny
 fallback. Models load lazily on first use and are reused for the page lifetime; browser
 Cache storage keeps downloaded weights locally across visits. The model is
-multilingual, covering English, French and Arabic without a language picker.
+multilingual; a compact language selector beside the microphone passes English (`en`),
+French (`fr`) or Arabic (`ar`) to Whisper for each chunk (English by default).
 
 Microphone capture uses the browser audio APIs and converts audio to mono 16 kHz PCM.
 A pure streaming resampler and an energy gate skip silent chunks. Rolling 4-second

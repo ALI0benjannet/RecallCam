@@ -86,7 +86,8 @@ Worker (`src/lib/speech/worker.ts`) lazily loads `onnx-community/whisper-base` w
 quantized weights, preferring WebGPU (q4) and automatically falling back to WASM CPU
 (q8), then to the lightweight `Xenova/whisper-tiny` fallback. Downloaded model weights
 are cached by the browser's Cache API and reused while the page remains open. The
-multilingual model supports English, French and Arabic.
+multilingual model supports English, French and Arabic; a compact selector beside the
+microphone passes the chosen language code to each Whisper chunk (English by default).
 
 Microphone audio is captured with `getUserMedia` and an inline AudioWorklet, converted
 to mono 16 kHz PCM with a streaming resampler and processed in sequential 4-second
