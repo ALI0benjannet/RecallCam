@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ContextIssue, questionContext, type SearchContext } from "@/lib/investigation-context";
 import type { Limits } from "@/lib/investigation";
+import { appendDictation } from "@/lib/speech/transcript.ts";
+import { useSpeechToText } from "@/lib/speech/use-speech.ts";
 import type { Camera } from "@/lib/types";
 
 export function QuestionForm({
@@ -36,11 +38,50 @@ export function QuestionForm({
 }) {
   const form = useRef<HTMLFormElement>(null);
   const reason = useRef<HTMLInputElement>(null);
+  const questionRef = useRef(question);
+  questionRef.current = question;
   const [purposeError, setPurposeError] = useState("");
+  const speech = useSpeechToText({
+    disabled: disabled || busy,
+    onTranscript: (text) => {
+      const next = appendDictation(questionRef.current, text, 1000);
+      if (next === questionRef.current) return;
+      questionRef.current = next;
+      onQuestion(next);
+    },
+  });
   const invalidPurpose = !!purposeError && context.purpose.trim().length < 3;
+  const speechStatus =
+    speech.phase === "requesting"
+      ? "Waiting for microphone permission…"
+      : speech.phase === "loading"
+        ? "Preparing on-device speech model…"
+        : speech.phase === "downloading"
+          ? speech.progress === null
+            ? "Downloading speech model…"
+            : `Downloading speech model ${speech.progress}%…`
+          : speech.phase === "recording"
+            ? (speech.message ??
+              (speech.transcribing
+                ? "Listening · transcribing on device…"
+                : "Listening… speak your question"))
+            : speech.phase === "transcribing"
+              ? "Transcribing final words…"
+              : speech.phase === "error"
+                ? (speech.message ?? "Speech input is unavailable.")
+                : "";
+  const speechActive = speech.busy;
+  const speechLabel =
+    speech.phase === "recording"
+      ? "Stop dictation"
+      : speech.phase === "transcribing"
+        ? "Transcribing speech"
+        : speechActive
+          ? "Cancel speech input"
+          : "Dictate a question";
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (disabled || busy || !question.trim()) return;
+    if (disabled || busy || speechActive || !question.trim()) return;
     try {
       const { purpose, limits } = questionContext(context, cameras);
       onAsk(question.trim(), purpose, limits);
@@ -71,7 +112,10 @@ export function QuestionForm({
           placeholder="Ask about your recordings…"
           rows={2}
           className="max-h-40 min-h-16 resize-y border-0 bg-transparent px-3 py-2 text-sm leading-6 shadow-none focus-visible:ring-0"
-          onChange={(event) => onQuestion(event.target.value)}
+          onChange={(event) => {
+            questionRef.current = event.target.value;
+            onQuestion(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -116,33 +160,87 @@ export function QuestionForm({
           )}
         </div>
         <div className="flex items-center justify-between gap-3 px-2 pb-1">
-          <p className="text-[11px] leading-5 text-muted-foreground">
-            Enter to send <span aria-hidden>·</span> Shift + Enter for a new line
-          </p>
-          {busy ? (
+          <div className="min-w-0 flex-1">
+            {speech.phase !== "idle" ? (
+              <p
+                role={speech.phase === "error" ? "alert" : "status"}
+                className={`flex min-w-0 items-start gap-1.5 text-[11px] leading-5 ${
+                  speech.phase === "error" ? "text-destructive" : "text-muted-foreground"
+                }`}
+              >
+                {speech.phase === "recording" ? (
+                  <span
+                    className="mt-2 size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse"
+                    aria-hidden
+                  />
+                ) : speech.phase !== "error" ? (
+                  <LoaderCircle
+                    className="mt-1 size-3 shrink-0 animate-spin motion-reduce:animate-none"
+                    aria-hidden
+                  />
+                ) : null}
+                <span className="min-w-0 break-words">{speechStatus}</span>
+              </p>
+            ) : (
+              <p className="text-[11px] leading-5 text-muted-foreground">
+                Enter to send <span aria-hidden>·</span> Shift + Enter for a new line
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               type="button"
               size="icon-lg"
-              variant="outline"
-              aria-label="Stop response"
-              title="Stop response"
+              variant={speech.phase === "recording" ? "default" : "outline"}
+              aria-label={speechLabel}
+              title={
+                speech.phase === "idle" || speech.phase === "error"
+                  ? "Dictate a question in English, French or Arabic. Audio stays in your browser."
+                  : speechLabel
+              }
               className="shrink-0 rounded-full"
-              onClick={onStop}
+              disabled={disabled || busy || speech.phase === "transcribing"}
+              onClick={speech.toggle}
             >
-              <Square className="size-3.5 fill-current" aria-hidden />
+              {speech.phase === "recording" ? (
+                <Square className="size-3.5 fill-current" aria-hidden />
+              ) : speech.phase === "requesting" ||
+                speech.phase === "loading" ||
+                speech.phase === "downloading" ||
+                speech.phase === "transcribing" ? (
+                <LoaderCircle
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden
+                />
+              ) : (
+                <Mic className="size-4" aria-hidden />
+              )}
             </Button>
-          ) : (
-            <Button
-              type="submit"
-              size="icon-lg"
-              aria-label="Send message"
-              title="Send message"
-              className="shrink-0 rounded-full"
-              disabled={disabled || !question.trim()}
-            >
-              <ArrowUp className="size-5" aria-hidden />
-            </Button>
-          )}
+            {busy ? (
+              <Button
+                type="button"
+                size="icon-lg"
+                variant="outline"
+                aria-label="Stop response"
+                title="Stop response"
+                className="shrink-0 rounded-full"
+                onClick={onStop}
+              >
+                <Square className="size-3.5 fill-current" aria-hidden />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon-lg"
+                aria-label="Send message"
+                title="Send message"
+                className="shrink-0 rounded-full"
+                disabled={disabled || speechActive || !question.trim()}
+              >
+                <ArrowUp className="size-5" aria-hidden />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       <p className="mt-2.5 text-center text-[10px] leading-4 text-muted-foreground">

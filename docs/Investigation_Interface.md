@@ -149,3 +149,37 @@ and schema checks, container/service/storage checks, frontend production build a
 disposable cleanup. Documentation links and Impeccable layout detection passed; main
 remained at `ba80fc8` before merge. No graphical/browser review was
 performed; user visual acceptance remains pending.
+
+## Browser speech dictation
+
+The live investigation composer includes a microphone button beside Send. Dictation is
+client-side only: `@huggingface/transformers` runs Whisper in a dedicated Web Worker
+through `automatic-speech-recognition`, using `onnx-community/whisper-base` by default
+and `Xenova/whisper-tiny` as the lightweight fallback. Quantized weights are preferred
+(q4 on WebGPU, q8 on WASM), with automatic WebGPU to WASM CPU fallback and base to tiny
+fallback. Models load lazily on first use and are reused for the page lifetime; browser
+Cache storage keeps downloaded weights locally across visits. The model is
+multilingual, covering English, French and Arabic without a language picker.
+
+Microphone capture uses the browser audio APIs and converts audio to mono 16 kHz PCM.
+A pure streaming resampler and an energy gate skip silent chunks. Rolling audio chunks
+run one at a time with a short overlap, and repeated overlap words are removed before
+text is appended. Final text is added to the existing question draft without replacing
+it, remains editable, and is sent to the investigation API only when the user submits.
+The button and composer footer expose permission, model loading/download progress,
+recording, final transcription and error states. Stopping releases microphone tracks
+and audio resources; starting a new response is blocked while dictation is active.
+Existing text, reason, camera/period context, Enter/Shift+Enter/IME behavior, Stop and
+sample mode are unchanged.
+
+Audio is never uploaded, stored on the server, or persisted in browser storage. No
+backend endpoint, worker, container, pipeline or database change is involved; only
+accepted question text reaches the existing chat API. Browsers without microphone,
+AudioWorklet or Worker support receive an inline explanation, and denied permissions
+or model/inference failures leave any existing draft intact for manual retry.
+
+Typed unit tests cover PCM resampling and silence detection, overlap transcript
+deduplication (including English, French and Arabic), draft appending, sequential
+chunk scheduling, model/device fallback order and error messages. Frontend production
+build and the full repository gate verification are recorded in [Team testing](Team_Testing.md)
+when run; rendered microphone/model-download acceptance in a real browser remains manual.

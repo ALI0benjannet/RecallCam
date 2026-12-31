@@ -77,3 +77,29 @@ docker compose up -d --no-deps front
 Player integration was source-edited and formatted; no tests, typechecks, builds, playback requests or browser checks were run, following the user's instruction.
 
 The subsequent [explicit playback-preparation feature](../docs/Playback_Preparation.md) offers administrators **Prepare playback** after a format/decoding failure, displays durable queued/running/ready/failed status and supports retry. Other roles can read status and view completed copies. Network failures suggest refreshing the link instead. The player prefers a prepared H.264 MP4 when available, labeling it **Viewing MP4 copy** and retaining original metadata. No upload/error handler automatically queues work, and no AI indexing starts. Python dependency rebuild and migration 0003 are required; frontend source changes hot reload. This change was also not tested/built/run by the agent.
+
+## Browser speech dictation
+
+The investigation composer can dictate questions entirely in the browser with
+`@huggingface/transformers@4.4.0` (`automatic-speech-recognition`). The dedicated Web
+Worker (`src/lib/speech/worker.ts`) lazily loads `onnx-community/whisper-base` with
+quantized weights, preferring WebGPU (q4) and automatically falling back to WASM CPU
+(q8), then to the lightweight `Xenova/whisper-tiny` fallback. Downloaded model weights
+are cached by the browser's Cache API and reused while the page remains open. The
+multilingual model supports English, French and Arabic.
+
+Microphone audio is captured with `getUserMedia` and an inline AudioWorklet, converted
+to mono 16 kHz PCM with a streaming resampler and appended incrementally without
+overlapping inference jobs. Silent chunks are skipped by an energy gate; shared audio
+overlap is deduplicated before appending text to the existing draft. The draft stays
+editable and is sent only after explicit submission. Audio never leaves the browser,
+is not persisted, and no backend, worker service, container or endpoint changes are
+required. Permission denials, unsupported browsers and model/inference failures show an
+inline message and keep the current draft. First use needs network access to download
+the quantized model weights (and Transformers.js runtime assets) from their configured
+upstream locations; only text approved in the composer reaches the chat API.
+
+Speech modules live under `src/lib/speech/` (`audio`, `transcript`, `session`,
+`models`, `protocol`, `capture`, `client`, `worker`, `errors`, `use-speech`) with Node
+unit tests under `tests/speech-*.test.mjs`. See [Investigation interface](../docs/Investigation_Interface.md#browser-speech-dictation)
+for interaction and privacy details.
