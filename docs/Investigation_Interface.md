@@ -162,12 +162,15 @@ Cache storage keeps downloaded weights locally across visits. The model is
 multilingual, covering English, French and Arabic without a language picker.
 
 Microphone capture uses the browser audio APIs and converts audio to mono 16 kHz PCM.
-A pure streaming resampler and an energy gate skip silent chunks. Rolling audio chunks
-run one at a time with a short overlap, and repeated overlap words are removed before
-text is appended. Final text is added to the existing question draft without replacing
+A pure streaming resampler and an energy gate skip silent chunks. Rolling 4-second
+audio chunks (1-second overlap) run one inference at a time; Whisper tokens stream into
+a temporary live-transcript preview above the composer as they are generated, with
+shared overlap words removed from the preview and from the final addition. When a chunk
+finishes, its merged text is appended to the existing question draft without replacing
 it, remains editable, and is sent to the investigation API only when the user submits.
 The button and composer footer expose permission, model loading/download progress,
-recording, final transcription and error states. Stopping releases microphone tracks
+recording (with a compact animated voice waveform instead of a listening prompt),
+token streaming, final transcription and error states. Stopping releases microphone tracks
 and audio resources; starting a new response is blocked while dictation is active.
 Existing text, reason, camera/period context, Enter/Shift+Enter/IME behavior, Stop and
 sample mode are unchanged.
@@ -179,7 +182,8 @@ AudioWorklet or Worker support receive an inline explanation, and denied permiss
 or model/inference failures leave any existing draft intact for manual retry.
 
 Typed unit tests cover PCM resampling and silence detection, overlap transcript
-deduplication (including English, French and Arabic), draft appending, sequential
-chunk scheduling, model/device fallback order and error messages. Frontend production
-build and the full repository gate verification are recorded in [Team testing](Team_Testing.md)
-when run; rendered microphone/model-download acceptance in a real browser remains manual.
+deduplication (including English, French and Arabic), streamed preview/final-commit
+handling, draft appending, sequential chunk scheduling, model/device fallback order and
+error messages. Frontend production build and the full repository gate verification are
+recorded in [Team testing](Team_Testing.md) when run; rendered microphone/model-download
+acceptance in a real browser remains manual.

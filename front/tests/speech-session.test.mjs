@@ -108,6 +108,33 @@ test("silent chunks never reach the model", async () => {
   assert.deepEqual(calls, []);
 });
 
+test("streamed partial tokens preview deduplicated text before final commit", async () => {
+  const previews = [];
+  const additions = [];
+  let partial;
+  const transcriber = new SpeechTranscriber({
+    sampleRate: 100,
+    chunkSeconds: 1,
+    overlapSeconds: 0.25,
+    minTailSeconds: 0.1,
+    transcribe: (_pcm, _overlap, onPartial) => {
+      partial = onPartial;
+      return new Promise(() => {});
+    },
+    onTranscript: (addition) => additions.push(addition),
+    onPartial: (addition) => previews.push(addition),
+  });
+  transcriber.push(speech(1));
+  await tick();
+  partial?.("  Find");
+  partial?.(" Find the red");
+  partial?.(" Find the red backpack");
+  assert.deepEqual(previews, ["Find", "Find the red", "Find the red backpack"]);
+  assert.deepEqual(additions, []);
+  transcriber.cancel();
+  assert.equal(previews.at(-1), "");
+});
+
 test("inference failure reports once and stops the session", async () => {
   const errors = [];
   const calls = [];

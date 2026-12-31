@@ -13,6 +13,22 @@ import { appendDictation } from "@/lib/speech/transcript.ts";
 import { useSpeechToText } from "@/lib/speech/use-speech.ts";
 import type { Camera } from "@/lib/types";
 
+const speechWaveHeights = ["h-2", "h-3.5", "h-5", "h-3", "h-4", "h-5", "h-3", "h-2.5", "h-1.5"];
+
+function SpeechWave() {
+  return (
+    <span className="flex h-5 items-center gap-[3px]" aria-hidden="true">
+      {speechWaveHeights.map((height, index) => (
+        <span
+          key={`${height}-${index}`}
+          className={`w-1 origin-center rounded-full bg-primary motion-safe:animate-[speech-wave_1.25s_ease-in-out_infinite] ${height}`}
+          style={{ animationDelay: `${-0.2 - index * 0.11}s` }}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function QuestionForm({
   cameras,
   context,
@@ -51,6 +67,7 @@ export function QuestionForm({
     },
   });
   const invalidPurpose = !!purposeError && context.purpose.trim().length < 3;
+  const listening = speech.phase === "recording" && !speech.message;
   const speechStatus =
     speech.phase === "requesting"
       ? "Waiting for microphone permission…"
@@ -61,10 +78,7 @@ export function QuestionForm({
             ? "Downloading speech model…"
             : `Downloading speech model ${speech.progress}%…`
           : speech.phase === "recording"
-            ? (speech.message ??
-              (speech.transcribing
-                ? "Listening · transcribing on device…"
-                : "Listening… speak your question"))
+            ? (speech.message ?? "")
             : speech.phase === "transcribing"
               ? "Transcribing final words…"
               : speech.phase === "error"
@@ -123,6 +137,15 @@ export function QuestionForm({
             }
           }}
         />
+        {speech.preview && (
+          <p
+            dir="auto"
+            aria-label="Live transcript"
+            className="mx-3 mb-2 break-words rounded-lg bg-sage/70 px-3 py-2 text-sm leading-6 text-sage-foreground"
+          >
+            {speech.preview}
+          </p>
+        )}
         <div className="mx-3 mb-3 grid items-center gap-x-3 gap-y-2 border-t pt-3 sm:grid-cols-[auto_minmax(0,1fr)]">
           <Label htmlFor="investigation-purpose" className="text-xs">
             Reason for this search{" "}
@@ -159,21 +182,20 @@ export function QuestionForm({
             </p>
           )}
         </div>
-        <div className="flex items-center justify-between gap-3 px-2 pb-1">
+        <div className="relative flex items-center justify-between gap-3 px-2 pb-1">
           <div className="min-w-0 flex-1">
-            {speech.phase !== "idle" ? (
+            {speech.phase === "idle" ? (
+              <p className="text-[11px] leading-5 text-muted-foreground">
+                Enter to send <span aria-hidden>·</span> Shift + Enter for a new line
+              </p>
+            ) : !listening ? (
               <p
                 role={speech.phase === "error" ? "alert" : "status"}
                 className={`flex min-w-0 items-start gap-1.5 text-[11px] leading-5 ${
                   speech.phase === "error" ? "text-destructive" : "text-muted-foreground"
                 }`}
               >
-                {speech.phase === "recording" ? (
-                  <span
-                    className="mt-2 size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse"
-                    aria-hidden
-                  />
-                ) : speech.phase !== "error" ? (
+                {speech.phase !== "error" ? (
                   <LoaderCircle
                     className="mt-1 size-3 shrink-0 animate-spin motion-reduce:animate-none"
                     aria-hidden
@@ -181,11 +203,7 @@ export function QuestionForm({
                 ) : null}
                 <span className="min-w-0 break-words">{speechStatus}</span>
               </p>
-            ) : (
-              <p className="text-[11px] leading-5 text-muted-foreground">
-                Enter to send <span aria-hidden>·</span> Shift + Enter for a new line
-              </p>
-            )}
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button
@@ -241,6 +259,16 @@ export function QuestionForm({
               </Button>
             )}
           </div>
+          {listening && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div role="status">
+                <SpeechWave />
+                <span className="sr-only">
+                  {speech.transcribing ? "Listening and transcribing on device" : "Listening"}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       <p className="mt-2.5 text-center text-[10px] leading-4 text-muted-foreground">

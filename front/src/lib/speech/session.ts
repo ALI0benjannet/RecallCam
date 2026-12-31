@@ -2,8 +2,13 @@ import { SAMPLE_RATE, hasSpeech } from "./audio.ts";
 import { mergeTranscript } from "./transcript.ts";
 
 export type SpeechTranscriberOptions = {
-  transcribe: (pcm: Float32Array, overlap: boolean) => Promise<string>;
+  transcribe: (
+    pcm: Float32Array,
+    overlap: boolean,
+    onPartial?: (text: string) => void,
+  ) => Promise<string>;
   onTranscript: (addition: string) => void;
+  onPartial?: (addition: string) => void;
   onInferenceChange?: (active: boolean) => void;
   onError?: (error: unknown) => void;
   sampleRate?: number;
@@ -20,6 +25,7 @@ export type SpeechTranscriberOptions = {
 export class SpeechTranscriber {
   private readonly transcribe: SpeechTranscriberOptions["transcribe"];
   private readonly onTranscript: SpeechTranscriberOptions["onTranscript"];
+  private readonly onPartial?: SpeechTranscriberOptions["onPartial"];
   private readonly onInferenceChange?: SpeechTranscriberOptions["onInferenceChange"];
   private readonly onError?: SpeechTranscriberOptions["onError"];
   private readonly chunkSamples: number;
@@ -40,13 +46,14 @@ export class SpeechTranscriber {
 
   constructor(options: SpeechTranscriberOptions) {
     const sampleRate = options.sampleRate ?? SAMPLE_RATE;
-    const chunkSeconds = options.chunkSeconds ?? 6;
+    const chunkSeconds = options.chunkSeconds ?? 4;
     const overlapSeconds = options.overlapSeconds ?? 1;
     if (!(chunkSeconds > overlapSeconds && overlapSeconds >= 0)) {
       throw new Error("Chunk length must exceed the overlap.");
     }
     this.transcribe = options.transcribe;
     this.onTranscript = options.onTranscript;
+    this.onPartial = options.onPartial;
     this.onInferenceChange = options.onInferenceChange;
     this.onError = options.onError;
     this.chunkSamples = Math.round(chunkSeconds * sampleRate);
@@ -87,6 +94,7 @@ export class SpeechTranscriber {
     this.finishing = false;
     this.buffer = new Float32Array(0);
     this.overlapInBuffer = 0;
+    this.onPartial?.("");
     this.settle();
   }
 
@@ -117,18 +125,25 @@ export class SpeechTranscriber {
       return;
     }
     const audio = chunk;
+    const onPartial = (text: string) => {
+      if (this.cancelled || this.failed) return;
+      const preview = mergeTranscript(this.transcript, text ?? "", overlap);
+      this.onPartial?.(preview.addition);
+    };
     this.inFlight = true;
     this.onInferenceChange?.(true);
     Promise.resolve()
-      .then(() => this.transcribe(audio, overlap))
+      .then(() => this.transcribe(audio, overlap, onPartial))
       .then((text) => {
         if (this.cancelled) return;
+        this.onPartial?.("");
         const merged = mergeTranscript(this.transcript, text ?? "", overlap);
         this.transcript = merged.text;
         if (merged.addition) this.onTranscript(merged.addition);
       })
       .catch((error: unknown) => {
         if (this.cancelled) return;
+        this.onPartial?.("");
         this.failed = true;
         this.accepting = false;
         this.buffer = new Float32Array(0);

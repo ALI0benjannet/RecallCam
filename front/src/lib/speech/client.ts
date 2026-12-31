@@ -15,6 +15,7 @@ type Pending = {
   resolve: (value: LoadedModelInfo | string) => void;
   reject: (error: Error) => void;
   onProgress?: ProgressListener;
+  onPartial?: (text: string) => void;
 };
 
 /** Main-thread adapter for the dedicated speech worker. It never sends audio anywhere else. */
@@ -56,6 +57,7 @@ export class SpeechWorkerClient {
     audio: Float32Array,
     overlap: boolean,
     onProgress?: ProgressListener,
+    onPartial?: (text: string) => void,
   ): Promise<string> {
     const id = this.nextId++;
     const request: WorkerRequest = { type: "transcribe", id, audio, overlap };
@@ -64,6 +66,7 @@ export class SpeechWorkerClient {
         resolve: (value) => resolve(value as string),
         reject,
         onProgress,
+        onPartial,
       });
       const worker = this.ensureWorker();
       const transfer = [audio.buffer as ArrayBuffer];
@@ -83,6 +86,10 @@ export class SpeechWorkerClient {
     if (message.type === "progress") {
       const progress: ProgressMessage = message;
       request.onProgress?.(progress);
+      return;
+    }
+    if (message.type === "partial") {
+      request.onPartial?.(message.text);
       return;
     }
     this.pending.delete(message.id);

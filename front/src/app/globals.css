@@ -94,6 +94,17 @@
     text-wrap: balance;
   }
 }
+@keyframes speech-wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
 @layer components {
   .page-title {
     @apply text-[28px] font-semibold leading-tight tracking-[-0.035em] sm:text-[32px];

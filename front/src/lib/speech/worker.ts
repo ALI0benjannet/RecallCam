@@ -1,4 +1,4 @@
-import { env, pipeline, type ProgressInfo } from "@huggingface/transformers";
+import { env, pipeline, WhisperTextStreamer, type ProgressInfo } from "@huggingface/transformers";
 import { modelCandidates, modelDtype, type ModelCandidate } from "./models.ts";
 import type { SpeechDevice, WorkerRequest, WorkerResponse } from "./protocol.ts";
 
@@ -10,8 +10,11 @@ type SpeechPipeline = {
   dispose?: () => Promise<void> | void;
 };
 
+type WhisperTokenizer = ConstructorParameters<typeof WhisperTextStreamer>[0];
+
 type LoadedPipeline = {
   pipeline: SpeechPipeline;
+  tokenizer: WhisperTokenizer | null;
   model: string;
   device: SpeechDevice;
   candidateIndex: number;
@@ -99,6 +102,7 @@ async function ensurePipeline(requestId: number): Promise<LoadedPipeline> {
           })) as unknown as SpeechPipeline;
           const result: LoadedPipeline = {
             pipeline: instance,
+            tokenizer: (instance as unknown as { tokenizer?: WhisperTokenizer }).tokenizer ?? null,
             model: candidate.model.id,
             device: candidate.device,
             candidateIndex: activeIndex,
@@ -142,12 +146,27 @@ async function transcribeWithFallback(requestId: number, audio: Float32Array): P
   for (let attempt = 0; attempt <= options.length; attempt += 1) {
     const active = await ensurePipeline(requestId);
     try {
+      let streamed = "";
+      const streamer = active.tokenizer
+        ? new WhisperTextStreamer(active.tokenizer, {
+            skip_prompt: true,
+            skip_special_tokens: true,
+            callback_function: (piece) => {
+              if (!piece) return;
+              streamed += piece;
+              const text = streamed.replace(/^\s+/, "");
+              if (text) scope.postMessage({ type: "partial", id: requestId, text });
+            },
+          })
+        : null;
       const output = await active.pipeline(audio, {
         task: "transcribe",
         return_timestamps: false,
+        ...(streamer ? { streamer } : {}),
       });
       return outputText(output);
     } catch {
+      scope.postMessage({ type: "partial", id: requestId, text: "" });
       await releaseLoaded(active);
       candidateIndex = active.candidateIndex + 1;
       if (candidateIndex >= options.length) {

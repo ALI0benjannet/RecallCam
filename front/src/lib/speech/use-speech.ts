@@ -33,6 +33,7 @@ export type SpeechController = {
   message: string | null;
   progress: number | null;
   model: LoadedModelInfo | null;
+  preview: string;
   transcribing: boolean;
   busy: boolean;
   start: () => void;
@@ -55,6 +56,7 @@ export function useSpeechToText({
   const [message, setMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [model, setModel] = useState<LoadedModelInfo | null>(null);
+  const [preview, setPreview] = useState("");
   const [transcribing, setTranscribing] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   const clientRef = useRef<SpeechWorkerClient | null>(null);
@@ -83,6 +85,7 @@ export function useSpeechToText({
     if (sessionRef.current === session) sessionRef.current = null;
     if (modelStarted) resetClient();
     if (!mountedRef.current) return;
+    setPreview("");
     setTranscribing(false);
     setProgress(null);
     setMessage(speechErrorMessage(error));
@@ -97,6 +100,7 @@ export function useSpeechToText({
     if (abortModelLoad) resetClient();
     if (sessionRef.current === session) sessionRef.current = null;
     if (!mountedRef.current) return;
+    setPreview("");
     setTranscribing(false);
     setProgress(null);
     setMessage(null);
@@ -106,6 +110,7 @@ export function useSpeechToText({
   function start() {
     if (options.current.disabled || sessionRef.current) return;
     if (!speechSupported()) {
+      setPreview("");
       setTranscribing(false);
       setProgress(null);
       setMessage(UNSUPPORTED_SPEECH_MESSAGE);
@@ -123,6 +128,7 @@ export function useSpeechToText({
     sessionRef.current = session;
     setMessage(null);
     setProgress(null);
+    setPreview("");
     setTranscribing(false);
     setPhase("requesting");
 
@@ -155,20 +161,30 @@ export function useSpeechToText({
         }
         setModel(info);
         const transcriber = new SpeechTranscriber({
-          transcribe: (audio, overlap) =>
-            client.transcribe(audio, overlap, (update) => {
-              if (session.cancelled || sessionRef.current !== session) return;
-              setModel({ model: update.model, device: update.device });
-              if (update.phase === "downloading" && update.percent !== null) {
-                setMessage(`Downloading fallback speech model ${Math.round(update.percent)}%`);
-              } else {
-                setMessage(null);
-              }
-            }),
+          transcribe: (audio, overlap, onPartial) =>
+            client.transcribe(
+              audio,
+              overlap,
+              (update) => {
+                if (session.cancelled || sessionRef.current !== session) return;
+                setModel({ model: update.model, device: update.device });
+                if (update.phase === "downloading" && update.percent !== null) {
+                  setMessage(`Downloading fallback speech model ${Math.round(update.percent)}%`);
+                } else {
+                  setMessage(null);
+                }
+              },
+              (text) => {
+                if (!session.cancelled && sessionRef.current === session) onPartial?.(text);
+              },
+            ),
           onTranscript: (text) => {
             if (!session.cancelled && sessionRef.current === session) {
               options.current.onTranscript(text);
             }
+          },
+          onPartial: (text) => {
+            if (!session.cancelled && sessionRef.current === session) setPreview(text);
           },
           onInferenceChange: (active) => {
             if (!session.cancelled && sessionRef.current === session) setTranscribing(active);
@@ -221,6 +237,7 @@ export function useSpeechToText({
       setTranscribing(!!transcriber?.busy);
       if (!transcriber) {
         sessionRef.current = null;
+        setPreview("");
         setTranscribing(false);
         setPhase("idle");
         return;
@@ -229,6 +246,7 @@ export function useSpeechToText({
         if (sessionRef.current !== session || session.cancelled) return;
         sessionRef.current = null;
         if (!mountedRef.current) return;
+        setPreview("");
         setTranscribing(false);
         setProgress(null);
         setPhase("idle");
@@ -253,6 +271,7 @@ export function useSpeechToText({
     const session = sessionRef.current;
     if (session) cancelSession(session, session.loadingModel);
     else {
+      setPreview("");
       setMessage(null);
       setPhase("idle");
     }
@@ -285,6 +304,7 @@ export function useSpeechToText({
     message,
     progress,
     model,
+    preview,
     transcribing,
     busy,
     start,

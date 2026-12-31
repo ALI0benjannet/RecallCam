@@ -89,10 +89,13 @@ are cached by the browser's Cache API and reused while the page remains open. Th
 multilingual model supports English, French and Arabic.
 
 Microphone audio is captured with `getUserMedia` and an inline AudioWorklet, converted
-to mono 16 kHz PCM with a streaming resampler and appended incrementally without
-overlapping inference jobs. Silent chunks are skipped by an energy gate; shared audio
-overlap is deduplicated before appending text to the existing draft. The draft stays
-editable and is sent only after explicit submission. Audio never leaves the browser,
+to mono 16 kHz PCM with a streaming resampler and processed in sequential 4-second
+rolling chunks with a 1-second overlap, without overlapping inference jobs. Silent
+chunks are skipped by an energy gate. Whisper tokens stream through a
+`WhisperTextStreamer` into a temporary live-transcript preview above the composer;
+shared audio overlap is deduplicated from both the preview and the committed text, which
+is appended without replacing the existing draft. The draft stays editable and is sent
+only after explicit submission. Audio never leaves the browser,
 is not persisted, and no backend, worker service, container or endpoint changes are
 required. Permission denials, unsupported browsers and model/inference failures show an
 inline message and keep the current draft. First use needs network access to download

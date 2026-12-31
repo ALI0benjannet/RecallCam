@@ -38,8 +38,11 @@ export type ReadyMessage = {
   device: SpeechDevice;
 };
 
+export type PartialMessage = { type: "partial"; id: number; text: string };
+
 export type ResultMessage = { type: "result"; id: number; text: string };
 
 export type ErrorMessage = { type: "error"; id: number; message: string };
 
-export type WorkerResponse = ProgressMessage | ReadyMessage | ResultMessage | ErrorMessage;
+export type WorkerResponse =
+  ProgressMessage | ReadyMessage | PartialMessage | ResultMessage | ErrorMessage;

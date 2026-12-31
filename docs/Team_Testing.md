@@ -113,17 +113,21 @@ The live-investigation composer microphone uses a dedicated client-side Web Work
 `onnx-community/whisper-base` by default and `Xenova/whisper-tiny` as fallback, with
 quantized weights (q4 WebGPU, q8 WASM), WebGPU-to-WASM CPU fallback, lazy model reuse
 and browser cache storage. Microphone audio is converted to mono 16 kHz PCM, silent
-chunks are skipped, and rolling chunks run one inference at a time with overlap-word
-deduplication before appending to the existing editable question draft. No audio leaves
-the browser and no backend, worker, container, pipeline or endpoint changes were made.
+chunks are skipped, and 4-second rolling chunks with a 1-second overlap run one
+inference at a time. `WhisperTextStreamer` streams generated tokens into a temporary
+live-transcript preview; overlap-word deduplication applies to both the preview and the
+final text appended to the existing editable question draft. No audio leaves the
+browser and no backend, worker, container, pipeline or endpoint changes were made.
 
 Typed Node tests cover resampling, silence gating, transcript deduplication in English,
-French and Arabic, draft append/limits, sequential chunk scheduling, model/device
-fallback ordering and microphone errors (29 frontend tests total). The full local gate
-passed: 1,832 Python tests passed, 3 skipped; 29 frontend tests, TypeScript typecheck,
-Python lint/format, frozen contracts, migrations/schema drift, container and storage
-checks, frontend production build and disposable cleanup passed. A browser runtime check
-found an `Illegal invocation` when probing `AudioContext.prototype.audioWorklet`; support
-detection now checks `window.AudioWorkletNode`. Real microphone capture, first-use model
+French and Arabic, streamed preview and final commit handling, draft append/limits,
+sequential chunk scheduling, model/device fallback ordering and microphone errors (30
+frontend tests total). Follow-up token streaming on `feat/frontend-speech-streaming`
+from main `80782cc` passed the full local gate: 1,832 Python tests passed, 3 skipped; 30
+frontend tests, TypeScript typecheck, Python lint/format, frozen contracts,
+migrations/schema drift, container and storage checks, frontend production build and
+disposable cleanup passed. A browser runtime check earlier found an `Illegal invocation`
+when probing `AudioContext.prototype.audioWorklet`; support detection now checks
+`window.AudioWorkletNode`. Real microphone capture, token streaming, first-use model
 download/transcription, WebGPU/WASM fallback and rendered mobile/desktop review in a
 browser remain pending manual acceptance.
